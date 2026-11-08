@@ -226,11 +226,9 @@ impl Runtime {
         };
         let extra = query
             .get("X-Plex-Client-Profile-Extra")
-            .or_else(|| headers.get("x-plex-client-profile-extra"));
-        let extended = extra
-            .filter(|s| !s.is_empty())
-            .map(|s| decision::with_extra(base, s));
-        let profile = extended.as_ref().unwrap_or(base);
+            .or_else(|| headers.get("x-plex-client-profile-extra"))
+            .map_or("", String::as_str);
+        let profile = &decision::effective_profile(base, extra, Some(media));
         let mde = query.get("hasMDE").is_some_and(|s| s == "1");
         let mut report = describe(query, media, profile);
         let session = self.playback_session(query, headers);
