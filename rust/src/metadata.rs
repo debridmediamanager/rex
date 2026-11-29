@@ -341,11 +341,11 @@ const PEOPLE: [&str; 4] = ["Role", "Director", "Writer", "Producer"];
 
 /// The `_described` a row described from all of these carries (`agent_fields`); a row without
 /// it was described before they were kept, and `feed::describe_again` reads them back for it.
-pub const DESCRIBED: i64 = 3;
+pub const DESCRIBED: i64 = 4;
 
 /// What a start fetches for rows an older `DESCRIBED` left without it, as its log names it: say
 /// what the new one adds when raising `DESCRIBED`.
-pub const DESCRIBED_ADDS: &str = "ratings (IMDb, Rotten Tomatoes, TMDB)";
+pub const DESCRIBED_ADDS: &str = "slugs (Plex's own, which the apps look a title's cast up by)";
 
 /// The rating fields `ratings` sets; `feed::describe_again` drops one the agent no longer gives.
 pub const RATINGS: [&str; 5] = ["rating", "ratingImage", "audienceRating", "audienceRatingImage", "Rating"];
@@ -425,6 +425,9 @@ pub fn agent_fields(title: &Value, kind: &str) -> Vec<(&'static str, Option<Valu
             ("_clearLogo_url", image(title, "clearLogo")),
             ("_squareArt_url", image(title, "backgroundSquare")),
             ("originalTitle", said(title, "originalTitle").cloned()),
+            // The agent's, never one made of the title: Plex for Apple TV draws a film's cast from its
+            // slug, and The Fountain (2006) as `the-fountain` showed the 1934 film's (2026-11-29).
+            ("slug", said(title, "slug").cloned()),
         ]);
     }
     let people: &[&'static str] = if kind == "show" { &["Network", "Role"] } else { &PEOPLE };
@@ -675,6 +678,11 @@ mod tests {
         assert_eq!(movie["_described"], DESCRIBED);
         let mut serbian = json!({"title": "A Serbian Film", "originalTitle": "Srpski film", "Role": (0..25).map(|n| json!({"tag": format!("Actor {n}"), "id": format!("{n:024}")})).collect::<Vec<_>>()});
         describe(&mut movie, &serbian, None, None, false, None);
+        assert!(!movie.contains_key("slug"), "no slug of the agent's: the title's is made where the row is built");
+        let fountain = json!({"title": "The Fountain", "year": 2006, "slug": "the-fountain-2006"});
+        let mut film = Map::new();
+        describe(&mut film, &fountain, None, None, false, None);
+        assert_eq!(film["slug"], "the-fountain-2006");
         assert_eq!((movie["originalTitle"].as_str(), movie["Role"].as_array().map(Vec::len)), (Some("Srpski film"), Some(25)));
         // Described again as a title that says none of it: nothing of the first lingers.
         serbian = json!({"title": "Other"});
@@ -690,6 +698,7 @@ mod tests {
         assert_eq!(leaf["_show_theme"], "https://tvthemes.plexapp.com/78874.mp3");
         assert!(leaf["_show_clearLogo"].as_str().unwrap().ends_with(".png"));
         assert_eq!(leaf["_show_Network"], json!([{"tag": "FOX"}]));
+        assert_eq!(leaf["_show_slug"], "firefly");
         // plexlab shows Firefly's 112, The Train Job its own 24, its director, writers and producers.
         assert_eq!(leaf["_show_Role"].as_array().unwrap().len(), 112);
         assert_eq!(leaf["_show_Role"][0], json!({"tag": "Nathan Fillion", "tagKey": "5d7768286f4521001ea9945c", "role": "Mal Reynolds",
@@ -702,7 +711,7 @@ mod tests {
         let rows = crate::hierarchy::build(vec![Value::Object(leaf)]);
         let built = rows.iter().find(|row| row["type"] == "show").unwrap();
         assert_eq!((built["_theme_url"].as_str(), built["Role"].as_array().map(Vec::len)), (Some("https://tvthemes.plexapp.com/78874.mp3"), Some(112)));
-        assert_eq!(built["Network"], json!([{"tag": "FOX"}]));
+        assert_eq!((&built["Network"], &built["slug"]), (&json!([{"tag": "FOX"}]), &json!("firefly")));
         assert_eq!(built["_described"], DESCRIBED);
         assert!(!built.as_object().unwrap().keys().any(|key| key.starts_with("_show_")));
         let ep = rows.iter().find(|row| row["type"] == "episode").unwrap();

@@ -384,7 +384,7 @@ def held_matched(bytes_port):
         check("held: an episode Plex's agent rates nowhere drops its show's score", not any(ratings(got).values()), ratings(got))
         logged = [line for line in open(os.path.join(work, "server.log")) if "FEED updat" in line]
         check("held: the start's log counts each row once, the unanswered hand match too",
-              logged and "updated ratings of 4 item(s)" in logged[-1] and "; 1 matched by hand" in logged[-1], logged)
+              logged and "updated slugs of 4 item(s)" in logged[-1] and "; 1 matched by hand" in logged[-1], logged)
     finally:
         server.stop()
         shutil.rmtree(work, ignore_errors=True)
