@@ -503,7 +503,12 @@ impl Runtime {
     /// credential to load is picked again.
     pub(super) fn drop_pick_credentials(&mut self, key: &str) -> bool {
         let names = self.catalog.get(key).map(picked_with_credentials).unwrap_or_default();
-        let Some(object) = self.catalog.get_mut(key).and_then(Value::as_object_mut).filter(|_| !names.is_empty()) else {
+        // `get_mut` marks the row touched: asked for every row, it re-queued every row the
+        // last pass walked, and each request walked them again (1.4 s on a Core 2 Duo, 2026-11-29).
+        if names.is_empty() {
+            return false;
+        }
+        let Some(object) = self.catalog.get_mut(key).and_then(Value::as_object_mut) else {
             return false;
         };
         for name in names {
