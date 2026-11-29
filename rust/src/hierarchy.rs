@@ -317,6 +317,7 @@ pub const SHOW_HINTS: &[(&str, &str)] = &[
     ("Role", "_show_Role"),
     ("Network", "_show_Network"),
     ("originalTitle", "_show_originalTitle"),
+    ("slug", "_show_slug"),
     ("_theme_url", "_show_theme"),
     ("_clearLogo_url", "_show_clearLogo"),
     ("_squareArt_url", "_show_squareArt"),
