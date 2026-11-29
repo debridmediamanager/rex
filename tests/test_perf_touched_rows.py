@@ -28,8 +28,10 @@ def identity(port):
 
 def push(port, size):
     for first in range(0, MOVIES, CHUNK):
-        send(port, "POST", "/rex/feed/test/items",
-             {"items": [dict(item(n), size=size + n) for n in range(first, min(first + CHUNK, MOVIES))]})
+        status, body, _ = send(port, "POST", "/rex/feed/test/items",
+                               {"items": [dict(item(n), size=size + n) for n in range(first, min(first + CHUNK, MOVIES))]})
+        if status != 200:
+            raise SystemExit("a feed batch was refused: %s %s" % (status, body[:300]))
 
 
 def main():
