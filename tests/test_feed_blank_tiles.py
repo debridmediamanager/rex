@@ -87,6 +87,21 @@ def guids(row):
     return [guid.get("id") for guid in row.get("Guid") or []]
 
 
+def agent_slug(guid):
+    """The slug Plex's agent answered for `guid` in the recorded answers: a title's own, which
+    Plex for Apple TV looks its cast up by and which a real PMS serves (findings, "The `slug` is
+    minted by the AGENT"), never one made of its title."""
+    def found(value):
+        if isinstance(value, dict):
+            if value.get("guid") == guid and value.get("slug"):
+                return value["slug"]
+            value = list(value.values())
+        if isinstance(value, list):
+            return next((slug for slug in map(found, value) if slug), None)
+        return None
+    return found(FIXTURE["plex"])
+
+
 def wait_for(server, key, until, seconds=90):
     """A start retries the blank rows off the request path: the row once it shows."""
     deadline = time.time() + seconds
@@ -136,6 +151,8 @@ def pushes(bytes_port):
         check("DMM's tt15679400 names Knock at the Cabin through Plex's TMDB id, with Plex's poster",
               "tmdb://631842" in guids(knock) and poster(server, knock.get("ratingKey")) is not None,
               (knock.get("title"), guids(knock), poster(server, knock.get("ratingKey"))))
+        check("Knock at the Cabin takes the agent's slug, knock-at-the-cabin-2023, not one made of its title",
+              knock.get("slug") == agent_slug(knock.get("guid")) == "knock-at-the-cabin-2023", (knock.get("slug"), knock.get("guid")))
         check("DMM's tt6257382 is the title it names, Plex's \"Film Postcards: Serbia\": no name second-guesses it",
               serbian.get("title") == "Film Postcards: Serbia" and serbian.get("year") == 2012
               and "imdb://tt6257382" in guids(serbian), (serbian.get("title"), serbian.get("year"), guids(serbian)))
@@ -150,6 +167,8 @@ def pushes(bytes_port):
         matched = server.row(key)
         check("a person Fix Matches it to another film", status == 200 and chosen.get("guid")
               and matched.get("guid") == chosen["guid"], (status, chosen, matched.get("guid")))
+        check("and takes that film's slug from the agent, elementos-2023",
+              matched.get("slug") == agent_slug(chosen.get("guid")) == "elementos-2023", (matched.get("slug"), chosen.get("guid")))
         listed = matches(server) or {}
         serbian_release = item("serbian")["release"]
         check("the matched film's release is listed for its source, with the picked film's ids and the match's time",
@@ -267,6 +286,32 @@ def retry(bytes_port):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def described_again(bytes_port):
+    """A film an older rex described, with the slug it made of its title, takes the agent's at the
+    next start from the answers it kept (`DESCRIBED` 4): Knock at the Cabin as pushed above, its
+    state row put back as a build before 2026-11-29 left it."""
+    work = tempfile.mkdtemp(prefix="rex-blank-")
+    catalog(work)
+    server = start(work, bytes_port)
+    try:
+        server.feed("POST", "items", {"items": [item("knock", kind="movie")]})
+        key = server.keys().get(item("knock")["id"])
+    finally:
+        stop(server, work)
+    with sqlite3.connect(os.path.join(work, "rex.db")) as db:
+        body = json.loads(db.execute("SELECT body FROM row WHERE coll = 'state:items' AND key = ?", (key,)).fetchone()[0])
+        body.update(slug="knock-at-the-cabin", _described=3)
+        db.execute("UPDATE row SET body = ? WHERE coll = 'state:items' AND key = ?", (json.dumps(body), key))
+    server = start(work, bytes_port)
+    try:
+        row = wait_for(server, key, lambda row: row.get("slug") != "knock-at-the-cabin", seconds=30)
+        check("a film an older rex gave its title's slug takes the agent's at the next start",
+              row.get("slug") == agent_slug(row.get("guid")) == "knock-at-the-cabin-2023", (row.get("slug"), row.get("guid")))
+    finally:
+        stop(server, work)
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main():
     source = Bytes()
     for name in FIXTURE["pushes"]:
@@ -274,6 +319,8 @@ def main():
     bytes_port = serve(source.handler())
     pushes(bytes_port)
     retry(bytes_port)
+    if not RECORD:
+        described_again(bytes_port)
     if RECORD:
         json.dump(FIXTURE, open(FIXTURE_PATH, "w"), indent=1, sort_keys=True)
         print("recorded %d TMDB and %d Plex answers" % (len(FIXTURE["tmdb"]), len(FIXTURE["plex"])))
