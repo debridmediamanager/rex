@@ -367,6 +367,12 @@ pub(super) fn remote_picture(url: &str, from_source: Option<&[(&'static str, Str
 /// A fitted answer is labelled one of these, so the disk cache's file name carries its label.
 const DISK_TYPES: [(&str, &str); 2] = [("image/jpeg", "jpg"), ("image/png", "png")];
 
+/// What a fitted answer is kept under besides the picture and the asked shape: raised whenever
+/// what FFmpeg is asked to write changes, so the disk cache (`REX_ARTWORK_CACHE_MB`) an older build
+/// filled answers nothing it made. " v2": a palette PNG keeps its transparency (rex#32); the
+/// answers kept before had it black, and kept them until the cache was cleared by hand.
+const FITTED_VERSION: &str = " v2";
+
 /// `/photo/:/transcode`'s answer at the size the client asked for, as plexlab (1.43.4) answers
 /// it (`tests/fixtures/photos/transcode_s1434.json`; findings, "The photo transcoder, measured"):
 /// the picture fitted inside `width`x`height`, or covering it with `minSize=1`, never past its
@@ -424,6 +430,7 @@ impl PhotoFit {
         let mut digest = Sha1::new();
         digest.update(picture);
         digest.update(format!(" {width}x{height} {cover} {upscale} {png:?} {quality}").as_bytes());
+        digest.update(FITTED_VERSION.as_bytes());
         let key = digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         let enabled = artwork_cache_budget().is_some();
         Some(Self { key, width, height, cover, upscale, png, quality, ffmpeg, dir: enabled.then(|| dir.join("artwork-cache")) })
@@ -823,6 +830,25 @@ mod image_cache_tests {
         assert!(!png_has_alpha(&png(3, &[(b"PLTE", b"\0\0\0"), (b"IDAT", b"tRNS")])));
         assert!(!png_has_alpha(&png(2, &[(b"IDAT", b"")])));
         assert!(!png_has_alpha(&png(3, &[(b"PLTE", b"\0\0\0")])[..40]));
+    }
+
+    #[test]
+    fn an_answer_an_older_build_kept_on_disk_is_not_read_back() {
+        let dir = std::env::temp_dir().join(format!("rex-artwork-cache-version-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let query = [("width", "400"), ("height", "200"), ("format", "png")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+        let picture = b"https://metadata-static.plex.tv/logo-kept-by-an-older-build.png";
+        let mut fit = PhotoFit::new(&query, picture, "ffmpeg".into(), dir.clone()).unwrap();
+        fit.dir = Some(dir.clone());
+        // The key a build before " v2" kept the same answer under: the picture and the shape alone.
+        let mut digest = Sha1::new();
+        digest.update(picture);
+        digest.update(b" 400x200 false false Some(true) 75");
+        let old = digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{old}.png")), b"a logo with its transparency black").unwrap();
+        assert_eq!(fit.cached(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
