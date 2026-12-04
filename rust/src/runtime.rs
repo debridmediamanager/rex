@@ -24094,19 +24094,24 @@ pub fn serve(options: RuntimeOptions) -> Result<(), String> {
     Ok(())
 }
 
+/// Socket options every accepted client connection gets before it is served.
+fn prepare_accepted(stream: &TcpStream) {
+    // Sequential DASH range requests must not wait for delayed ACKs.
+    let _ = stream.set_nodelay(true);
+    // PMS drops an incomplete request twenty seconds after its
+    // first byte.  The timeout is per socket read, so the
+    // already received prefix starts that measured window.
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(20)));
+}
+
 /// Serve every connection `listener` accepts, each on a thread of its own.
 fn accept(listener: TcpListener, runtime: SharedRuntime, tls_config: Option<Arc<ServerConfig>>) {
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
-                // Sequential DASH range requests must not wait for delayed ACKs.
-                let _ = stream.set_nodelay(true);
+                prepare_accepted(&stream);
                 let shared = Arc::clone(&runtime);
                 let tls_config = tls_config.clone();
-                // PMS drops an incomplete request twenty seconds after its
-                // first byte.  The timeout is per socket read, so the
-                // already received prefix starts that measured window.
-                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(20)));
                 let peer = stream
                     .peer_addr()
                     .map(|address| address.to_string())
@@ -30343,3 +30348,22 @@ mod ipv6_listener_tests {
     }
 }
 
+#[cfg(test)]
+mod accepted_socket_tests {
+    use super::*;
+
+    /// A player's DASH segments are small sequential range requests on one
+    /// keep-alive connection. With Nagle on, each response's last partial
+    /// segment waits for the client's delayed ACK (up to 40 ms on Linux,
+    /// 200 ms elsewhere) before it leaves, once per request (PR #20).
+    #[test]
+    fn an_accepted_connection_sends_without_waiting_for_delayed_acks() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        assert!(!server.nodelay().unwrap(), "a fresh socket already has Nagle off; this proves nothing");
+        prepare_accepted(&server);
+        assert!(server.nodelay().unwrap(), "Nagle is still on for an accepted client connection");
+        assert_eq!(server.read_timeout().unwrap(), Some(std::time::Duration::from_secs(20)));
+    }
+}
