@@ -1,6 +1,6 @@
 [package]
 name = "rex"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "A media server for the official Plex apps that owns no files: serves the library its sources push and streams it from where it lives"
 license = "PolyForm-Noncommercial-1.0.0"
