@@ -21,6 +21,7 @@ pub mod platform;
 pub mod rows;
 pub mod runtime;
 pub mod store;
+pub mod support;
 #[cfg(test)]
 mod test_alloc;
 pub mod xmlout;

@@ -929,6 +929,8 @@ fn main() -> ExitCode {
         rex::catalog_tool::main(&args)
     } else if command == "manager" {
         run_manager(&args)
+    } else if command == "support" {
+        rex::support::main(&args)
     } else if command.starts_with('-') {
         let mut server_args = vec![command];
         server_args.extend(args);

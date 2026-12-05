@@ -123,6 +123,7 @@ Where things live in `rust/src/`:
 |---|---|
 | `main.rs` | The CLI: the server flags (argparse's, refusals included), the `catalog` and `manager` subcommands, and the test-only adapters the suites drive (`test_native_phase2.py`, `test_mediainfo.py`, the corpus recorders) |
 | `catalog_tool.rs` | `rex catalog`: `--seed` an empty library under `--mount` (default `/mnt/rex`; `--mount`, `--movies` and `--shows` repeat; a re-seed keeps the machineIdentifier), `--convert` a JSON catalog into a database, `--relink` Plex's guids |
+| `support.rs` | `rex support`: rex's log redacted again with today's rules, the running rex's sources checked from this machine, sent to DMM's support server (support-logs' `/v1/bundles`, as rex-android and zurg send theirs) for a code to post instead of the log; `--save` and a refused upload write `rex-support.json.gz` |
 | `manager.rs` | `rex manager`: the control service that runs no server until one is started, then supervises the ones it started (API on 127.0.0.1:32300, CLI, a page); Linux and macOS only; docs/setup.md "Running several servers" |
 | `runtime.rs` | The request loop, the route table and most projections; `serve` starts GDM, the state saver and the plex.tv threads |
 | `runtime/wire.rs` | The response envelope: header order, Range/416, CORS, gzip, websocket handshake |
@@ -606,6 +607,8 @@ python3 tests/test_cli.py                   # main()'s argparse: --help anywhere
 python3 tests/test_server_log.py            # every route's log line and level, Download Logs, filters=log, SSE/websocket channels
 python3 tests/test_log_redaction.py         # no token reaches stderr or Download Logs, at INFO or --verbose: artwork fetches, posters by url,
                                             # failed fetches, play queues, client log lines; masked by the log sink itself (card 850)
+python3 tests/test_support.py              # rex support: the log redacted again (real lines, older builds' tokens), each source checked from
+                                            # this machine, the support-logs upload (stub), its 503 saved to rex-support.json.gz, --save, stdin
 python3 tests/test_pick_credentials.py      # a picture picked by a url carrying a token or password keeps none in the state file: fetched
                                             # then and kept under the bare url, and a start cleans what an older build stored (card 859)
 python3 tests/test_parity_listings.py       # section listings, /library roots, Add Library, section prefs: the oracle's values

@@ -1,0 +1,178 @@
+{
+ "about": "rex support (rust/src/support.rs) redacts every log it sends again, with today's rules, because a rex.log written by an older build keeps what that build did not mask. The 'real' cases are lines from real rex logs (the zen e2e rig 2026-10-13, the Pixel 6 rig 2026-11-04) with each secret swapped for a fake of the same shape (FAKE...); the 'synthetic' ones are secret shapes rex's log has not been seen to carry but a support bundle must still hide. Each case's secrets must be gone and each kept string still there. 'blocks' are multi-line texts redacted as a whole file.",
+ "real": [
+  {
+   "line": "20:20:19 DEBUG   \"POST /myplex/claim?token=claim-FAKEclaim01xxxxxxxxx&X-Plex-Product=Plex%20Web&X-Plex-Version=4.147.1&X-Plex-Client-Identifier=ekrqbntk5b7cfea1fiv45zw3&X-Plex-Platform=Chrome&X-Plex-Platform-Version=154.0&X-Plex-Features=external-media%2Cindirect-media%2Chub-style-list&X-Plex-Model=bundled&X-Plex-Device=OSX&X-Plex-Device-Name=Chrome&X-Plex-Device-Screen-Resolution=1920x963%2C1920x1080&X-Plex-Language=en&X-Plex-Session-Id=dfa194d3-7049-4eb3-85b1-5ce46c71e2d7 HTTP/1.1\" 500 -",
+   "secrets": [
+    "FAKEclaim01x"
+   ],
+   "kept": [
+    "\"POST /myplex/claim",
+    "/myplex/claim?token="
+   ]
+  },
+  {
+   "line": "03:27:49 DEBUG   \"POST /myplex/claim?token=claim-FAKEclaim02xxxxxxxxx HTTP/1.1\" 200 -",
+   "secrets": [
+    "FAKEclaim02x"
+   ],
+   "kept": [
+    "\"POST /myplex/claim",
+    "/myplex/claim?token="
+   ]
+  },
+  {
+   "line": "03:46:10 DEBUG   \"GET /photo/:/transcode?width=360&height=539&minSize=1&upscale=1&url=%2Flibrary%2Fmetadata%2F100182%2Fthumb%2F1791512318%3FX-Plex-Token%3DFAKEplex03tttttttttt&X-Plex-Token=FAKEplex03tttttttttt HTTP/1.1\" 200 -",
+   "secrets": [
+    "FAKEplex03tt"
+   ],
+   "kept": [
+    "\"GET /photo/:/transcode"
+   ]
+  },
+  {
+   "line": "03:46:09 DEBUG   \"GET /status/sessions?X-Plex-Product=Plex%20Web&X-Plex-Version=4.162.1&X-Plex-Client-Identifier=w6h9qx3f9ciljy7ahk2m5jrx&X-Plex-Platform=Chrome&X-Plex-Platform-Version=154.0&X-Plex-Features=external-media%2Cindirect-media%2Chub-style-list&X-Plex-Model=standalone&X-Plex-Device=Windows&X-Plex-Device-Name=Chrome&X-Plex-Device-Screen-Resolution=1280x665%2C1280x800&X-Plex-Token=FAKEplex03tttttttttt&X-Plex-Language=en HTTP/1.1\" 200 -",
+   "secrets": [
+    "FAKEplex03tt"
+   ],
+   "kept": [
+    "\"GET /status/sessions"
+   ]
+  },
+  {
+   "line": "02:09:03 INFO    waiting for a claim before announcing http://192.168.88.244:32644: copy a code from https://www.plex.tv/claim and POST it to /myplex/claim?token=<code> at rex's LAN IP",
+   "secrets": [],
+   "kept": [
+    "POST it to /myplex/claim?token=<code> at rex"
+   ]
+  },
+  {
+   "line": "02:36:52 DEBUG   TRANSCODE 9e72254a-e482-42cc-8941-eca2f011870f run 1: -hide_banner -nostdin -nostats -loglevel error -progress pipe:1 -init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -probesize 4M -analyzeduration 4M -fflags +genpts -reconnect 1 -reconnect_on_network_error 1 -reconnect_delay_max 4 -rw_timeout 15000000 -protocol_whitelist http,https,tcp,tls,crypto -headers Authorization: <redacted> -user_agent rex/0.1 -i <source> -map 0:0 -map 0:1 -vf format=nv12,hwupload,scale_vaapi=w=1280:h=720:format=nv12,tpad=stop_mode=clone:stop_duration=150.042 -c:v h264_vaapi -rc_mode VBR -b:v 6004k -maxrate 6004k -bufsize 12008k -profile:v high -g 48 -force_key_frames expr:gte(t,n_forced*2) -c:a copy -sn -dn -map_metadata -1 -map_chapters -1 -avoid_negative_ts disabled -t 150.042 -f segment -segment_format matroska -segment_header_filename /tmp/rex-transcode-32644/9e72254a-e482-42cc-8941-eca2f011870f.0/init-0.m4s -segment_start_number 0 -segment_time 2 -segment_time_delta 0.0625 -individual_header_trailer 0 /tmp/rex-transcode-32644/9e72254a-e482-42cc-8941-eca2f011870f.0/%05d.ts",
+   "secrets": [],
+   "kept": [
+    "-headers Authorization: <redacted> -user_agent rex/0.1 -i <source>"
+   ]
+  },
+  {
+   "line": "02:09:51 INFO    SOURCES pixel registered at http://127.0.0.1:21644",
+   "secrets": [],
+   "kept": [
+    "SOURCES pixel registered at http://127.0.0.1:21644"
+   ]
+  },
+  {
+   "line": "02:09:03 INFO    heartbeat every 600s for machine 0123456789abcdef0123456789abcdef01234567 -> http://192.168.88.244:32644",
+   "secrets": [],
+   "kept": [
+    "heartbeat every 600s for machine 0123456789abcdef0123456789abcdef01234567 -> http://192.168.88.244:32644"
+   ]
+  },
+  {
+   "line": "02:19:07 DEBUG   \"GET /library/metadata/100041?checkFiles=1&includeChapters=1&includeMarkers=1&X-Plex-Product=Plex+for+Android+(Mobile)&X-Plex-Platform=Android&X-Plex-Platform-Version=16&X-Plex-Model=oriole&X-Plex-Device=Pixel+6&X-Plex-Device-Name=Pixel+6&X-Plex-Device-Vendor=Google&X-Plex-Device-Screen-Resolution=1080x2400&X-Plex-Device-Screen-Density=2.625&X-Plex-Version=2026.19.1&X-Plex-Language=en&X-Plex-Features=external-media,indirect-media&X-Plex-Provider-Version=7.6.0&X-Plex-DRM=widevine:video&X-Plex-Client-Identifier=454lawwmxl7o2k8k9nhl1aee&X-Plex-Token=FAKEplex04tttttttttt&X-Plex-Advertising-Identifier=77aa2810-7b4d-4f94-b39c-396349ab4dda&X-Plex-Device-Notification-Token=FAKEdev05ddddddddddd:APA91bFAKEpush05ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp&X-Plex-Session-Id=3ccac7d7-46b6-4dfa-bb0c-e421229fa5ae HTTP/1.1\" 200 -",
+   "secrets": [
+    "APA91bFAKEpu",
+    "FAKEdev05ddd",
+    "FAKEplex04tt"
+   ],
+   "kept": [
+    "\"GET /library/metadata/100041",
+    "&X-Plex-Device-Notification-Token=",
+    "&X-Plex-Session-Id="
+   ]
+  }
+ ],
+ "synthetic": [
+  {
+   "line": "12:00:03 INFO    REX_DIRECT_KEY=FAKEdirectKEY0123456789 TMDB_KEY=FAKEtmdb0123456789",
+   "secrets": [
+    "FAKEdirectKEY",
+    "FAKEtmdb"
+   ],
+   "kept": [
+    "REX_DIRECT_KEY=",
+    "TMDB_KEY="
+   ]
+  },
+  {
+   "line": "12:00:04 WARNING upstream failed GET http://192.168.1.20:9999/dav/x.mkv?apikey=FAKEapikey0123456789&api_key=FAKEapi2key0123456789: timed out",
+   "secrets": [
+    "FAKEapikey",
+    "FAKEapi2key"
+   ],
+   "kept": [
+    "upstream failed GET http://192.168.1.20:9999/dav/x.mkv?apikey=",
+    ": timed out"
+   ]
+  },
+  {
+   "line": "12:00:05 WARNING PART 1007 upstream 502 for https://41.download.real-debrid.com/d/FAKERDLINK1234567/Some.Film.2020.mkv",
+   "secrets": [
+    "FAKERDLINK"
+   ],
+   "kept": [
+    "https://41.download.real-debrid.com/d/",
+    "/Some.Film.2020.mkv"
+   ]
+  },
+  {
+   "line": "12:00:06 INFO    SOURCES zurg: cannot reach http://zurguser:FAKEpassword99@172.17.0.2:9999 from this machine (connection refused)",
+   "secrets": [
+    "zurguser",
+    "FAKEpassword"
+   ],
+   "kept": [
+    "SOURCES zurg: cannot reach http://",
+    "@172.17.0.2:9999 from this machine (connection refused)"
+   ]
+  },
+  {
+   "line": "12:00:07 DEBUG   plex.tv POST /api/claim/exchange claim token claim-FAKEbareCLAIM00000000",
+   "secrets": [
+    "FAKEbareCLAIM"
+   ],
+   "kept": [
+    "plex.tv POST /api/claim/exchange claim token claim-"
+   ]
+  },
+  {
+   "line": "12:00:08 DEBUG   source pushed with Authorization: Bearer FAKEbearer0123456789abcdef",
+   "secrets": [
+    "FAKEbearer"
+   ],
+   "kept": [
+    "source pushed with Authorization: Bearer "
+   ]
+  },
+  {
+   "line": "12:00:09 DEBUG   upstream GET https://api.torbox.app/v1/api/torrents/requestdl?token=FAKEtorbox-0123-4567-89ab-cdef01234567&torrent_id=1&file_id=2",
+   "secrets": [
+    "FAKEtorbox"
+   ],
+   "kept": [
+    "requestdl?token=",
+    "&torrent_id=1&file_id=2"
+   ]
+  },
+  {
+   "line": "12:00:01 ERROR   tls: cannot load -----BEGIN PRIVATE KEY-----",
+   "secrets": [],
+   "kept": [
+    "tls: cannot load"
+   ],
+   "note": "the line that opens a PEM block; the block's body is the next cases"
+  }
+ ],
+ "blocks": [
+  {
+   "text": "12:00:00 INFO    start\n-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDFAKEpemBODY01\nFAKEpemBODY02abcdefghijklmnopqrstuvwxyz0123456789+/abcdefghijklm==\n-----END PRIVATE KEY-----\n12:00:02 INFO    after",
+   "secrets": [
+    "FAKEpemBODY01",
+    "FAKEpemBODY02"
+   ],
+   "kept": [
+    "12:00:00 INFO    start",
+    "12:00:02 INFO    after"
+   ]
+  }
+ ]
+}
