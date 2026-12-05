@@ -15,6 +15,7 @@
     {"line": "ARTWORK fetch http://user:REPLICATE859p@127.0.0.1:9/poster.jpg", "secrets": ["REPLICATE859p"], "kept": ["ARTWORK fetch http://", "@127.0.0.1:9/poster.jpg"]},
     {"line": "\"GET /photo/:/transcode?width=240&url=http%3A%2F%2Fuser%3AREPLICATE859q%40127.0.0.1%3A9%2Fposter.jpg HTTP/1.1\" 502", "secrets": ["REPLICATE859q"], "kept": ["url=http%3A%2F%2F", "127.0.0.1%3A9%2Fposter.jpg HTTP/1.1\" 502"]},
     {"line": "uri=server://m/x?url=http%253A%252F%252Fuser%253AREPLICATE859r%2540127.0.0.1%253A9%252Fposter.jpg", "secrets": ["REPLICATE859r"], "kept": ["127.0.0.1%253A9%252Fposter.jpg"]},
-    {"line": "GET http://127.0.0.1:9/x?next=a@b and mail me@example.org", "secrets": [], "kept": ["GET http://127.0.0.1:9/x?next=a@b and mail me@example.org"]}
+    {"line": "GET http://127.0.0.1:9/x?next=a@b and mail me@example.org", "secrets": [], "kept": ["GET http://127.0.0.1:9/x?next=a@b and mail me@example.org"]},
+    {"line": "GET /:/timeline?state=playing&X-Plex-Device-Notification-Token=REPLICATE859s:REPLICATE859t&X-Plex-Session-Id=1", "secrets": ["REPLICATE859s", "REPLICATE859t"], "kept": ["GET /:/timeline?state=playing&X-Plex-Device-Notification-Token=", "&X-Plex-Session-Id=1"]}
   ]
 }
