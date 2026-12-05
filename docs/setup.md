@@ -536,6 +536,19 @@ NVIDIA card needs the NVIDIA container toolkit and `gpus: all` instead; untested
 
 ### Troubleshooting
 
+**Asking for help.** Post a support code, never the log: support threads are public, and a
+log an older build wrote holds tokens. `rex support` sends rex's log and what each source looks
+like from this machine to DMM's support server, with tokens and passwords hidden, and prints
+the code. Run it in rex's folder, where it takes `rex.log`; under systemd or Docker, pipe the
+log in:
+
+```bash
+journalctl --user -u rex -n 20000 | ./rex support --log -
+docker logs rex 2>&1 | docker exec -i rex /rex/rex support --log -
+```
+
+`--save FILE` writes the same redacted bundle to a file instead of sending it.
+
 | Symptom | Cause |
 |---|---|
 | A push answers 404 `no such source: PUT /rex/sources/... first` | The source has not registered: start it again, or update it (zurg: What you need) |
