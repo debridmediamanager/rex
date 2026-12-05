@@ -16455,3 +16455,90 @@ what it asked for artwork ("Artwork Plex's agent replaced"): no request more. **
 covered:** the start's pass reads only answers kept in English (`plexmeta::Kept`), so a library in
 another language gets no ratings from it, and its episodes keep their show's score, until each is
 refreshed; the same holds for what `DESCRIBED` 2 added.
+
+## A grid sorted by bitrate, resolution or duration read every row (2026-12-05, card 868)
+
+A sponsor's rex on a VPS (2026-11-27): "When there's 40,000 movies and the user sorts by something
+random (ie bitrate), it appears to sort it on the fly, takes about 15 seconds to even begin
+displaying things", one core maxed out. Three of the sorts the movie and episode grids offer
+(`section_sorts.json`) read a row's `Media`: `mediaBitrate` (the highest bitrate of its versions),
+`mediaHeight` (the tallest) and `duration` (the first version's, cycle 41). `Media` is not among a
+row's hot fields (`hotrow.rs`), so `sort_value` read each row whole from the state file and
+decoded it, for every row of the library on every page; every other offered sort reads hot fields.
+
+Measured on the test host (2 cores) with 40,000 films pushed through the feed (the real probe of
+`fixtures/zurg/entries.json` with its resolution, codec, bitrate and length varied, a display title,
+date and summary; no cast, so smaller rows than a matched film's), state file on, default row cache:
+the first page of Plex Web's grid (`type=1&sort=...&includeCollections=1&...&X-Plex-Container-Size=50`)
+and the same at offset 20,000, Android TV's shape, and with `unwatched=1` or `year>=2000`:
+
+| Sort | Unfixed | Fixed |
+|---|---|---|
+| `titleSort`, `year`, `originallyAvailableAt`, `addedAt`, ratings, `viewCount`, `lastViewedAt` (both directions) | 0.04-0.15 s | 0.04-0.09 s |
+| `mediaBitrate`, `mediaHeight`, `duration`, whole library (both directions, any page) | 2.4-3.6 s, 2.4-3.1 s of CPU | 0.06-0.09 s |
+| the same with `year>=2000` (a third of the films) | 0.64-0.86 s | 0.04 s |
+
+The unfixed server's resident memory reached about 1.1 GB during the run (the rows read whole);
+fixed, its peak was 114 MB. A matched film's row carries its cast and the agent's description, so
+the sponsor's 15 s on 40,000 is the same shape on bigger rows; it was not reproduced in seconds.
+
+Now `HotRow::of` keeps the three keys beside the hot fields (`_sortBitrate`, `_sortDuration`,
+`_sortHeight`, `hotrow::MEDIA_SORTS`), derived from the row's Media by `media_sort_key` as it is
+written, a null too; a row built for an answer (not the catalog's) still reads its Media. Every
+page of the 140 measured above came back in the same order as before, and
+`tests/test_perf_sort_media.py` checks the whole order of every offered sort in both directions,
+filtered and not, against unfixed main's (`fixtures/sort_media_orders.json`), with ties and
+missing values in the library, and that the three cost under three times an `addedAt` sort (unfixed:
+26-37 times). Not measured: a show library's `unviewedLeafCount` sort, which reads a field hot rows
+do not keep either, and the unadvertised `mediaSize`/`mediaCount` sorts.
+
+## A 4K HEVC 10-bit film with DTS or TrueHD, per client (2026-12-05, card 868)
+
+The same sponsor: "transcoding takes 6 CPUs on my VPS and barely keeps up. It *should* be
+audio-only transcoding (h265 4K) ... I noticed it's many ~1-2MB files". Measured on the test host
+with two 4-minute generated files, 3840x2160 HEVC Main 10 at 22 Mbit/s with keyframes 10 s apart,
+DTS 5.1 then TrueHD 5.1: one HDR10 (PQ, BT.2020), one tagged BT.709. rex (main 718f21d5,
+jellyfin-ffmpeg 8.1.3, `REX_TRANSCODE_HW=none` as on a VPS without a GPU) read them through the feed
+from a Range source; a throwaway unclaimed PMS 1.43.5.11079 (plexinc/pms-docker) scanned the same
+files and answered the same decision requests over loopback with its `.LocalAdminToken`.
+
+| Client, request | PMS 1.43.5 | rex |
+|---|---|---|
+| Plex Web 4.160 (`scratch_copy_mkv.json`, a browser without HEVC) | video to 4K H.264 20 Mbit/s, audio to MP3 stereo | video to 4K H.264 30.8 Mbit/s, audio to AAC 5.1 |
+| the same at 1080p 8 Mbit/s and 720p 2 Mbit/s | video to 1080p / 720p H.264 | the same |
+| Plex for Android (TV) on a SHIELD (`shield_android_tv_decision.json`, `boostDialog=1`) | direct play | conversion: video copied, audio to AAC stereo for the dialogue boost |
+| the same with `boostDialog=0` | direct play | direct play |
+| Plex for Apple TV (`appletv_hls_mkv_query.json`) | direct play | direct play |
+| the same with `directPlay=0` | video and DTS copied | video and DTS copied |
+
+What rex ran and what it cost on the test host's two Pentium cores (60 s of film read as a player
+reads it; the copies' 10 s segments are 25-27 MB, a conversion's 2 s):
+
+| Case | FFmpeg | Segment | First segment | Seek to 2:30 | CPU |
+|---|---|---|---|---|---|
+| Apple TV, `directPlay=0` | `-c:v copy -c:a copy` | 27 MB | 0.5 s | 0.4 s | 0.8 s for 60 s |
+| SHIELD, `boostDialog=1` | `-c:v copy -c:a aac -ac 2` | 25 MB | 0.7 s | 1.2 s | 2.8 s for 60 s |
+| Plex Web, 1080p 8 Mbit/s, HDR10 | `tonemapx`, `scale=1920:1080`, libx264 veryfast | 1.2-1.4 MB | 9.3 s | 17-18 s | 281 s for 60 s (0.30x on 2 cores) |
+| Plex Web, 1080p 8 Mbit/s, BT.709 | `scale=1920:1080`, libx264 | 0.6-0.9 MB | 5.4 s | 12 s | 124 s for 60 s |
+| Plex Web, Original, HDR10 | `tonemapx`, 4K libx264 | 4.9-5.6 MB | 42 s | 26 s | 0.12x on 2 cores |
+
+His "1-2 MB" files are a conversion's 2 s segments at about 1080p 8 Mbit/s: the picture was being
+encoded, as a PMS encodes it for the same request, which a client asks for below Original quality
+or when it cannot play HEVC. A copy's segments are 10 s and 25 MB at this bitrate.
+
+**Measured, not changed: Plex Web in a browser that plays HEVC Main 10.** Plex Web 4.147.1's
+`profileExtra` (the bundle served at `/web`) adds, for an HEVC source in such a browser (Chrome 157
+on Windows answers `MediaSource.isTypeSupported('video/mp4; codecs="hvc1.2.4.L153.B0"')` true),
+`append-transcode-target-codec(...videoCodec=hevc)`, `add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=...&replace=true)`
+for each bound the file passes Web's defaults on (1920x1080, 8 bits, 30 fps), and a
+`scope=videoTranscodeTarget` `video.colorTrc` match list that names `smpte2084` when the browser
+decodes 10 bits (`canDisplayHDR` is `maxBitDepth >= 10`). Sent a composed extra of that shape (the
+bitDepth bound, the HEVC target and the colorTrc list), the PMS copied both files' video and
+converted only the audio; with the list lacking `smpte2084` it encoded the HDR10 file's and copied
+the BT.709 one's; with no bitDepth bound it encoded both. rex encoded the video in every case:
+`decision::with_extra` appends a `replace=true` limitation beside the profile's `*` bitDepth 8
+bound instead of replacing it, and keeps no `list`, so a `videoTranscodeTarget` limitation never
+applies. Not changed, because the extra is composed: the real one carries width and height bounds
+whose values come from the browser's detected capabilities and decide whether the PMS copies at
+all. Capture Plex Web's own decision from an HEVC-capable browser first; honouring `replace` alone
+would copy HDR to a browser whose list lacks `smpte2084`, so both must land together.
