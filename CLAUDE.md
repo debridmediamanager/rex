@@ -586,6 +586,8 @@ python3 tests/test_perf_search_typo.py      # a misspelt search answers in milli
 python3 tests/test_perf_search_rank.py      # a search for "the" ranks thousands of hits keyed once a row (the web client's request)
 python3 tests/test_perf_feed_listing.py     # a source's listing and a snapshot's end read no row from disk and hold no Plex request
 python3 tests/test_perf_touched_rows.py     # a request after a push walks none of the rows it wrote (/identity at 1.4 s on a Core 2 Duo)
+python3 tests/test_perf_sort_media.py       # a grid sorted by bitrate, resolution or duration reads no row from the state file, in
+                                            # the same order as before (40,000 films: 2.4-3.6 s to 0.06-0.09 s, card 868)
 python3 tests/test_perf_livetv.py           # a lineup of 300 channels a week deep: the grid and lineup in milliseconds, holding no Plex request
 python3 tests/test_perf_bandwidth.py        # three days of per-second byte counts: a day of seconds kept, older ones per hour, the graph fast
 python3 tests/test_perf_blur.py             # 400 albums whose covers read slowly: listings never wait for the artwork analysis
