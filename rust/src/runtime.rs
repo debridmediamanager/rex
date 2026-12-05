@@ -6850,16 +6850,15 @@ impl Runtime {
                 .map(|media| json!(media.len()))
                 .unwrap_or(Value::Null);
         }
-        if bare == "mediaBitrate" {
-            return target
-                .and_then(|target| target.get("Media"))
-                .and_then(Field::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|media| media.get("bitrate").and_then(Value::as_f64))
-                .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|value| json!(value))
-                .unwrap_or(Value::Null);
+        if let Some((_, kept)) = crate::hotrow::MEDIA_SORTS.iter().find(|(sort, _)| *sort == bare) {
+            // A catalog row's key is its hot row's; a row built for the answer reads its Media.
+            return match target {
+                Some(target) => match target.get(kept) {
+                    Some(key) => key.to_value(),
+                    None => crate::hotrow::media_sort_key(target.get("Media").and_then(Field::as_array), bare),
+                },
+                None => Value::Null,
+            };
         }
         if bare == "mediaSize" {
             return target
@@ -6903,31 +6902,6 @@ impl Runtime {
             return target
                 .and_then(|value| value.get("addedAt"))
                 .map(Field::to_value)
-                .unwrap_or(Value::Null);
-        }
-        if bare == "duration" {
-            // Cycle 41 closed cycle 19's differentiating-fixture gap: the sort reads the
-            // primary Media's `duration`, as the filter does, not the metadata row's own --
-            // the two disagree on a real library -- and a Media without one sorts below
-            // every populated value. Which version a multi-Media row sorts by is a
-            // separate axis no reference witnessed.
-            return target
-                .and_then(|target| target.get("Media"))
-                .and_then(Field::as_array)
-                .and_then(|media| media.first())
-                .and_then(|media| media.get("duration"))
-                .cloned()
-                .unwrap_or(Value::Null);
-        }
-        if bare == "mediaHeight" {
-            return target
-                .and_then(|target| target.get("Media"))
-                .and_then(Field::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|media| media.get("height").and_then(Value::as_i64))
-                .max()
-                .map(|height| json!(height))
                 .unwrap_or(Value::Null);
         }
         target
