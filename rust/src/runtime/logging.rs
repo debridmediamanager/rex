@@ -53,7 +53,9 @@ fn redact(text: &str) -> std::borrow::Cow<'_, str> {
             regex::Regex::new(concat!(
                 r#"(?i-u)((?:%(?:25)*[0-9a-f]{2}|\b)(?:(?:x-plex-token|token|access_token|auth_token)(?:=|%(?:25)*3d)"#,
                 r#"|x-plex-token(?::|%(?:25)*3a)(?:\s|%(?:25)*20|\+)*)"#,
-                r#"|"[a-z_-]*token"\s*:\s*"|\b[a-z_-]*token=")[A-Za-z0-9_.~-]+"#,
+                // A value runs on through `:`: Plex for Android's `X-Plex-Device-Notification-Token` is
+                // `<device id>:<push token>`, and stopping at the colon left the push token in the log.
+                r#"|"[a-z_-]*token"\s*:\s*"|\b[a-z_-]*token=")(?:[A-Za-z0-9_.~:-]|%(?:25)*3[aA])+"#,
                 // Base64 for these two: `+`, `/` and `=` are part of the value, never of a path.
                 r#"|((?:%(?:25)*[0-9a-f]{2}|\b)authorization(?::|%(?:25)*3a)(?:\s|%(?:25)*20|\+)*(?:bearer|basic)(?:\s|%(?:25)*20|\+)+)[A-Za-z0-9_.~+/=-]+"#,
                 r#"|((?:%(?:25)*[0-9a-f]{2}|\b)bearer(?:\s|%(?:25)*20|\+)+)[A-Za-z0-9_.~+/=-]{8,}"#,
@@ -399,6 +401,11 @@ mod tests {
         assert_eq!(redact_tokens("/library?X-Plex-Token=abc123"), "/library?X-Plex-Token=xxxxxxxxxxxxxxxxxxxx");
         assert_eq!(redact_tokens("/myplex/claim?token=claim-SECRETabc123"), "/myplex/claim?token=xxxxxxxxxxxxxxxxxxxx");
         assert_eq!(redact_tokens("/rex/sources?accessToken=keep"), "/rex/sources?accessToken=keep");
+        // Plex for Android's push token, `<device id>:<push token>` (a Pixel 6's request, 2026-11-04).
+        assert_eq!(
+            redact_tokens("&X-Plex-Device-Notification-Token=devid123:APA91bPUSHsecret_x-y&X-Plex-Session-Id=1"),
+            "&X-Plex-Device-Notification-Token=xxxxxxxxxxxxxxxxxxxx&X-Plex-Session-Id=1"
+        );
     }
 
     /// Card 859: every case of the table rex-android's `redact()` checks too (the same file is
