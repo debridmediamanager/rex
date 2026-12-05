@@ -17,7 +17,7 @@ HTTPS address. rex starts once (step 4), with the flags the later steps need, so
 | A Linux, macOS or Windows host | rex is one binary with no other runtime dependencies. On a phone or TV box, [rex for Android](https://notes.debridmediamanager.com/rex/android/) runs it instead; for sponsors, [zurg+rex](https://notes.debridmediamanager.com/zurg/guides/android/), a Plex server on your phone, also connects a debrid and Usenet library to it |
 | 1 GB of RAM | with 4,062 movies and 656 shows (34,678 episodes) rex used under 500 MB while it started and about 730 MB while the library was browsed; converting video takes more |
 | rex nightly 2026.10.25 or newer | download it ([step 1](#1-get-it)), run the [Docker image](#docker) on Linux, or build it with Rust 1.89 or newer (rustup) |
-| One or more sources | anything that serves the files over HTTP and pushes them to rex's feed: [rex-stremio](https://github.com/debridmediamanager/rex-stremio) for Stremio addons, [zurg](https://zurg.debridmediamanager.com/) nightly 2026.10.27 or newer for a debrid account or Usenet (zurg v1.0.0 has no rex feed), or your own |
+| One or more sources | anything that serves the files over HTTP and pushes them to rex's feed: [rex-stremio](https://github.com/debridmediamanager/rex-stremio) for Stremio addons, [zurg](https://zurg.debridmediamanager.com/) nightly 2026.10.27 or newer for a debrid account or Usenet (the public zurg v1.0.1 has no rex feed), or your own |
 | An HTTPS address | for use outside your LAN, and for app.plex.tv even at home: rex-direct, on by default once claimed (step 7), or a certificate for a hostname you control (a `tailscale cert`, Let's Encrypt) |
 | FFmpeg | optional, for [transcoding](#transcoding) |
 
