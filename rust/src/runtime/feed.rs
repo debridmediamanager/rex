@@ -1412,7 +1412,7 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
         let added = if let Some((kind, ids)) = &item.extra_for {
             let parent = guard.catalog.hot().lazy().find_map(|row| {
                 if row.get("type").and_then(Field::as_str) != Some(kind) { return None; }
-                row.with_body(|body| (!body.get("_trashed").is_some_and(truthy) && row_external_ids(body).iter().any(|id| ids.contains(id)))
+                row.with_body(|body| (body.get("deletedAt").is_none() && row_external_ids(body).iter().any(|id| ids.contains(id)))
                     .then(|| key_of(body)).flatten())
             });
             parent.and_then(|parent| guard.add_clip_to(&library, &arrival, extra_type, &parent,
@@ -3273,6 +3273,16 @@ impl Runtime {
         }
         let section = owner.get("librarySectionID").map(string_value).unwrap_or_default();
         for name in before.iter().filter(|name| !has(wanted, name)) {
+            if owner["_curation"].get(name.to_lowercase()).is_some() {
+                if let Some(tag) = self.catalog.get_mut(&title)
+                    .and_then(|row| row.get_mut("_curation"))
+                    .and_then(|tags| tags.get_mut(name.to_lowercase()))
+                    .filter(|tag| tag.is_object())
+                {
+                    tag["managed"] = json!(true);
+                }
+                continue;
+            }
             self.untag_collection_member(&title, name);
             self.leave_tag_collection(&title, &section, name);
         }
@@ -3302,7 +3312,7 @@ impl Runtime {
                     .any(|tag| tag["owners"].as_array().is_some_and(|owners| owners.iter().any(|owner| owner.as_str() == Some(source)))) {
                     before.insert(key.clone());
                 }
-                if lists.is_empty() || body.get("_trashed").is_some_and(truthy) { return; }
+                if lists.is_empty() || body.get("deletedAt").is_some() { return; }
                 for id in row_external_ids(body) { index.entry((kind.to_string(), id)).or_default().push(key.clone()); }
             });
         }
@@ -4521,6 +4531,49 @@ mod tests {
         shared.lock().unwrap().delete_source("b");
         drop(feed);
         assert_eq!(push.join().unwrap(), 404, "a push behind the delete was applied to a source that is gone");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn curation_matches_an_existing_show_and_clears_only_owned_membership() {
+        let dir = work("curation");
+        let (shared, _) = runtime_with_episode(&dir);
+        let send = |path: &str, body: Value| {
+            let request = Request { method: "PUT".into(), target: path.into(), version: "HTTP/1.1".into(),
+                headers: HashMap::new(), body: serde_json::to_vec(&body).unwrap(), body_complete: true };
+            handle(&shared, &request, path)
+        };
+        assert_eq!(send("/rex/sources/lists", json!({"url": "http://127.0.0.1:9"})).status, 200);
+        let lists = json!({"collections": [
+            {"title": "Scheduled", "items": [{"kind": "show", "ids": {"tmdb": 100}}]},
+            {"title": "Personal", "items": [{"kind": "show", "ids": {"tmdb": 100}}]},
+            {"title": "From Media", "items": [{"kind": "show", "ids": {"tmdb": 100}}]},
+        ]});
+        let path = "/rex/feed/lists/collections";
+        assert_eq!(send(path, lists.clone()).status, 403);
+        assert_eq!(send("/rex/sources/lists", json!({"url": "http://127.0.0.1:9", "curation": true})).status, 200);
+        {
+            let mut runtime = shared.lock().unwrap();
+            let row = runtime.catalog.get("10").unwrap().clone();
+            runtime.tag_collection_member("10", "Personal");
+            runtime.join_tag_collection("10", &row, "1", "Personal");
+            runtime.put_collections("11", &["From Media".into()]);
+        }
+        let response = send(path, lists.clone());
+        assert_eq!(response.status, 200);
+        assert_eq!(serde_json::from_slice::<Value>(&response.body).unwrap(), json!({"titles": 1}));
+        assert_eq!(send(path, lists).status, 200);
+        {
+            let mut runtime = shared.lock().unwrap();
+            runtime.put_collections("11", &[]);
+            let tags = runtime.catalog.get("10").unwrap()["Collection"].as_array().unwrap();
+            assert!(tags.iter().any(|tag| tag["tag"] == "From Media"));
+        }
+        assert_eq!(send(path, json!({"collections": []})).status, 200);
+        let runtime = shared.lock().unwrap();
+        let tags = runtime.catalog.get("10").unwrap()["Collection"].as_array().unwrap();
+        assert_eq!(tags.iter().map(|tag| tag["tag"].as_str().unwrap()).collect::<Vec<_>>(), ["Personal"]);
+        drop(runtime);
         let _ = std::fs::remove_dir_all(dir);
     }
 
