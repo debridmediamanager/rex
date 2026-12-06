@@ -438,6 +438,11 @@ What the fields do:
   and is never marked watched. A later push of an `.m3u8` id whose probe has its streams at
   other indexes or of other codecs (the channel from another mirror) replaces the row's streams.
   With a [`channel`](#live-tv) it is also a channel of Live TV's guide.
+  A recording's master playlist of several variants is described and converted by its best
+  (the most pixels, then the highest `variant_bitrate`). A live channel's conversion maps its
+  streams by kind, FFmpeg's first video and audio, as the probe of a channel can be a day old:
+  so a live channel's playlist names **one** variant. A master handed over whole plays its first
+  (ARD's 360p), or nothing where that one has no picture size (HR's, 2026-12-06).
   An audio file is taken only as a `kind: "track"` ([Tracks](#tracks)), and a track must be one; a
   picture only as a `kind: "photo"` ([Photos](#photos)).
 - **One file, one id.** A new `id` whose `file` another id of the same source already has, in
