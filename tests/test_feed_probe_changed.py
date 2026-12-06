@@ -37,6 +37,15 @@ def streams(server, key):
     return [(s.get("index"), s.get("codec")) for s in (media[0].get("Part") or [{}])[0].get("Stream") or [] if "index" in s]
 
 
+def part_of(server, key):
+    media = server.row(key).get("Media") or [{}]
+    return (media[0].get("Part") or [{}])[0]
+
+
+def part_streams(server, key):
+    return part_of(server, key).get("Stream") or []
+
+
 def layout(probe):
     """Its video then its audio streams, as rex lists a Part's: index and codec."""
     return [(s["index"], s["codec_name"]) for kind in ("video", "audio") for s in probe["streams"] if s["codec_type"] == kind]
@@ -53,8 +62,19 @@ def run():
         key = server.keys()["st-channels-red-hd"]
         first = streams(server, key)
         check("its streams are the first mirror's", [s for s in first if s[1] in ("aac", "h264")] == layout(PROBES["first"]), first[:4])
+        # A subtitle the person uploaded and picked survives the row's new streams: building the
+        # Part again dropped it, and with 613412ff ordering a recording's variants best first,
+        # every multi-variant HLS title was built again once, on its first push after the update.
+        srt = "1\n00:00:01,000 --> 00:00:02,500\nhello\n\n".encode()
+        uploaded, _ = server.request("/library/metadata/%s/subtitles?title=mine.srt&format=srt" % key, "POST", srt)
+        mine = next((s for s in part_streams(server, key) if s.get("streamType") == 3), {})
+        picked, _ = server.request("/library/parts/%s?subtitleStreamID=%s" % (part_of(server, key).get("id"), mine.get("id")), "PUT")
+        check("a subtitle is uploaded and picked", uploaded == 200 and picked == 200 and mine.get("id"), (uploaded, picked, mine))
         status, body = server.feed("POST", "items", {"items": [item(PROBES["second"])]})
         check("a probe with another layout updates the row", status == 200 and (body or {}).get("updated") == 1, (status, body))
+        kept = [s for s in part_streams(server, key) if s.get("streamType") == 3]
+        check("the uploaded subtitle is still there, still picked, on its id",
+              [(s.get("id"), s.get("title"), bool(s.get("selected"))) for s in kept] == [(mine.get("id"), "mine", True)], kept)
         second = streams(server, key)
         check("its streams are the second mirror's, on the same row",
               server.keys()["st-channels-red-hd"] == key and [s for s in second if s[1] in ("aac", "h264")] == layout(PROBES["second"]),
