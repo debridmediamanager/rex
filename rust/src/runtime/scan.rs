@@ -306,6 +306,69 @@ pub(super) fn under(file: &str, folder: &str) -> bool {
     file == folder || file.starts_with(&format!("{folder}/"))
 }
 
+/// What a person made of a Part survives its Media being built again from a new probe (a
+/// playlist's streams reordered, best variant first, since 613412ff; a live channel back from
+/// another mirror): each probed stream keeps its id and pick by ffprobe `index`, and the streams
+/// no probe made -- a subtitle uploaded, found by a search or sent by the source -- stay on the
+/// Part, a picked one still picked. Built again on its own, the Part lost them and every pick.
+fn keep_person_streams(old_part: &Value, media: &mut Value) {
+    let old = crate::catalog::part_streams(old_part).into_owned();
+    if old.is_empty() {
+        return;
+    }
+    let kind = |stream: &Value| stream.get("streamType").and_then(Value::as_i64);
+    let index = |stream: &Value| stream.get("index").and_then(Value::as_i64);
+    let Some(streams) = media.pointer_mut("/Part/0/Stream").and_then(Value::as_array_mut) else { return };
+    let probed = |stream: &&Value| index(stream).is_some() && stream.get("_content").is_none() && stream.get("_sourceSubtitle").is_none();
+    // Ids by index first, so a new stream's own id never takes one an old stream keeps.
+    let mut kept_ids = std::collections::HashSet::new();
+    let mut matched = vec![None; streams.len()];
+    for (at, stream) in streams.iter().enumerate() {
+        if let Some(before) = old.iter().filter(probed).find(|before| index(before) == index(stream) && kind(before) == kind(stream)) {
+            matched[at] = Some(before.clone());
+            if let Some(id) = before.get("id").and_then(Value::as_i64) {
+                kept_ids.insert(id);
+            }
+        }
+    }
+    let mut next = old.iter().chain(streams.iter()).filter_map(|s| s.get("id").and_then(Value::as_i64)).max().unwrap_or(0);
+    // What the person picked, by kind: an old stream's pick replaces the fresh defaults. The first
+    // audio stream was picked by the build itself, not by anyone, so it says nothing.
+    let id_of = |stream: &Value| stream.get("id").and_then(Value::as_i64);
+    let first_audio = old.iter().find(|s| kind(s) == Some(2)).and_then(id_of);
+    let picked: std::collections::HashSet<i64> = old.iter()
+        .filter(|s| s.get("selected").is_some_and(truthy))
+        .filter(|s| !(kind(s) == Some(2) && id_of(s) == first_audio))
+        .filter_map(kind).collect();
+    for (stream, before) in streams.iter_mut().zip(matched) {
+        let Some(object) = stream.as_object_mut() else { continue };
+        let own = object.get("streamType").and_then(Value::as_i64);
+        match &before {
+            Some(before) => {
+                if let Some(id) = before.get("id") {
+                    object.insert("id".to_string(), id.clone());
+                }
+            }
+            None => {
+                let id = object.get("id").and_then(Value::as_i64).unwrap_or(0);
+                if kept_ids.contains(&id) {
+                    next += 1;
+                    object.insert("id".to_string(), json!(next));
+                }
+            }
+        }
+        if own.is_some_and(|own| picked.contains(&own)) {
+            match before.as_ref().and_then(|b| b.get("selected")).filter(|s| truthy(s)) {
+                Some(selected) => object.insert("selected".to_string(), selected.clone()),
+                None => object.shift_remove("selected"),
+            };
+        }
+    }
+    for stream in old.iter().filter(|stream| !probed(stream)) {
+        streams.push(stream.clone());
+    }
+}
+
 impl Runtime {
     /// After the state is restored: the next minted key sits above every key in use or
     /// retired, whatever the saved counter says.
@@ -981,6 +1044,7 @@ impl Runtime {
             if let Some(prefs) = &self.track_prefs {
                 mediainfo::select_media_tracks(&mut media, prefs);
             }
+            keep_person_streams(&part, &mut media);
             if let Some(object) = self.catalog.get_mut(&key).and_then(Value::as_object_mut) {
                 match media.get("duration") {
                     Some(duration) => object.insert("duration".to_string(), duration.clone()),
