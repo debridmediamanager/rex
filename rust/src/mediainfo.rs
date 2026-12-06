@@ -1186,6 +1186,21 @@ pub fn build_media(
         .filter(|s| s.get("codec_type").and_then(Value::as_str) == Some("subtitle"))
         .cloned()
         .collect();
+    // An HLS master's probe lists each variant's streams in the master's order, which is the
+    // server's, not best first: PeerTube's (framatube.org, 2026-12-06) puts 426x240 first and
+    // 1920x1080 last. The Media is described by its first video, and a conversion copies the
+    // first video and audio the Part lists, so the best variant goes first: the most pixels,
+    // then the highest `variant_bitrate`; each audio by its variant's bitrate. Not a live channel's
+    // (no duration): its conversion maps by kind, FFmpeg's own first stream, so its streams stay
+    // in ffprobe's order to describe what plays (`test_feed_probe_changed.py`).
+    let (mut videos, mut audios) = (videos, audios);
+    let recorded = fmt.and_then(|x| x.get("duration")).and_then(float_any).is_some();
+    if recorded && fmt.and_then(|x| str_value(x, "format_name")).as_deref() == Some("hls") {
+        let variant = |s: &Row| s.get("tags").and_then(|t| t.get("variant_bitrate")).and_then(int_any).unwrap_or(0);
+        let pixels = |s: &Row| int_value(s, "width").unwrap_or(0).saturating_mul(int_value(s, "height").unwrap_or(0));
+        videos.sort_by_key(|s| std::cmp::Reverse((pixels(s), variant(s))));
+        audios.sort_by_key(|s| std::cmp::Reverse(variant(s)));
+    }
     let video = videos.first();
     // A probe with no duration (a raw `.avc`, `.m2v`, a `.fli`, `.nsv`, `.ty`) gives a Media and
     // Part with none, as plexscratch42's 1.42.2 wrote them (`tests/fixtures/media/s42-1101-0.json`),
@@ -1681,6 +1696,25 @@ mod tests {
         assert_eq!(rows[1]["endTimeOffset"], 2000);
         assert!(rows[1].get("tag").is_none());
         assert!(rows[0].get("thumb").is_none());
+    }
+    #[test]
+    fn an_hls_master_is_described_and_converted_by_its_best_variant() {
+        // PeerTube's master lists 426x240 first: rex showed the episode as SD and its conversion
+        // copied 426x240 of a video it has at 1920x1080 (rex-addons' PeerTube addon, 2026-12-06).
+        let probe: Value = serde_json::from_str(include_str!("../../tests/fixtures/hls/peertube-master-probe.json")).unwrap();
+        let media = build_media(&probe, 1, 2, "/part", "/file.m3u8", 0, None);
+        assert_eq!((media["width"].as_i64(), media["height"].as_i64()), (Some(1920), Some(1080)));
+        let streams = media["Part"][0]["Stream"].as_array().unwrap();
+        let first = |kind: i64| streams.iter().find(|s| s["streamType"] == kind).unwrap();
+        assert_eq!((first(1)["index"].as_i64(), first(1)["width"].as_i64()), (Some(9), Some(1920)));
+        assert_eq!(first(2)["index"].as_i64(), Some(10));
+        assert!(first(2).get("selected").is_some_and(|s| s == true || s == 1), "{}", first(2));
+        // A file's streams keep ffprobe's order.
+        let file = json!({"format": {"format_name": "matroska,webm"}, "streams": [
+            {"index": 0, "codec_type": "video", "codec_name": "h264", "width": 640, "height": 360},
+            {"index": 1, "codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080}]});
+        let media = build_media(&file, 1, 2, "/part", "/file.mkv", 0, Some("mkv"));
+        assert_eq!(media["width"].as_i64(), Some(640));
     }
     #[test]
     fn chapters_survive_media_build_and_normalization() {
