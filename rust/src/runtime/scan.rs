@@ -801,9 +801,6 @@ impl Runtime {
         let file = &arrival.found.file;
         // zurg's mount lists a release's files flat in its directory, extras folders included.
         let directory = file.rsplit_once('/')?.0;
-        if self.file_held(arrival) {
-            return None;
-        }
         // In whichever library its release's title is: an extra is placed by nothing, so the
         // library its own path picks (Movies, for a release in a folder no library holds) need not
         // be its title's -- Motto To Love-Ru's NCOP went to Movies, its episodes to TV Shows.
@@ -820,8 +817,14 @@ impl Runtime {
             Some("episode") => parent.get("grandparentRatingKey").map(string_value)?,
             _ => key_of(parent)?,
         };
-        let parent = self.catalog.get(&parent_key)?.clone();
-        let index = self.extras_of(&parent_key).into_iter().map(super::clip_index).max().unwrap_or(0) + 1;
+        self.add_clip_to(plan, arrival, extra_type, &parent_key, None)
+    }
+
+    pub(super) fn add_clip_to(&mut self, plan: &Library, arrival: &Arrival, extra_type: i64, parent_key: &str, title: Option<&str>) -> Option<String> {
+        let file = &arrival.found.file;
+        if self.file_held(arrival) { return None; }
+        let parent = self.catalog.get(parent_key)?.clone();
+        let index = self.extras_of(parent_key).into_iter().map(super::clip_index).max().unwrap_or(0) + 1;
         let section = parent.get("librarySectionID").map(string_value).unwrap_or_else(|| plan.key.clone());
         let film = Library { key: section, kind: "movie".to_string(), title: plan.title.clone(), language: plan.language.clone(), plex: None };
         let mut clip = self.leaf_for(&film, arrival, None)?;
@@ -831,7 +834,7 @@ impl Runtime {
         }
         let name = file.rsplit('/').next().unwrap_or_default();
         object.insert("type".to_string(), json!("clip"));
-        object.insert("title".to_string(), json!(stem(name)));
+        object.insert("title".to_string(), json!(title.unwrap_or_else(|| stem(name))));
         object.insert("index".to_string(), json!(index));
         object.insert("subtype".to_string(), json!(extra_subtype(extra_type)));
         object.insert("art".to_string(), parent.get("art").cloned().unwrap_or(Value::Null));
@@ -846,11 +849,11 @@ impl Runtime {
         self.catalog.add(clip);
         // The parent's `primaryExtraKey` is its lowest-index trailer's key (`clip_extras`).
         let trailer = self
-            .extras_of(&parent_key)
+            .extras_of(parent_key)
             .into_iter()
             .find(|row| row.get("extraType").and_then(Field::as_i64) == Some(1))
             .and_then(|row| row.get("key").cloned());
-        if let (Some(trailer), Some(row)) = (trailer, self.catalog.get_mut(&parent_key).and_then(Value::as_object_mut)) {
+        if let (Some(trailer), Some(row)) = (trailer, self.catalog.get_mut(parent_key).and_then(Value::as_object_mut)) {
             row.insert("primaryExtraKey".to_string(), trailer);
         }
         self.dirty = true;

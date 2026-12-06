@@ -74,6 +74,7 @@ pub(super) struct Item {
     /// The `extraType` of a file its source pushed as an extra (`kind: "extra"`,
     /// `scan::pushed_extra_type`): a clip of its release's title, never an episode or a film.
     extra: Option<i64>,
+    extra_for: Option<(String, ExternalIds)>,
     /// The source says nothing places the file (`kind: "unplaced"`): a title it placed the file
     /// as before is taken back, where an absent `kind` leaves it.
     unplaced: bool,
@@ -439,6 +440,14 @@ impl Item {
             Some(Value::Object(loudness)) if track => Some(super::music::loudness_fields(loudness).map_err(|reason| refuse(&reason))?),
             Some(_) => return Err(refuse("loudness must be an object, on a track")),
         };
+        let extra_for = value.get("extra_for").map(|parent| {
+            let kind = parent.get("kind").and_then(Value::as_str).filter(|kind| matches!(*kind, "movie" | "show"));
+            let ids = external_ids(&parent["ids"]);
+            match kind {
+                Some(kind) if !ids.is_empty() && text("kind").as_deref() == Some("extra") => Ok((kind.to_string(), ids)),
+                _ => Err(refuse("extra_for needs a movie or show kind and external ids on an extra")),
+            }
+        }).transpose()?;
         Ok(Self {
             loudness,
             lyrics,
@@ -451,6 +460,7 @@ impl Item {
             edition,
             display,
             extra: (text("kind").as_deref() == Some("extra")).then(|| super::scan::pushed_extra_type(text("extra_type").as_deref())),
+            extra_for,
             unplaced: text("kind").as_deref() == Some("unplaced"),
             kept: None,
             library: value.get("library").map(string_value).filter(|v| !v.is_empty() && v != "null"),
@@ -645,6 +655,19 @@ pub(super) fn handle(shared: &SharedRuntime, request: &Request, path: &str) -> R
         }
         ("GET" | "HEAD", "held") => answer(200, lock(shared).feed_held_listing(&source)),
         ("GET" | "HEAD", "matches") => answer(200, lock(shared).feed_matches(&source)),
+        ("PUT", "collections") if source.record["curation"] != json!(true) =>
+            answer(403, json!({"error": "this source must register with curation: true"})),
+        ("PUT", "collections") => match body().and_then(|body| curated_lists(&body).map_err(|error| answer(400, json!({"error": error})))) {
+            Ok(lists) => {
+                let mut guard = lock(shared);
+                let changed = guard.curate(&source.name, &lists);
+                let snapshot = guard.flush_state();
+                drop(guard);
+                write_or_log(snapshot);
+                answer(200, json!({"titles": changed}))
+            }
+            Err(response) => response,
+        },
         ("POST", "items") => match body() {
             Ok(body) => match body.get("items").and_then(Value::as_array) {
                 Some(items) => answer(200, Value::Object(upsert(shared, &source, items, None, false).to_json())),
@@ -667,11 +690,56 @@ pub(super) fn handle(shared: &SharedRuntime, request: &Request, path: &str) -> R
             Ok(body) => snapshot(shared, &source, &body, &mut sessions),
             Err(response) => response,
         },
-        (_, "items" | "snapshot" | "held" | "matches") => answer(405, json!({"error": "method not allowed"})),
+        (_, "items" | "snapshot" | "held" | "matches" | "collections") => answer(405, json!({"error": "method not allowed"})),
         _ => answer(404, json!({"error": "no such feed endpoint"})),
     };
     drop(sessions);
     response
+}
+
+type ExternalIds = Vec<String>;
+type CuratedList = (String, Vec<(String, ExternalIds)>);
+
+fn external_ids(values: &Value) -> ExternalIds {
+    ["imdb", "tmdb", "tvdb"].into_iter().filter_map(|kind| {
+        let id = string_value(values.get(kind)?);
+        let number = if kind == "imdb" { id.strip_prefix("tt")? } else { id.as_str() };
+        (!number.is_empty() && number.len() <= 16 && number.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| format!("{kind}://{id}"))
+    }).collect()
+}
+
+fn curated_lists(body: &Value) -> Result<Vec<CuratedList>, String> {
+    let lists = body.get("collections").and_then(Value::as_array).ok_or("expected {\"collections\": [...]}")?;
+    if lists.len() > 100 { return Err("at most 100 collections per source".into()); }
+    let mut names = HashSet::new();
+    let mut count = 0;
+    lists.iter().map(|list| {
+        let name = list.get("title").and_then(Value::as_str).map(str::trim).filter(|title| !title.is_empty() && title.len() <= 180)
+            .ok_or("give each collection a title of 1–180 bytes")?;
+        if !names.insert(name.to_lowercase()) { return Err(format!("collection {name:?} is listed twice")); }
+        let items = list.get("items").and_then(Value::as_array).ok_or("give each collection an items array")?;
+        count += items.len();
+        if count > 10_000 { return Err("at most 10000 entries per source".into()); }
+        let items = items.iter().map(|item| {
+            let kind = item.get("kind").and_then(Value::as_str).filter(|kind| matches!(*kind, "movie" | "show"))
+                .ok_or("collection items must have kind movie or show")?;
+            let ids = external_ids(&item["ids"]);
+            if ids.is_empty() { return Err("collection items must have an IMDb, TMDB or TVDB id".into()); }
+            Ok((kind.to_string(), ids))
+        }).collect::<Result<Vec<_>, String>>()?;
+        Ok((name.into(), items))
+    }).collect()
+}
+
+fn row_external_ids(row: &Value) -> ExternalIds {
+    let mut ids = external_ids(&row["_ids"]);
+    ids.extend(row.get("Guid").and_then(Value::as_array).into_iter().flatten()
+        .filter_map(|guid| guid.get("id").and_then(Value::as_str).map(str::to_string)));
+    if let Some(identity) = row.get("_identity").and_then(Value::as_str).filter(|id| id.starts_with("tmdb:") || id.starts_with("imdb:")) {
+        ids.push(identity.replacen(':', "://", 1));
+    }
+    ids
 }
 
 /// A feed or sources path as the log shows it: a delete's confirmation code is a credential
@@ -1340,7 +1408,19 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
     }
     // After the new rows: a release's extras arrive with its feature, in one push or a snapshot.
     for (item, library, extra_type) in extras {
-        match guard.add_clip(&library, &item.arrival(&source.name), extra_type) {
+        let arrival = item.arrival(&source.name);
+        let added = if let Some((kind, ids)) = &item.extra_for {
+            let parent = guard.catalog.hot().lazy().find_map(|row| {
+                if row.get("type").and_then(Field::as_str) != Some(kind) { return None; }
+                row.with_body(|body| (!body.get("_trashed").is_some_and(truthy) && row_external_ids(body).iter().any(|id| ids.contains(id)))
+                    .then(|| key_of(body)).flatten())
+            });
+            parent.and_then(|parent| guard.add_clip_to(&library, &arrival, extra_type, &parent,
+                item.display.as_ref().and_then(|display| display.get("title")).and_then(Value::as_str)))
+        } else {
+            guard.add_clip(&library, &arrival, extra_type)
+        };
+        match added {
             Some(key) => {
                 counts.created += 1;
                 touched.insert(key);
@@ -2399,6 +2479,9 @@ impl Runtime {
     /// holding another source's too keeping those. Nothing is asked of the source. Answers
     /// how many items went.
     fn delete_source(&mut self, source: &str) -> usize {
+        if self.sources.iter().any(|known| known.name == source && known.record["curation"] == json!(true)) {
+            self.curate(source, &[]);
+        }
         self.sources.retain(|known| known.name != source);
         self.feed_directories.remove(source);
         let prefix = held_key(source, "");
@@ -3205,6 +3288,115 @@ impl Runtime {
             }
         }
         true
+    }
+
+    /// Sync identities from a catalog independently of who supplies their media.
+    fn curate(&mut self, source: &str, lists: &[CuratedList]) -> usize {
+        let mut index: HashMap<(String, String), Vec<String>> = HashMap::new();
+        let mut before = HashSet::new();
+        for row in self.catalog.hot().lazy() {
+            let Some(kind @ ("movie" | "show")) = row.get("type").and_then(Field::as_str) else { continue };
+            let Some(key) = row.get("ratingKey").map(string_value) else { continue };
+            row.with_body(|body| {
+                if body.get("_curation").and_then(Value::as_object).into_iter().flat_map(|value| value.values())
+                    .any(|tag| tag["owners"].as_array().is_some_and(|owners| owners.iter().any(|owner| owner.as_str() == Some(source)))) {
+                    before.insert(key.clone());
+                }
+                if lists.is_empty() || body.get("_trashed").is_some_and(truthy) { return; }
+                for id in row_external_ids(body) { index.entry((kind.to_string(), id)).or_default().push(key.clone()); }
+            });
+        }
+        let mut desired: HashMap<String, Vec<&str>> = HashMap::new();
+        let mut ordered = Vec::new();
+        for (name, entries) in lists {
+            let mut keys = HashSet::new();
+            let mut order = Vec::new();
+            for (kind, ids) in entries {
+                let matching = ids.iter().find_map(|id| index.get(&(kind.clone(), id.clone())));
+                for key in matching.into_iter().flatten() {
+                    if keys.insert(key.clone()) {
+                        desired.entry(key.clone()).or_default().push(name);
+                        order.push(key.clone());
+                    }
+                }
+            }
+            ordered.push((name, order));
+        }
+        let count = desired.len();
+        before.extend(desired.keys().cloned());
+        for key in before {
+            let wanted = desired.get(&key).map(Vec::as_slice).unwrap_or_default();
+            self.curate_title(source, &key, wanted);
+        }
+        for (name, order) in ordered {
+            let ranks: HashMap<_, _> = order.iter().enumerate().map(|(index, key)| (key, index)).collect();
+            for collection in self.collections.values_mut().filter(|collection| !collection.smart &&
+                collection.extra.get("_curationOwner").and_then(Value::as_str) == Some(source) &&
+                collection.tag.eq_ignore_ascii_case(name)) {
+                let mut members = collection.items.to_vec();
+                members.sort_by_key(|key| ranks.get(key).copied().unwrap_or(usize::MAX));
+                if members.as_slice() != collection.items.as_slice() {
+                    collection.items = members.into();
+                    self.dirty = true;
+                }
+            }
+        }
+        count
+    }
+
+    fn curate_title(&mut self, source: &str, key: &str, wanted: &[&str]) {
+        let Some(row) = self.catalog.get(key).cloned() else { return };
+        let section = row.get("librarySectionID").map(string_value).unwrap_or_default();
+        let tags = |value: &Value, name: &str| value.get("Collection").and_then(Value::as_array).into_iter().flatten()
+            .any(|tag| tag.get("tag").and_then(Value::as_str).is_some_and(|tag| tag.eq_ignore_ascii_case(name)));
+        let old = row.get("_curation").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut state = old.clone();
+        for (lower, existing) in &old {
+            if wanted.iter().any(|name| name.to_lowercase() == *lower) { continue; }
+            let entry = state.get_mut(lower).expect("state starts from old");
+            let Some(owners) = entry.get_mut("owners").and_then(Value::as_array_mut) else { continue };
+            owners.retain(|owner| owner.as_str() != Some(source));
+            if owners.is_empty() {
+                if existing["managed"].as_bool() == Some(true) {
+                    let name = existing["name"].as_str().unwrap_or(lower);
+                    let from_media = row.get("_feedCollections").and_then(Value::as_array).into_iter().flatten()
+                        .any(|tag| tag.as_str().is_some_and(|tag| tag.eq_ignore_ascii_case(name)));
+                    if !from_media {
+                        self.untag_collection_member(key, name);
+                        self.leave_tag_collection(key, &section, name);
+                    }
+                }
+                state.shift_remove(lower);
+            }
+        }
+        for name in wanted {
+            let lower = name.to_lowercase();
+            if let Some(owners) = state.get_mut(&lower).and_then(|entry| entry.get_mut("owners")).and_then(Value::as_array_mut) {
+                if !owners.iter().any(|owner| owner.as_str() == Some(source)) { owners.push(json!(source)); }
+                continue;
+            }
+            let managed = !tags(&row, name);
+            if managed {
+                let existed = self.collections.values().any(|collection| collection.section == section &&
+                    (collection.tag.eq_ignore_ascii_case(name) || collection.title.eq_ignore_ascii_case(name)));
+                self.tag_collection_member(key, name);
+                self.join_tag_collection(key, &row, &section, name);
+                if !existed {
+                    if let Some(collection) = self.collections.values_mut().find(|collection| collection.section == section && collection.title.eq_ignore_ascii_case(name)) {
+                        collection.prefs.insert("collectionSort".into(), "2".into());
+                        collection.extra.insert("_curationOwner".into(), json!(source));
+                    }
+                }
+            }
+            state.insert(lower, json!({"name": name, "owners": [source], "managed": managed}));
+        }
+        if state != old {
+            if let Some(row) = self.catalog.get_mut(key).and_then(Value::as_object_mut) {
+                if state.is_empty() { row.shift_remove("_curation"); }
+                else { row.insert("_curation".into(), Value::Object(state)); }
+            }
+            self.dirty = true;
+        }
     }
 
     /// A later push's `display` over a row nothing identified, its show and its season: each

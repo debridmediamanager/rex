@@ -192,6 +192,27 @@ impl Source {
         if artwork {
             record.insert("artwork".to_string(), json!("source"));
         }
+        if body.get("curation").and_then(Value::as_bool) == Some(true) {
+            record.insert("curation".into(), json!(true));
+        }
+        if let Some(subtitles) = body.get("subtitles").filter(|subtitles| !subtitles.is_null()) {
+            let address = subtitles.get("url").and_then(Value::as_str).unwrap_or_default();
+            let origin = |url: &str| -> Option<String> {
+                let (scheme, rest) = url.split_once("://")?;
+                let authority = rest.split(['/', '?', '#']).next()?;
+                upstream::scheme_host(url)?;
+                Some(format!("{scheme}://{authority}"))
+            };
+            let own = origin(&url);
+            if address.contains(['?', '#']) || own.is_none_or(|own| !address.starts_with(&format!("{own}/")) || origin(address).as_deref() != Some(&own)) {
+                return Err("subtitles.url must be a path on the source's own origin".into());
+            }
+            record.insert("subtitles".into(), json!({
+                "url": address.trim_end_matches('/'),
+                "search": subtitles.get("search").and_then(Value::as_bool).unwrap_or(false),
+                "translate": subtitles.get("translate").and_then(Value::as_bool).unwrap_or(false),
+            }));
+        }
         let mut source = Source::new(name, &url, auth, Some(&field("mount")));
         source.trash = trash;
         source.artwork = artwork;
@@ -199,6 +220,11 @@ impl Source {
         source.directories = directories;
         source.ignored = ignored;
         Ok(source)
+    }
+
+    pub(super) fn subtitle_url(&self, role: &str) -> Option<&str> {
+        let subtitles = self.record.get("subtitles")?;
+        if subtitles.get(role)?.as_bool()? { subtitles.get("url")?.as_str() } else { None }
     }
 
     /// What the sources API answers for it: never a credential, only which kind it has.

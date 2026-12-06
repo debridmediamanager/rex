@@ -622,7 +622,22 @@ rejects the item, naming the field.
   a row; the show it leaves keeps its title and identification, and goes with its season once it
   holds nothing, as a real PMS's goes once its last episode is deleted. A person's Fix Match keeps the row where they matched it.
 
+## Collections from separate sources
+
+A source registered with `"curation": true` can send its complete set of collections through
+`PUT /rex/feed/{source}/collections`. Each entry has a `title` and an `items` array of
+`{"kind":"movie"|"show","ids":{"imdb":...,"tmdb":...,"tvdb":...}}` entries, in order.
+Rex matches those IDs to titles already present and applies changes to membership by source.
+An empty list clears that source's membership. Existing manual membership stays.
+
+Sources can attach a video with `kind: "extra"` to an existing title from another source by supplying
+`extra_for` with the same `kind` and `ids` fields. The extra keeps its own source and byte path.
+
 ## Subtitles
+
+A source can register `subtitles: {url, search, translate}`. The URL must be on the source's own
+origin. Search providers supplement the candidates in the Plex subtitle picker. Translation
+providers can translate an existing external SRT track for the selected version of a title.
 
 A subtitle file beside the video at the source, such as a subtitle tool's `Movie (2010).en.srt`
 next to `Movie (2010).mkv`, is pushed with the item it belongs to:

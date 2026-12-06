@@ -689,6 +689,9 @@ pub(crate) struct Search {
     guid: Option<String>,
     episode: bool,
     year: String,
+    addon_sources: Vec<String>,
+    external_ids: Vec<(&'static str, String)>,
+    numbering: Option<(i64, i64)>,
     pub part: PartInfo,
 }
 
@@ -821,10 +824,72 @@ fn provider_candidate(row: &Value, language: &str) -> Option<Candidate> {
 }
 
 fn search_all(search: &Search, hash: Option<&str>) -> Option<Vec<Candidate>> {
-    provider_candidates(search, hash)
+    if search.addon_sources.is_empty() {
+        return provider_candidates(search, hash);
+    }
+    let mut query = search.external_ids.clone();
+    query.push(("type", if search.episode { "episode" } else { "movie" }.into()));
+    query.push(("lang", provider_language(&search.language)));
+    query.push(("filename", search.part.file.chars().take(250).collect()));
+    if let Some(hash) = hash { query.push(("hash", hash.into())); }
+    if search.part.size > 0 { query.push(("size", search.part.size.to_string())); }
+    if let Some((season, episode)) = search.numbering {
+        query.push(("season", season.to_string()));
+        query.push(("episode", episode.to_string()));
+    }
+    let query = encode(&query);
+    std::thread::scope(|scope| {
+        let requests: Vec<_> = search.addon_sources.iter().map(|base| {
+            let query = &query;
+            scope.spawn(move || addon_candidates(base, query, search.numbering))
+        }).collect();
+        let mut candidates = provider_candidates(search, hash).unwrap_or_default();
+        for request in requests {
+            candidates.extend(request.join().unwrap_or_default());
+        }
+        Some(candidates)
+    })
+}
+
+fn addon_response(url: &str, max: usize) -> Option<Vec<u8>> {
+    let timeout = Duration::from_secs(8);
+    let deadline = Instant::now() + timeout;
+    let upstream::Opened::Here(mut response) = upstream::open_here("GET", url, &[], timeout).ok()? else { return None };
+    (response.status == 200).then(|| response.read_body_until(max, deadline).ok()).flatten()
+}
+
+fn addon_candidates(base: &str, query: &str, numbering: Option<(i64, i64)>) -> Vec<Candidate> {
+    let Some(answer) = addon_response(&format!("{base}/search?{query}"), 512 << 10)
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) else { return Vec::new() };
+    answer.get("candidates").and_then(Value::as_array).into_iter().flatten().take(200).filter_map(|row| {
+        let text = |field: &str| row.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
+        let id = row.get("id")?.as_str()?;
+        let lang = row.get("lang")?.as_str()?;
+        let mut query = vec![("lang", lang.to_string())];
+        if let Some((season, episode)) = numbering {
+            query.push(("season", season.to_string()));
+            query.push(("episode", episode.to_string()));
+        }
+        let release = text("release");
+        let provider = text("provider");
+        Some(Candidate {
+            source: "addon".into(),
+            locator: format!("{base}/file/{}?{}", upstream::quote_plus(id).replace('+', "%20"), encode(&query)),
+            title: if release.is_empty() { provider.clone() } else { release.clone() },
+            codec: match text("format").as_str() { "srt" | "ass" | "ssa" | "vtt" | "sub" => text("format"), _ => "srt".into() },
+            release,
+            provider,
+            hearing_impaired: row.get("hi").and_then(Value::as_bool).unwrap_or(false),
+            language: lang.into(),
+            ..Candidate::default()
+        })
+    }).collect()
 }
 
 fn download(candidate: &Candidate, agent: Option<&Agent>) -> Option<Vec<u8>> {
+    if candidate.source == "addon" {
+        return addon_response(&candidate.locator, MAX_FILE);
+    }
     let (url, headers) = if candidate.source == "plex" {
         // `GET /library/streams/{id}`, a 302 to the provider's own link. The token rides in the
         // header, as on the search, so no logged url carries it; the redirect drops it.
@@ -1498,10 +1563,73 @@ impl Jobs {
 #[derive(Debug)]
 pub(crate) enum Task {
     /// Plex Web's apply of a search row: that candidate, measured and put right.
-    Apply { offer: Candidate, activity: Map<String, Value> },
+    Apply { offer: Candidate, activity: Map<String, Value>, translation: Option<Translation> },
     /// The account's settings want a subtitle the Part lacks: rex's pick. `replaces` is the
     /// stream a detail request kept unchecked, which a play's job checks against the audio.
     Automatic { replaces: Option<i64> },
+}
+
+#[derive(Debug)]
+pub(crate) struct Translation {
+    endpoint: String,
+    language: String,
+    original: String,
+}
+
+fn part_text_streams<'a>(row: &'a Value, part_id: &str, account: i64) -> impl Iterator<Item = &'a Value> {
+    let part = row.get("Media").and_then(Value::as_array).into_iter().flatten()
+        .flat_map(|media| media.get("Part").and_then(Value::as_array).into_iter().flatten())
+        .find(|part| part.get("id").map(string_value).as_deref() == Some(part_id));
+    part.and_then(|part| part.get("Stream")).and_then(Value::as_array).into_iter().flatten().filter(move |stream| {
+        stream.get("streamType").and_then(Field::as_i64) == Some(3)
+            && stream.get("codec").and_then(Field::as_str) == Some("srt")
+            && stream.get("userID").is_none_or(|user| string_value(user).parse::<i64>().ok() == Some(account))
+            && stream.get("_content").and_then(Field::as_str).is_some_and(|text| !text.is_empty() && text.len() <= 1_000_000)
+    })
+}
+
+fn translate_subrip(translation: &Translation, target: &str) -> Option<String> {
+    let text = translation.original.replace("\r\n", "\n");
+    let blocks: Vec<_> = text.trim().split("\n\n").collect();
+    if blocks.len() > 10_000 || text.len() > 1_000_000 { return None; }
+    let mut cues = Vec::new();
+    let mut lines = Vec::new();
+    for (index, block) in blocks.iter().enumerate() {
+        let (number, rest) = block.split_once('\n')?;
+        let (time, text) = rest.split_once('\n')?;
+        if number.trim().parse::<u64>().is_err() || !time_pattern().is_match(time) || text.trim().is_empty() { return None; }
+        cues.push((number, time));
+        lines.push(json!({"id": index.to_string(), "text": text}));
+    }
+    let body = serde_json::to_vec(&json!({"from": translation.language, "to": target, "lines": lines})).ok()?;
+    let mut reply = upstream::open("POST", &translation.endpoint, &[("Content-Type", "application/json".into())], &body, Duration::from_secs(8)).ok()?;
+    if !matches!(reply.status, 200 | 202) { return None; }
+    let mut answer: Value = serde_json::from_slice(&reply.read_body(4 << 20).ok()?).ok()?;
+    if reply.status == 202 {
+        let id = answer.get("job")?.as_str()?.to_string();
+        if id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) { return None; }
+        let url = format!("{}/{}", translation.endpoint, id);
+        let deadline = Instant::now() + Duration::from_secs(300);
+        loop {
+            if Instant::now() >= deadline { return None; }
+            thread::sleep(Duration::from_secs(1));
+            answer = serde_json::from_slice(&addon_response(&url, 4 << 20)?).ok()?;
+            match answer.get("state").and_then(Value::as_str) {
+                Some("done") => break,
+                Some("queued" | "running") => continue,
+                _ => return None,
+            }
+        }
+    }
+    let lines = answer.get("lines")?.as_array()?;
+    if lines.len() != cues.len() { return None; }
+    let mut result = String::new();
+    for (index, ((number, time), line)) in cues.into_iter().zip(lines).enumerate() {
+        if line.get("id")?.as_str()?.parse::<usize>().ok()? != index { return None; }
+        let translated = line.get("text")?.as_str()?;
+        result.push_str(&format!("{number}\n{time}\n{translated}\n\n"));
+    }
+    Some(result)
 }
 
 #[derive(Debug)]
@@ -1543,6 +1671,23 @@ fn run(shared: &SharedRuntime, job: Job) {
     let _finish = Finish(Arc::clone(&job.jobs), job_name(&job.key, &job.search.part.id));
     let Job { key, account, search, ffmpeg, audio_later, task, jobs } = job;
     let begun = Instant::now();
+    if let Task::Apply { offer, activity, translation: Some(translation) } = &task {
+        let translated = translate_subrip(translation, &provider_language(&offer.language));
+        let mut guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(text) = translated {
+            guard.store_subtitle(&key, account, &search, offer, text, true);
+        } else {
+            warning!("SUBTITLE apply {key}: translation did not finish");
+        }
+        let mut activity = activity.clone();
+        activity.insert("progress".into(), json!(100));
+        guard.notify_activity(&activity, "ended");
+        guard.catalog.pack_pending();
+        let snapshot = guard.flush_state();
+        drop(guard);
+        write_or_log(snapshot);
+        return;
+    }
     let (hash, candidates, refused) = match &task {
         Task::Apply { offer, .. } => (None, vec![offer.clone()], false),
         Task::Automatic { .. } => {
@@ -1812,11 +1957,10 @@ impl Runtime {
         Some(Agent { token, machine: claim.machine.clone(), name: claim.name.clone(), version: claim.version.clone() })
     }
 
-    /// What a search of `key` in `language` asks, None when there is nobody to ask (no claim)
+    /// What a search of `key` in `language` asks, None when there is nobody to ask
     /// or no source holds the Part. `media` is the version (`subtitle_media`).
     fn subtitle_search_spec(&self, row: &Value, language: &str, media: Option<&str>) -> Option<Search> {
         let agent = self.subtitle_agent();
-        agent.as_ref()?;
         let row = crate::catalog::unpacked(row);
         let rows = row.get("Media").and_then(Field::as_array)?;
         let chosen = media
@@ -1842,12 +1986,35 @@ impl Runtime {
             .filter(|index| *index >= 0)
             .collect();
         let episode = row.get("type").and_then(Field::as_str) == Some("episode");
+        let numbering = episode.then(|| Some((row.get("parentIndex")?.as_i64()?, row.get("index")?.as_i64()?))).flatten();
+        let addon_sources = if !episode || numbering.is_some() {
+            let own = row.get("_source").and_then(Field::as_str);
+            let mut providers: Vec<_> = self.sources.iter().filter_map(|source| {
+                Some((Some(source.name.as_str()) != own, source.subtitle_url("search")?))
+            }).collect();
+            providers.sort_unstable();
+            providers.dedup();
+            providers.into_iter().take(6).map(|(_, url)| url.to_string()).collect()
+        } else { Vec::new() };
+        if agent.is_none() && addon_sources.is_empty() && !self.sources.iter().any(|source| source.subtitle_url("translate").is_some()) { return None; }
+        let title = if episode {
+            row.get("grandparentRatingKey").map(string_value).and_then(|key| self.catalog.get(&key)).unwrap_or(&row)
+        } else { &row };
+        let external_ids = ["imdb", "tmdb"].into_iter().filter_map(|name| {
+            let from_guid = title.get("Guid").and_then(Value::as_array).into_iter().flatten()
+                .filter_map(|guid| guid.get("id").and_then(Value::as_str))
+                .find_map(|guid| guid.split_once("://").filter(|(kind, _)| *kind == name).map(|(_, id)| id.to_string()));
+            from_guid.or_else(|| row.as_ref().get("_ids").and_then(|ids| text(ids, name))).map(|id| (name, id))
+        }).collect();
         Some(Search {
             language: language.to_string(),
             agent,
             guid: text(&row, "guid").filter(|guid| guid.starts_with("plex://")),
             episode,
             year: text(&row, "year").unwrap_or_default(),
+            addon_sources,
+            external_ids,
+            numbering,
             part: PartInfo {
                 id: text(part, "id").unwrap_or_default(),
                 url,
@@ -1866,7 +2033,26 @@ impl Runtime {
         })
     }
 
-    /// `GET /library/metadata/{id}/subtitles?language=`: Plex's provider asked
+    fn translation_choices(&self, row: &Value, search: &Search) -> Vec<Candidate> {
+        let row = crate::catalog::unpacked(row);
+        let Some(stream) = part_text_streams(&row, &search.part.id, self.viewer.id)
+            .find(|stream| stream.get("languageCode").and_then(Field::as_str)
+                .is_some_and(|language| provider_language(language) != provider_language(&search.language))) else { return Vec::new() };
+        let Some(id) = stream.get("id").and_then(Value::as_i64) else { return Vec::new() };
+        let language = stream.get("language").and_then(Value::as_str).unwrap_or("existing subtitles");
+        self.sources.iter().filter(|source| source.subtitle_url("translate").is_some()).take(6)
+            .map(|source| Candidate {
+                source: "translate".into(),
+                locator: format!("{}:{id}", source.name),
+                provider: source.name.trim_start_matches("addon-").into(),
+                title: format!("Translate from {language}"),
+                codec: "srt".into(),
+                language: provider_language(&search.language),
+                ..Candidate::default()
+            }).collect()
+    }
+
+    /// `GET /library/metadata/{id}/subtitles?language=`: Plex and registered providers asked
     /// with the lock released (`agent_answer`), their candidates ranked by rex and answered as
     /// the reference's Stream rows, each search minting new local ids (the reference's 386-389,
     /// then 390-393) that keep the candidate for the apply. With nobody to ask, the empty
@@ -1900,10 +2086,14 @@ impl Runtime {
         if let Some(hash) = found.get("hash").and_then(Value::as_str).filter(|_| search.part.hash.is_none()) {
             self.keep_hash(key, &search.part.id, hash);
         }
-        let candidates = found.get("candidates").and_then(Value::as_array).into_iter().flatten().map(Candidate::from_value).collect::<Vec<_>>();
+        let mut candidates = found.get("candidates").and_then(Value::as_array).into_iter().flatten().map(Candidate::from_value).collect::<Vec<_>>();
+        let mut order = rank(&search.part.file, &candidates, &|_| 0);
+        let translations = self.translation_choices(row, &search);
+        order.extend(candidates.len()..candidates.len() + translations.len());
+        candidates.extend(translations);
         let base = self.mint_subtitle_ids(candidates.len());
         let mut rows = Vec::new();
-        for (number, at) in rank(&search.part.file, &candidates, &|_| 0).into_iter().enumerate() {
+        for (number, at) in order.into_iter().enumerate() {
             let id = base + number as i64;
             let candidate = &candidates[at];
             let mut fields = offer_fields(candidate, None, &candidate.codec);
@@ -1935,6 +2125,23 @@ impl Runtime {
         let Some(search) = self.subtitle_search_spec(row, &offer.language, self.subtitle_media(key, query.get("mediaItemID").map(String::as_str))) else {
             return Response::error(400, "rex: bad request");
         };
+        let translation = if offer.source == "translate" {
+            let translation = || -> Option<Translation> {
+                let (name, id) = offer.locator.split_once(':')?;
+                let id = id.parse::<i64>().ok()?;
+                let endpoint = self.sources.iter().find(|source| source.name == name)?.subtitle_url("translate")?;
+                let row = crate::catalog::unpacked(row);
+                let stream = part_text_streams(&row, &search.part.id, self.viewer.id)
+                    .find(|stream| stream.get("id").and_then(Field::as_i64) == Some(id))?;
+                Some(Translation {
+                    endpoint: format!("{endpoint}/translate"),
+                    language: provider_language(stream.get("languageCode")?.as_str()?),
+                    original: stream.get("_content")?.as_str()?.to_string(),
+                })
+            };
+            let Some(translation) = translation() else { return Response::error(400, "rex: subtitle no longer available") };
+            Some(translation)
+        } else { None };
         let activity = super::butler::new_activity("subtitle.download", "Downloading Subtitle", false);
         self.notify_activity(&activity, "started");
         let uuid = activity.get("uuid").map(string_value).unwrap_or_default();
@@ -1946,7 +2153,7 @@ impl Runtime {
             search,
             ffmpeg: self.transcoder.as_ref().map(|transcoder| transcoder.ffmpeg().to_path_buf()),
             audio_later: false,
-            task: Task::Apply { offer, activity },
+            task: Task::Apply { offer, activity, translation },
             jobs: Arc::clone(&self.subtitle_jobs),
         });
         let mut response = Response::empty(200);
@@ -2425,6 +2632,9 @@ mod tests {
                 guid: Some(field("guid")),
                 episode: false,
                 year: field("year"),
+                addon_sources: Vec::new(),
+                external_ids: Vec::new(),
+                numbering: None,
                 part: part.clone(),
             };
             let found = search_all(&search, hash.as_deref()).unwrap_or_default();
