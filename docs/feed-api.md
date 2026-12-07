@@ -645,7 +645,11 @@ An empty list clears that source's membership. Existing manual membership stays.
   updated without `collections()`) loses the membership it curated then, as a deleted source does.
 
 Sources can attach a video with `kind: "extra"` to an existing title from another source by supplying
-`extra_for` with the same `kind` and `ids` fields. The extra keeps its own source and byte path.
+`extra_for` with the same `kind` and `ids` fields. The extra keeps its own source and byte path, and
+joins the title's library whatever its own path is, a rex with show libraries alone included.
+While no title has those ids the extra is **held** (counted in `held`, listed by
+`GET /rex/feed/{source}/held`) and attached as soon as the title arrives, without the source
+pushing it again; a later push that still finds no title keeps it held.
 
 ## Subtitles
 

@@ -75,6 +75,9 @@ pub(super) struct Item {
     /// `scan::pushed_extra_type`): a clip of its release's title, never an episode or a film.
     extra: Option<i64>,
     extra_for: Option<(String, ExternalIds)>,
+    /// The item as pushed, for an `extra_for` extra: held while its title is not here, it is
+    /// applied again from this when the title arrives (`attach_waiting_extras`).
+    raw: Option<Value>,
     /// The source says nothing places the file (`kind: "unplaced"`): a title it placed the file
     /// as before is taken back, where an absent `kind` leaves it.
     unplaced: bool,
@@ -460,6 +463,7 @@ impl Item {
             edition,
             display,
             extra: (text("kind").as_deref() == Some("extra")).then(|| super::scan::pushed_extra_type(text("extra_type").as_deref())),
+            raw: extra_for.is_some().then(|| value.clone()),
             extra_for,
             unplaced: text("kind").as_deref() == Some("unplaced"),
             kept: None,
@@ -1075,7 +1079,11 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
         let mut batch_files: HashMap<String, String> = HashMap::new();
         for mut item in items {
             // A `kind` the source sent says which it is (`feed_library`); no name guesses.
-            let Some(library) = guard.feed_library(&item) else {
+            // An extra for another source's title goes where that title is (`add_clip_to`): the
+            // library its own path picks only stands in, and a rex of show libraries alone has
+            // no film library for it to pick.
+            let library = guard.feed_library(&item).or_else(|| item.extra_for.as_ref().and_then(|_| guard.first_playable_library()));
+            let Some(library) = library else {
                 counts.rejected.push(json!({"id": item.id, "reason": format!("no movie or show library holds {}", item.file)}));
                 continue;
             };
@@ -1430,13 +1438,24 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
     for (item, library, extra_type) in extras {
         let arrival = item.arrival(&source.name);
         let added = if let Some((kind, ids)) = &item.extra_for {
-            let parent = guard.catalog.hot().lazy().find_map(|row| {
-                if row.get("type").and_then(Field::as_str) != Some(kind) { return None; }
-                row.with_body(|body| (body.get("deletedAt").is_none() && row_external_ids(body).iter().any(|id| ids.contains(id)))
-                    .then(|| key_of(body)).flatten())
-            });
-            parent.and_then(|parent| guard.add_clip_to(&library, &arrival, extra_type, &parent,
-                item.display.as_ref().and_then(|display| display.get("title")).and_then(Value::as_str)))
+            let Some(parent) = guard.extra_parent(kind, ids) else {
+                // Its title is not here yet: held, and attached when it arrives
+                // (`attach_waiting_extras`), not dropped as if nothing had changed.
+                let held = held_key(&source.name, &item.id);
+                let since = guard.feed_held.get(&held).and_then(|old| old.get("since")).and_then(Value::as_i64).unwrap_or_else(now);
+                let mut record = item.held(since);
+                record["waiting"] = json!("extra_for");
+                record["_item"] = item.raw.clone().unwrap_or(Value::Null);
+                if guard.feed_held.get(&held) != Some(&record) {
+                    info!("FEED {} held {}: its title ({kind} {}) is not in the library", source.name, item.id, ids.join(", "));
+                    guard.hold(held, record);
+                    guard.dirty = true;
+                }
+                counts.held += 1;
+                continue;
+            };
+            guard.add_clip_to(&library, &arrival, extra_type, &parent,
+                item.display.as_ref().and_then(|display| display.get("title")).and_then(Value::as_str))
         } else {
             guard.add_clip(&library, &arrival, extra_type)
         };
@@ -1500,16 +1519,29 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
         counts.unchanged,
         counts.rejected.len()
     );
-    // Titles new here, or changed, join the collections curated lists name them in now rather
-    // than at those sources' next sync.
+    // Titles new here, or changed, join the collections curated lists name them in, and take the
+    // extras held for them, now rather than at those sources' next sync.
     guard.curate_arrivals(&touched);
+    let waiting = guard.waiting_extras(&touched);
     let snapshot = guard.flush_state();
     drop(guard);
     write_or_log(snapshot);
+    attach_waiting_extras(shared, waiting);
     if !touched.is_empty() {
         super::analysis::schedule_for_sources(shared, &touched.into_iter().collect::<Vec<_>>());
     }
     counts
+}
+
+/// The held extras `waiting_extras` found a title for, pushed again by the source that sent them.
+fn attach_waiting_extras(shared: &SharedRuntime, waiting: Vec<(Source, Value)>) {
+    let mut by_source: BTreeMap<String, (Source, Vec<Value>)> = BTreeMap::new();
+    for (source, item) in waiting {
+        by_source.entry(source.name.clone()).or_insert_with(|| (source, Vec::new())).1.push(item);
+    }
+    for (_, (source, items)) in by_source {
+        upsert(shared, &source, &items, None, false);
+    }
 }
 
 /// Each item's sidecar subtitles on its own Part. Which texts a push needs is read under the
@@ -3443,6 +3475,52 @@ impl Runtime {
         }
     }
 
+    /// The film or show an `extra_for` names: a row of that kind, not deleted, holding one of
+    /// the ids.
+    fn extra_parent(&self, kind: &str, ids: &[String]) -> Option<String> {
+        self.catalog.hot().lazy().find_map(|row| {
+            if row.get("type").and_then(Field::as_str) != Some(kind) { return None; }
+            row.with_body(|body| (body.get("deletedAt").is_none() && row_external_ids(body).iter().any(|id| ids.contains(id)))
+                .then(|| key_of(body)).flatten())
+        })
+    }
+
+    /// The first film or show library, for an extra whose title's library is the one it joins.
+    fn first_playable_library(&self) -> Option<Library> {
+        let section = self.catalog.sections.iter().find(|section| matches!(section.get("type").and_then(Field::as_str), Some("movie" | "show")))?;
+        let key = string_value(section.get("key").unwrap_or(&Value::Null));
+        Some(Library {
+            kind: section.get("type").and_then(Value::as_str).unwrap_or_default().to_string(),
+            title: string_value(section.get("title").unwrap_or(&Value::Null)),
+            language: self.section_language(&key),
+            plex: self.plex.clone(),
+            key,
+        })
+    }
+
+    /// The held `extra_for` extras whose title is among `keys` (a push's rows), with the source
+    /// that sent each, to be pushed again.
+    fn waiting_extras(&self, keys: &HashSet<String>) -> Vec<(Source, Value)> {
+        let waiting: Vec<(&String, &Value)> = self.feed_held.iter().filter(|(_, record)| record["_item"].is_object()).collect();
+        if waiting.is_empty() || keys.is_empty() {
+            return Vec::new();
+        }
+        let titles: Vec<(String, ExternalIds)> = keys.iter().filter_map(|key| {
+            let row = self.catalog.get(key)?;
+            let kind = row.get("type").and_then(Value::as_str).filter(|kind| matches!(*kind, "movie" | "show"))?;
+            (row.get("deletedAt").is_none()).then(|| (kind.to_string(), row_external_ids(row)))
+        }).collect();
+        waiting.into_iter().filter_map(|(key, record)| {
+            let item = &record["_item"];
+            let kind = item["extra_for"]["kind"].as_str()?;
+            let ids = external_ids(&item["extra_for"]["ids"]);
+            titles.iter().any(|(title, known)| title == kind && known.iter().any(|id| ids.contains(id))).then_some(())?;
+            let (source, _) = key.split_once(':')?;
+            let source = self.sources.iter().find(|known| known.name == source)?;
+            Some(((**source).clone(), item.clone()))
+        }).collect()
+    }
+
     /// Titles a push made or changed that a curating source's kept lists name and that hold
     /// none of its collections yet: its lists are applied again, so they join now rather than
     /// at the source's next sync.
@@ -4703,6 +4781,11 @@ mod tests {
         json!({"format": {"format_name": "mov,mp4", "duration": "60"}, "streams": [{"codec_type": "video", "codec_name": "h264", "width": 1280, "height": 720}]})
     }
 
+    fn trailer(kind: &str, tmdb: u64) -> Value {
+        json!({"id": format!("t{tmdb}"), "path": format!("trailers/t{tmdb}.mp4"), "kind": "extra", "extra_type": "trailer",
+            "extra_for": {"kind": kind, "ids": {"tmdb": tmdb.to_string()}}, "display": {"title": "Official Trailer"}, "media_info": probe()})
+    }
+
     /// A source that registers again without `curation` (an addon's update without
     /// `collections()`) sends no collections any more, and cannot clear them: its membership goes
     /// with the registration. A delete clears what such a source left before this was done.
@@ -4781,6 +4864,45 @@ mod tests {
         let key = shared.lock().unwrap().catalog.rows_where(|row| row.get("type").and_then(Field::as_str) == Some("movie"))
             .first().and_then(|row| key_of(row)).unwrap();
         assert_eq!(collection_tags(&shared, &key), ["Weekend"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An `extra_for` extra whose title is not here is held (and listed), and attached once the
+    /// title arrives, without the source pushing it again.
+    #[test]
+    fn an_extra_whose_title_is_absent_is_held_and_attached_when_it_arrives() {
+        let dir = work("extra-waits");
+        let shared = runtime_with(&dir, &["movie"], Vec::new());
+        for name in ["trailers", "films"] {
+            assert_eq!(feed_send(&shared, "PUT", &format!("/rex/sources/{name}"), json!({"url": "http://127.0.0.1:9"})).status, 200);
+        }
+        let pushed = feed_send(&shared, "POST", "/rex/feed/trailers/items", json!({"items": [trailer("movie", 300)]}));
+        assert_eq!(serde_json::from_slice::<Value>(&pushed.body).unwrap()["held"], 1);
+        let listed = serde_json::from_slice::<Value>(&feed_send(&shared, "GET", "/rex/feed/trailers/held", Value::Null).body).unwrap();
+        assert_eq!(listed["held"][0]["id"], "t300");
+        let film = json!({"id": "f", "path": "movies/Film (2001)/Film.mkv", "kind": "movie", "ids": {"tmdb": "300"},
+            "display": {"title": "Film"}, "media_info": probe()});
+        assert_eq!(feed_send(&shared, "POST", "/rex/feed/films/items", json!({"items": [film]})).status, 200);
+        let runtime = shared.lock().unwrap();
+        let key = runtime.catalog.rows_where(|row| row.get("type").and_then(Field::as_str) == Some("movie")).first().and_then(|row| key_of(row)).unwrap();
+        assert_eq!(runtime.extras_of(&key).len(), 1, "the held trailer was not attached");
+        assert!(runtime.feed_held.is_empty(), "{:?}", runtime.feed_held.keys().collect::<Vec<_>>());
+        drop(runtime);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A show's trailer from another source on a rex with show libraries alone attaches to the
+    /// show; there is no film library for its own path to pick.
+    #[test]
+    fn an_extra_for_a_show_attaches_on_a_rex_of_show_libraries() {
+        let dir = work("extra-tv-only");
+        let show = json!({"ratingKey": "10", "key": "/library/metadata/10", "type": "show", "title": "Original",
+            "librarySectionID": 1, "_identity": "tmdb:100"});
+        let shared = runtime_with(&dir, &["show"], vec![show]);
+        assert_eq!(feed_send(&shared, "PUT", "/rex/sources/trailers", json!({"url": "http://127.0.0.1:9"})).status, 200);
+        let pushed = feed_send(&shared, "POST", "/rex/feed/trailers/items", json!({"items": [trailer("show", 100)]}));
+        assert_eq!(serde_json::from_slice::<Value>(&pushed.body).unwrap()["created"], 1, "{}", String::from_utf8_lossy(&pushed.body));
+        assert_eq!(shared.lock().unwrap().extras_of("10").len(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 
