@@ -637,7 +637,20 @@ Sources can attach a video with `kind: "extra"` to an existing title from anothe
 
 A source can register `subtitles: {url, search, translate}`. The URL must be on the source's own
 origin. Search providers supplement the candidates in the Plex subtitle picker. Translation
-providers can translate an existing external SRT track for the selected version of a title.
+providers can translate an existing external SRT track for the selected version of a title into
+another language (never into the track's own). Every request below carries the source's
+registered credentials (`user`/`password` or `bearer`), as its Part reads do. rex-addons answers
+them; any source may.
+
+| Request | Answer |
+|---|---|
+| `GET {url}/search?type=movie\|episode&imdb=&tmdb=&season=&episode=&lang=&filename=&hash=&size=` | `200 {"candidates": [{"id", "lang", "release", "provider", "format", "hi"}]}`, at most 200 read, within 15 s. `filename` is the Part's file name cut to 255 bytes; `lang` a code such as `en` or `pt-BR` |
+| `GET {url}/file/{id}?lang=&season=&episode=` | `200` with the subtitle's text and its format in `X-Subtitle-Format` (`srt`, `ass`, `ssa`, `vtt`, `sub`), within 150 s, at most 16 MiB. WebVTT and MicroDVD (`sub`) are kept as SubRip, the format a real PMS's provider answers |
+| `POST {url}/translate` `{"from", "to", "lines": [{"id", "text"}]}` | `200` with the finished job, or `202 {"job"}` (32 hex digits). `from` and `to` are codes such as `en` |
+| `GET {url}/translate/{job}` | `{"state": "queued"\|"running"\|"done", "lines": [{"id", "text"}]}`, asked every 2 s for up to an hour; the same lines asked again answer the job the service kept, so applying the translation again picks up a longer one |
+
+A search that Plex's provider refuses (its 400) stays a refusal when no source found anything
+either, so it is not asked again; a source's candidates are offered beside it as usual.
 
 A subtitle file beside the video at the source, such as a subtitle tool's `Movie (2010).en.srt`
 next to `Movie (2010).mkv`, is pushed with the item it belongs to:

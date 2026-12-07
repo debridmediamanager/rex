@@ -681,6 +681,40 @@ pub(crate) struct PartInfo {
     hash: Option<String>,
 }
 
+/// A source's subtitle service (`subtitles.url`) and the credentials the source registered,
+/// which its search, file and translate requests carry as its Part reads do.
+#[derive(Clone)]
+pub(crate) struct AddonSource {
+    pub url: String,
+    pub auth: Option<String>,
+}
+
+impl std::fmt::Debug for AddonSource {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("AddonSource").field("url", &self.url).field("auth", &self.auth.as_ref().map(|_| "<set>")).finish()
+    }
+}
+
+/// How long rex waits on a source's subtitle service. rex-addons gives an addon's `subtitles()`
+/// 8 s in all (`sandbox::SUBTITLES`), and `subtitle()` 90 s (`sandbox::OPEN`) before its own
+/// download of up to 30 s more: rex's 8 s for both lost every file not ready in time.
+const ADDON_SEARCH_TIME: Duration = Duration::from_secs(15);
+const ADDON_FILE_TIME: Duration = Duration::from_secs(150);
+/// A translation job is polled this long; asking again for the same lines answers the job
+/// rex-addons kept (or its result, kept 30 days), so a later apply picks up where this ended.
+const TRANSLATE_TIME: Duration = Duration::from_secs(3600);
+/// rex-addons refuses a `filename` over 255 bytes.
+const ADDON_FILENAME_BYTES: usize = 255;
+
+/// `text` cut to at most `most` bytes, on a character boundary.
+fn cut_bytes(text: &str, most: usize) -> &str {
+    let mut end = text.len().min(most);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 /// What a search asks about one release.
 #[derive(Clone, Debug)]
 pub(crate) struct Search {
@@ -689,7 +723,7 @@ pub(crate) struct Search {
     guid: Option<String>,
     episode: bool,
     year: String,
-    addon_sources: Vec<String>,
+    addon_sources: Vec<AddonSource>,
     external_ids: Vec<(&'static str, String)>,
     numbering: Option<(i64, i64)>,
     pub part: PartInfo,
@@ -823,44 +857,62 @@ fn provider_candidate(row: &Value, language: &str) -> Option<Candidate> {
     })
 }
 
-fn search_all(search: &Search, hash: Option<&str>) -> Option<Vec<Candidate>> {
-    if search.addon_sources.is_empty() {
-        return provider_candidates(search, hash);
-    }
+/// The query a source's subtitle search is asked with (`GET {subtitles.url}/search?...`).
+fn addon_query(search: &Search, hash: Option<&str>) -> String {
     let mut query = search.external_ids.clone();
     query.push(("type", if search.episode { "episode" } else { "movie" }.into()));
     query.push(("lang", provider_language(&search.language)));
-    query.push(("filename", search.part.file.chars().take(250).collect()));
+    query.push(("filename", cut_bytes(&search.part.file, ADDON_FILENAME_BYTES).to_string()));
     if let Some(hash) = hash { query.push(("hash", hash.into())); }
     if search.part.size > 0 { query.push(("size", search.part.size.to_string())); }
     if let Some((season, episode)) = search.numbering {
         query.push(("season", season.to_string()));
         query.push(("episode", episode.to_string()));
     }
-    let query = encode(&query);
+    encode(&query)
+}
+
+fn search_all(search: &Search, hash: Option<&str>) -> Option<Vec<Candidate>> {
+    if search.addon_sources.is_empty() {
+        return provider_candidates(search, hash);
+    }
+    let query = addon_query(search, hash);
     std::thread::scope(|scope| {
-        let requests: Vec<_> = search.addon_sources.iter().map(|base| {
+        let requests: Vec<_> = search.addon_sources.iter().map(|addon| {
             let query = &query;
-            scope.spawn(move || addon_candidates(base, query, search.numbering))
+            scope.spawn(move || addon_candidates(addon, query, search.numbering))
         }).collect();
-        let mut candidates = provider_candidates(search, hash).unwrap_or_default();
-        for request in requests {
-            candidates.extend(request.join().unwrap_or_default());
-        }
-        Some(candidates)
+        let provider = provider_candidates(search, hash);
+        let found = requests.into_iter().flat_map(|request| request.join().unwrap_or_default()).collect();
+        combined(provider, found)
     })
 }
 
-fn addon_response(url: &str, max: usize) -> Option<Vec<u8>> {
-    let timeout = Duration::from_secs(8);
-    let deadline = Instant::now() + timeout;
-    let upstream::Opened::Here(mut response) = upstream::open_here("GET", url, &[], timeout).ok()? else { return None };
-    (response.status == 200).then(|| response.read_body_until(max, deadline).ok()).flatten()
+/// Plex's provider's answer and the sources' candidates together. A refusal of the provider's
+/// (`provider_candidates`' None, a 400 asking again does not change) stays one when no source
+/// found anything either, so an automatic job records it as the refusal it is.
+fn combined(provider: Option<Vec<Candidate>>, found: Vec<Candidate>) -> Option<Vec<Candidate>> {
+    match provider {
+        None if found.is_empty() => None,
+        provider => Some(provider.unwrap_or_default().into_iter().chain(found).collect()),
+    }
 }
 
-fn addon_candidates(base: &str, query: &str, numbering: Option<(i64, i64)>) -> Vec<Candidate> {
-    let Some(answer) = addon_response(&format!("{base}/search?{query}"), 512 << 10)
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) else { return Vec::new() };
+/// A GET of a source's subtitle service with the source's credentials: the body, and the
+/// `X-Subtitle-Format` it was answered with.
+fn addon_response(url: &str, auth: Option<&str>, max: usize, time: Duration) -> Option<(Vec<u8>, Option<String>)> {
+    let deadline = Instant::now() + time;
+    let headers: Vec<(&str, String)> = auth.map(|auth| ("Authorization", auth.to_string())).into_iter().collect();
+    let upstream::Opened::Here(mut response) = upstream::open_here("GET", url, &headers, time).ok()? else { return None };
+    if response.status != 200 { return None; }
+    let format = response.header("x-subtitle-format").map(|format| format.trim().to_ascii_lowercase());
+    Some((response.read_body_until(max, deadline).ok()?, format))
+}
+
+fn addon_candidates(addon: &AddonSource, query: &str, numbering: Option<(i64, i64)>) -> Vec<Candidate> {
+    let base = &addon.url;
+    let Some(answer) = addon_response(&format!("{base}/search?{query}"), addon.auth.as_deref(), 512 << 10, ADDON_SEARCH_TIME)
+        .and_then(|(bytes, _)| serde_json::from_slice::<Value>(&bytes).ok()) else { return Vec::new() };
     answer.get("candidates").and_then(Value::as_array).into_iter().flatten().take(200).filter_map(|row| {
         let text = |field: &str| row.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
         let id = row.get("id")?.as_str()?;
@@ -876,7 +928,8 @@ fn addon_candidates(base: &str, query: &str, numbering: Option<(i64, i64)>) -> V
             source: "addon".into(),
             locator: format!("{base}/file/{}?{}", upstream::quote_plus(id).replace('+', "%20"), encode(&query)),
             title: if release.is_empty() { provider.clone() } else { release.clone() },
-            codec: match text("format").as_str() { "srt" | "ass" | "ssa" | "vtt" | "sub" => text("format"), _ => "srt".into() },
+            // A WebVTT or MicroDVD file is converted to SubRip when it is fetched (`download`).
+            codec: match text("format").as_str() { "ass" | "ssa" => text("format"), _ => "srt".into() },
             release,
             provider,
             hearing_impaired: row.get("hi").and_then(Value::as_bool).unwrap_or(false),
@@ -886,9 +939,11 @@ fn addon_candidates(base: &str, query: &str, numbering: Option<(i64, i64)>) -> V
     }).collect()
 }
 
-fn download(candidate: &Candidate, agent: Option<&Agent>) -> Option<Vec<u8>> {
+fn download(candidate: &Candidate, agent: Option<&Agent>, addons: &[AddonSource]) -> Option<Vec<u8>> {
     if candidate.source == "addon" {
-        return addon_response(&candidate.locator, MAX_FILE);
+        let addon = addons.iter().find(|addon| candidate.locator.starts_with(&format!("{}/file/", addon.url)));
+        let (bytes, format) = addon_response(&candidate.locator, addon.and_then(|addon| addon.auth.as_deref()), MAX_FILE, ADDON_FILE_TIME)?;
+        return Some(as_stored(bytes, format.as_deref()));
     }
     let (url, headers) = if candidate.source == "plex" {
         // `GET /library/streams/{id}`, a 302 to the provider's own link. The token rides in the
@@ -1569,11 +1624,35 @@ pub(crate) enum Task {
     Automatic { replaces: Option<i64> },
 }
 
-#[derive(Debug)]
 pub(crate) struct Translation {
     endpoint: String,
+    auth: Option<String>,
     language: String,
     original: String,
+}
+
+impl std::fmt::Debug for Translation {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Translation").field("endpoint", &self.endpoint).field("language", &self.language).finish_non_exhaustive()
+    }
+}
+
+/// A language as rex's stored streams write it: ISO 639-2 (`row_language`), terminology form.
+/// A stream rex stored reads `eng` and Plex Web searches `language=en` (the reference's search
+/// request, `plex_search_apply_s143.json`); `provider_language` left those two different.
+fn same_language(a: &str, b: &str) -> bool {
+    let code = |language: &str| crate::mediainfo::terminology(&row_language(language).0).to_ascii_lowercase();
+    code(a) == code(b)
+}
+
+/// A language as a source's subtitle service takes it: ISO 639-1 where there is one (`eng` ->
+/// `en`), `pt-BR` as it is. rex-addons' `from` and `to` are such codes (`en`, `my`, `pt-BR`).
+fn service_language(language: &str) -> String {
+    let provider = provider_language(language);
+    if provider.len() != 3 {
+        return provider;
+    }
+    crate::mediainfo::language_tag_of_code(crate::mediainfo::terminology(&provider)).unwrap_or(provider)
 }
 
 fn part_text_streams<'a>(row: &'a Value, part_id: &str, account: i64) -> impl Iterator<Item = &'a Value> {
@@ -1589,31 +1668,25 @@ fn part_text_streams<'a>(row: &'a Value, part_id: &str, account: i64) -> impl It
 }
 
 fn translate_subrip(translation: &Translation, target: &str) -> Option<String> {
-    let text = translation.original.replace("\r\n", "\n");
-    let blocks: Vec<_> = text.trim().split("\n\n").collect();
-    if blocks.len() > 10_000 || text.len() > 1_000_000 { return None; }
-    let mut cues = Vec::new();
-    let mut lines = Vec::new();
-    for (index, block) in blocks.iter().enumerate() {
-        let (number, rest) = block.split_once('\n')?;
-        let (time, text) = rest.split_once('\n')?;
-        if number.trim().parse::<u64>().is_err() || !time_pattern().is_match(time) || text.trim().is_empty() { return None; }
-        cues.push((number, time));
-        lines.push(json!({"id": index.to_string(), "text": text}));
-    }
+    if translation.original.len() > 1_000_000 { return None; }
+    let cues = text_cues(&translation.original);
+    if cues.is_empty() || cues.len() > 10_000 { return None; }
+    let lines: Vec<Value> = cues.iter().enumerate().map(|(index, (_, _, text))| json!({"id": index.to_string(), "text": text})).collect();
     let body = serde_json::to_vec(&json!({"from": translation.language, "to": target, "lines": lines})).ok()?;
-    let mut reply = upstream::open("POST", &translation.endpoint, &[("Content-Type", "application/json".into())], &body, Duration::from_secs(8)).ok()?;
+    let mut headers = vec![("Content-Type", "application/json".to_string())];
+    headers.extend(translation.auth.clone().map(|auth| ("Authorization", auth)));
+    let mut reply = upstream::open("POST", &translation.endpoint, &headers, &body, ADDON_SEARCH_TIME).ok()?;
     if !matches!(reply.status, 200 | 202) { return None; }
     let mut answer: Value = serde_json::from_slice(&reply.read_body(4 << 20).ok()?).ok()?;
     if reply.status == 202 {
         let id = answer.get("job")?.as_str()?.to_string();
         if id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) { return None; }
         let url = format!("{}/{}", translation.endpoint, id);
-        let deadline = Instant::now() + Duration::from_secs(300);
+        let deadline = Instant::now() + TRANSLATE_TIME;
         loop {
             if Instant::now() >= deadline { return None; }
-            thread::sleep(Duration::from_secs(1));
-            answer = serde_json::from_slice(&addon_response(&url, 4 << 20)?).ok()?;
+            thread::sleep(Duration::from_secs(2));
+            answer = serde_json::from_slice(&addon_response(&url, translation.auth.as_deref(), 4 << 20, ADDON_SEARCH_TIME)?.0).ok()?;
             match answer.get("state").and_then(Value::as_str) {
                 Some("done") => break,
                 Some("queued" | "running") => continue,
@@ -1623,13 +1696,89 @@ fn translate_subrip(translation: &Translation, target: &str) -> Option<String> {
     }
     let lines = answer.get("lines")?.as_array()?;
     if lines.len() != cues.len() { return None; }
-    let mut result = String::new();
-    for (index, ((number, time), line)) in cues.into_iter().zip(lines).enumerate() {
+    let mut translated = Vec::with_capacity(cues.len());
+    for (index, ((start, end, _), line)) in cues.into_iter().zip(lines).enumerate() {
         if line.get("id")?.as_str()?.parse::<usize>().ok()? != index { return None; }
-        let translated = line.get("text")?.as_str()?;
-        result.push_str(&format!("{number}\n{time}\n{translated}\n\n"));
+        translated.push((start, end, line.get("text")?.as_str()?.to_string()));
     }
-    Some(result)
+    Some(subrip(&translated))
+}
+
+/// Blank lines between cues: real files hold runs of them, and lines of spaces.
+fn blank_runs() -> &'static regex::Regex {
+    static PATTERN: OnceLock<regex::Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| regex::Regex::new(r"\n[ \t]*\n(?:[ \t]*\n)*").expect("compiles"))
+}
+
+/// The cues of a SubRip or WebVTT text: start and end in seconds, and the text. A block with no
+/// timing line (WebVTT's header, `NOTE`, `STYLE`) or no text is no cue; a cue's number or
+/// WebVTT identifier, at most one line before its timing, is not kept.
+fn text_cues(text: &str) -> Vec<(f64, f64, String)> {
+    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n");
+    let mut cues = Vec::new();
+    for block in blank_runs().split(text.trim_matches('\n')) {
+        let lines: Vec<&str> = block.lines().collect();
+        let Some(at) = lines.iter().position(|line| line.contains("-->")).filter(|at| *at <= 1) else { continue };
+        let Some(caps) = time_pattern().captures(lines[at]) else { continue };
+        let start = seconds(caps.get(1).map(|m| m.as_str()), &caps[2], &caps[3], &caps[5]);
+        let end = seconds(caps.get(7).map(|m| m.as_str()), &caps[8], &caps[9], &caps[11]);
+        let body = lines[at + 1..].join("\n");
+        if !body.trim().is_empty() {
+            cues.push((start, end, body));
+        }
+    }
+    cues
+}
+
+/// Cues as SubRip, numbered from 1.
+fn subrip(cues: &[(f64, f64, String)]) -> String {
+    let stamp = |time: f64| {
+        let ms = (time.max(0.0) * 1000.0).round() as i64;
+        format!("{:02}:{:02}:{:02},{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+    };
+    cues.iter().enumerate().map(|(index, (start, end, text))| format!("{}\n{} --> {}\n{text}\n\n", index + 1, stamp(*start), stamp(*end))).collect()
+}
+
+/// MicroDVD (`{start}{end}text`, frames, `|` between lines) as SubRip. Its frame rate is the
+/// one its first line may give (`{1}{1}23.976`), else 23.976; a wrong one is a constant ratio,
+/// which the meter finds and `retime` corrects.
+fn microdvd_to_subrip(text: &str) -> Option<String> {
+    static LINE: OnceLock<regex::Regex> = OnceLock::new();
+    static STYLE: OnceLock<regex::Regex> = OnceLock::new();
+    let line = LINE.get_or_init(|| regex::Regex::new(r"^\{(\d+)\}\{(\d*)\}(.*)$").expect("compiles"));
+    let style = STYLE.get_or_init(|| regex::Regex::new(r"\{[^}]*\}").expect("compiles"));
+    let mut fps = 23.976;
+    let mut cues = Vec::new();
+    for (index, row) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+        let Some(caps) = line.captures(row.trim()) else { continue };
+        let (start, end) = (caps[1].parse::<f64>().ok()?, caps[2].parse::<f64>().unwrap_or(0.0));
+        if index == 0 && start <= 1.0 && end <= 1.0 {
+            if let Some(rate) = caps[3].trim().parse::<f64>().ok().filter(|rate| *rate > 1.0 && *rate < 200.0) {
+                fps = rate;
+                continue;
+            }
+        }
+        let body = style.replace_all(&caps[3], "").replace('|', "\n");
+        if !body.trim().is_empty() {
+            cues.push((start / fps, end.max(start) / fps, body));
+        }
+    }
+    (!cues.is_empty()).then(|| subrip(&cues))
+}
+
+/// A source's file as rex keeps it. SubRip, ASS and SSA stay as they are; WebVTT and MicroDVD,
+/// which a real PMS takes neither as an upload nor as a sidecar (`docs/feed-api.md`), become
+/// SubRip, so the stream is a format every client and the transcoder were measured with. The
+/// format is the service's `X-Subtitle-Format`, else a WebVTT text's own header.
+fn as_stored(bytes: Vec<u8>, format: Option<&str>) -> Vec<u8> {
+    let vtt = format == Some("vtt") || bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes).starts_with(b"WEBVTT");
+    let microdvd = format == Some("sub");
+    if !vtt && !microdvd {
+        return bytes;
+    }
+    let (text, _) = decode_text(&bytes);
+    let converted = if vtt { Some(subrip(&text_cues(&text))).filter(|text| !text.is_empty()) } else { microdvd_to_subrip(&text) };
+    converted.map(String::into_bytes).unwrap_or(bytes)
 }
 
 #[derive(Debug)]
@@ -1701,7 +1850,7 @@ fn run(shared: &SharedRuntime, job: Job) {
     let mut texts = HashMap::new();
     let top = if windows.is_some() { MEASURED } else { 1 };
     let picked = pick(&search.part.file, &candidates, top, |at| {
-        let raw = download(&candidates[at], search.agent.as_ref())?;
+        let raw = download(&candidates[at], search.agent.as_ref(), &search.addon_sources)?;
         let (text, garbled) = decode_text(&raw);
         let reading = windows.as_ref().map_or_else(Reading::unknown, |windows| measure(windows, &cues(&text)));
         info!(
@@ -1990,11 +2139,11 @@ impl Runtime {
         let addon_sources = if !episode || numbering.is_some() {
             let own = row.get("_source").and_then(Field::as_str);
             let mut providers: Vec<_> = self.sources.iter().filter_map(|source| {
-                Some((Some(source.name.as_str()) != own, source.subtitle_url("search")?))
+                Some((Some(source.name.as_str()) != own, source.subtitle_url("search")?, source.authorization()))
             }).collect();
             providers.sort_unstable();
-            providers.dedup();
-            providers.into_iter().take(6).map(|(_, url)| url.to_string()).collect()
+            providers.dedup_by(|a, b| a.1 == b.1);
+            providers.into_iter().take(6).map(|(_, url, auth)| AddonSource { url: url.to_string(), auth: auth.map(str::to_string) }).collect()
         } else { Vec::new() };
         if agent.is_none() && addon_sources.is_empty() && !self.sources.iter().any(|source| source.subtitle_url("translate").is_some()) { return None; }
         let title = if episode {
@@ -2037,7 +2186,7 @@ impl Runtime {
         let row = crate::catalog::unpacked(row);
         let Some(stream) = part_text_streams(&row, &search.part.id, self.viewer.id)
             .find(|stream| stream.get("languageCode").and_then(Field::as_str)
-                .is_some_and(|language| provider_language(language) != provider_language(&search.language))) else { return Vec::new() };
+                .is_some_and(|language| !same_language(language, &search.language))) else { return Vec::new() };
         let Some(id) = stream.get("id").and_then(Value::as_i64) else { return Vec::new() };
         let language = stream.get("language").and_then(Value::as_str).unwrap_or("existing subtitles");
         self.sources.iter().filter(|source| source.subtitle_url("translate").is_some()).take(6)
@@ -2129,13 +2278,15 @@ impl Runtime {
             let translation = || -> Option<Translation> {
                 let (name, id) = offer.locator.split_once(':')?;
                 let id = id.parse::<i64>().ok()?;
-                let endpoint = self.sources.iter().find(|source| source.name == name)?.subtitle_url("translate")?;
+                let source = self.sources.iter().find(|source| source.name == name)?;
+                let endpoint = source.subtitle_url("translate")?;
                 let row = crate::catalog::unpacked(row);
                 let stream = part_text_streams(&row, &search.part.id, self.viewer.id)
                     .find(|stream| stream.get("id").and_then(Field::as_i64) == Some(id))?;
                 Some(Translation {
                     endpoint: format!("{endpoint}/translate"),
-                    language: provider_language(stream.get("languageCode")?.as_str()?),
+                    auth: source.authorization().map(str::to_string),
+                    language: service_language(stream.get("languageCode")?.as_str()?),
                     original: stream.get("_content")?.as_str()?.to_string(),
                 })
             };
@@ -2270,6 +2421,204 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One request a stub subtitle service saw: method, target, headers (lower-cased names), body.
+    type Seen = Arc<Mutex<Vec<(String, String, HashMap<String, String>, Vec<u8>)>>>;
+
+    /// A subtitle service on loopback answering each request with `answer(method, target, body)`:
+    /// status, headers, body and how long it takes first.
+    fn service(answer: impl Fn(&str, &str, &[u8]) -> (u16, Vec<(&'static str, String)>, Vec<u8>, Duration) + Send + 'static) -> (String, Seen) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let seen: Seen = Arc::default();
+        let kept = seen.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                if reader.read_line(&mut first).is_err() { continue; }
+                let mut headers = HashMap::new();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_err() || line.trim().is_empty() { break; }
+                    if let Some((name, value)) = line.split_once(':') { headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string()); }
+                }
+                let mut body = vec![0; headers.get("content-length").and_then(|length| length.parse().ok()).unwrap_or(0)];
+                let _ = reader.read_exact(&mut body);
+                let mut parts = first.split_whitespace();
+                let (method, target) = (parts.next().unwrap_or_default().to_string(), parts.next().unwrap_or_default().to_string());
+                let (status, extra, reply, delay) = answer(&method, &target, &body);
+                kept.lock().unwrap().push((method, target, headers, body));
+                thread::sleep(delay);
+                let mut stream = stream;
+                let mut head = format!("HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n", reply.len());
+                for (name, value) in extra { head.push_str(&format!("{name}: {value}\r\n")); }
+                let _ = stream.write_all(format!("{head}\r\n").as_bytes());
+                let _ = stream.write_all(&reply);
+            }
+        });
+        (origin, seen)
+    }
+
+    fn translating() -> (String, Seen) {
+        service(|_, _, body| {
+            let asked: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+            let lines: Vec<Value> = asked["lines"].as_array().into_iter().flatten()
+                .map(|line| json!({"id": line["id"], "text": line["text"].as_str().unwrap_or_default().to_uppercase()})).collect();
+            (200, vec![("Content-Type", "application/json".into())], serde_json::to_vec(&json!({"job": "0".repeat(32), "state": "done", "lines": lines})).unwrap(), Duration::ZERO)
+        })
+    }
+
+    /// A stored English track, as `offer_fields` writes one (`languageCode` `eng`), on a film
+    /// with a source that translates.
+    fn film_with_english_track(name: &str) -> (Runtime, Value) {
+        let dir = std::env::temp_dir().join(format!("rex-subtitles-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (code, language) = row_language("en");
+        let row = json!({"ratingKey": "1", "key": "/library/metadata/1", "type": "movie", "title": "M", "librarySectionID": 1,
+            "Media": [{"id": 1, "Part": [{"id": 5, "file": "/movies/m.mkv", "Stream": [
+                {"id": 7, "streamType": 3, "codec": "srt", "languageCode": code, "language": language,
+                 "_content": "1\n00:00:01,000 --> 00:00:02,000\nHi\n"}]}]}]});
+        let catalog = json!({"format": 1, "machineIdentifier": "m", "friendlyName": "r",
+            "sections": [{"key": "1", "type": "movie", "title": "Movies", "Location": [{"path": "/movies"}]}], "items": [row]});
+        std::fs::write(dir.join("catalog.json"), serde_json::to_vec(&catalog).unwrap()).unwrap();
+        let mut runtime = Runtime::load(RuntimeOptions { catalog: dir.join("catalog.json"), state: Some(dir.join("no-state")),
+            assert_claimed: true, ..RuntimeOptions::default() }).unwrap();
+        runtime.put_source(super::super::source::Source::register("addon-lt", &json!({"url": "http://127.0.0.1:9/bytes/lt",
+            "subtitles": {"url": "http://127.0.0.1:9/subtitles/lt", "translate": true}})).unwrap());
+        let row = runtime.catalog.get("1").unwrap().clone();
+        (runtime, row)
+    }
+
+    fn search_for(language: &str, file: &str, addons: Vec<AddonSource>) -> Search {
+        Search { language: language.into(), agent: None, guid: None, episode: false, year: String::new(), addon_sources: addons,
+            external_ids: vec![("imdb", "tt0032599".into())], numbering: None,
+            part: PartInfo { id: "5".into(), file: file.into(), ..PartInfo::default() } }
+    }
+
+    /// Plex Web searches `language=en` (`plex_search_apply_s143.json`) and the English track rex
+    /// stored reads `eng`: that track is no translation into English. Into German it is, from `en`.
+    #[test]
+    fn a_track_in_the_searched_language_is_not_offered_for_translation() {
+        let (runtime, row) = film_with_english_track("same-language");
+        assert_eq!(row_language("en").0, "eng");
+        let offers = |language: &str| runtime.translation_choices(&row, &search_for(language, "m.mkv", Vec::new()));
+        assert!(offers("en").is_empty(), "offered {:?} into English", offers("en").iter().map(|offer| &offer.title).collect::<Vec<_>>());
+        assert_eq!(offers("de").iter().map(|offer| offer.title.as_str()).collect::<Vec<_>>(), ["Translate from English"]);
+        assert_eq!(service_language("eng"), "en", "rex-addons' `from` is a code such as en");
+        assert_eq!(service_language("ger"), "de");
+        assert_eq!(service_language("pt-BR"), "pt-BR");
+    }
+
+    /// Real SubRip files hold runs of blank lines between cues, and a WebVTT text can be stored
+    /// as `srt`: each translates cue by cue, as numbered SubRip.
+    #[test]
+    fn a_translation_reads_blank_line_runs_and_webvtt() {
+        let (origin, seen) = translating();
+        let translate = |original: &str| translate_subrip(&Translation { endpoint: format!("{origin}/subtitles/lt/translate"), auth: None,
+            language: "en".into(), original: original.into() }, "de");
+        let expected = "1\n00:00:01,000 --> 00:00:02,000\nHELLO\n\n2\n00:00:03,000 --> 00:00:04,500\nWORLD\nAGAIN\n\n";
+        for original in [
+            "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,500\nWorld\nagain\n",
+            "\u{feff}1\r\n00:00:01,000 --> 00:00:02,000\r\nHello\r\n\r\n\r\n \r\n2\r\n00:00:03,000 --> 00:00:04,500\r\nWorld\r\nagain\r\n\r\n",
+            "WEBVTT\n\nNOTE made by hand\n\n00:01.000 --> 00:02.000 align:start\nHello\n\nsecond\n00:00:03.000 --> 00:00:04.500\nWorld\nagain\n",
+        ] {
+            assert_eq!(translate(original).as_deref(), Some(expected), "{original:?}");
+        }
+        assert_eq!(seen.lock().unwrap().len(), 3);
+    }
+
+    /// rex-addons gives `subtitle()` 90 s and its download 30 s more: a file ready after 9 s is
+    /// fetched, where rex's 8 s lost it.
+    #[test]
+    fn an_addon_file_ready_after_nine_seconds_is_fetched() {
+        let (origin, _) = service(|_, _, _| (200, vec![("X-Subtitle-Format", "srt".into())], b"1\n00:00:01,000 --> 00:00:02,000\nHi\n".to_vec(), Duration::from_secs(9)));
+        let addon = AddonSource { url: format!("{origin}/subtitles/x"), auth: None };
+        let candidate = Candidate { source: "addon".into(), locator: format!("{}/file/subdl%3Aa?lang=en", addon.url), ..Candidate::default() };
+        assert!(download(&candidate, None, &[addon]).is_some(), "rex gave up on the addon's file");
+    }
+
+    /// A source registered with credentials is asked for subtitles with them: its search, its
+    /// files, a translation and the translation's job.
+    #[test]
+    fn subtitle_service_requests_carry_the_sources_credentials() {
+        let (origin, seen) = service(|method, target, _| match (method, target.split('?').next().unwrap_or_default()) {
+            ("GET", path) if path.ends_with("/search") => (200, vec![], br#"{"candidates": [{"id": "a/1", "lang": "en"}]}"#.to_vec(), Duration::ZERO),
+            ("GET", path) if path.contains("/file/") => (200, vec![], b"1\n00:00:01,000 --> 00:00:02,000\nHi\n".to_vec(), Duration::ZERO),
+            ("POST", _) => (202, vec![], format!(r#"{{"job": "{}"}}"#, "a".repeat(32)).into_bytes(), Duration::ZERO),
+            _ => (200, vec![], br#"{"state": "done", "lines": [{"id": "0", "text": "Hallo"}]}"#.to_vec(), Duration::ZERO),
+        });
+        let source = super::super::source::Source::register("zurg", &json!({"url": format!("{origin}/dav"), "user": "u", "password": "secret",
+            "subtitles": {"url": format!("{origin}/subs"), "search": true, "translate": true}})).unwrap();
+        let addon = AddonSource { url: source.subtitle_url("search").unwrap().into(), auth: source.authorization().map(str::to_string) };
+        let found = search_all(&search_for("en", "m.mkv", vec![addon.clone()]), None).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(download(&found[0], None, &[addon.clone()]).is_some());
+        let translation = Translation { endpoint: format!("{}/translate", addon.url), auth: addon.auth.clone(), language: "en".into(),
+            original: "1\n00:00:01,000 --> 00:00:02,000\nHi\n".into() };
+        assert!(translate_subrip(&translation, "de").is_some_and(|text| text.contains("Hallo")));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 4);
+        for (method, target, headers, _) in seen.iter() {
+            assert_eq!(headers.get("authorization").map(String::as_str), Some("Basic dTpzZWNyZXQ="), "{method} {target}");
+        }
+    }
+
+    /// rex-addons refuses a `filename` over 255 bytes: a long Japanese name is cut by bytes, on
+    /// a character, not to 250 characters (750 bytes).
+    #[test]
+    fn the_addon_search_filename_is_at_most_255_bytes() {
+        let (origin, seen) = service(|_, _, _| (200, vec![], br#"{"candidates": []}"#.to_vec(), Duration::ZERO));
+        let name: String = "進撃の巨人".repeat(60);
+        let addon = AddonSource { url: format!("{origin}/subs"), auth: None };
+        let _ = search_all(&search_for("en", &name, vec![addon]), None);
+        let target = seen.lock().unwrap()[0].1.clone();
+        let query = target.split_once('?').unwrap().1;
+        let filename = query.split('&').find_map(|pair| pair.strip_prefix("filename=")).unwrap();
+        let filename = crate::runtime::percent_decode(&filename.replace('+', " "));
+        assert!(filename.len() <= 255 && name.starts_with(&filename) && filename.len() > 250, "{} bytes", filename.len());
+    }
+
+    /// Plex's provider's 400 (asking again does not change it) stays a refusal beside a source
+    /// that found nothing, so the automatic job records it as one; a source's find still counts.
+    #[test]
+    fn a_provider_refusal_stays_one_beside_sources_that_found_nothing() {
+        let (provider, _) = service(|_, _, _| (400, vec![], Vec::new(), Duration::ZERO));
+        let (empty, _) = service(|_, _, _| (200, vec![], br#"{"candidates": []}"#.to_vec(), Duration::ZERO));
+        let (finding, _) = service(|_, _, _| (200, vec![], br#"{"candidates": [{"id": "a", "lang": "en"}]}"#.to_vec(), Duration::ZERO));
+        std::env::set_var("REX_PLEXTV_URL", &provider);
+        let agent = Agent { token: "t".into(), machine: "m".into(), name: "rex".into(), version: "1".into() };
+        let asked = |url: &str| {
+            let mut search = search_for("en", "m.mkv", vec![AddonSource { url: format!("{url}/subs"), auth: None }]);
+            search.agent = Some(agent.clone());
+            search_all(&search, None)
+        };
+        let refused = asked(&empty);
+        let found = asked(&finding);
+        std::env::remove_var("REX_PLEXTV_URL");
+        assert!(refused.is_none(), "the provider's refusal was lost: {refused:?}");
+        assert_eq!(found.map(|found| found.len()), Some(1));
+    }
+
+    /// A WebVTT or MicroDVD file from a source (`X-Subtitle-Format`) is kept as SubRip, the format
+    /// a real PMS's provider and uploads were measured with; neither is one a PMS takes.
+    #[test]
+    fn webvtt_and_microdvd_files_are_kept_as_subrip() {
+        let (origin, _) = service(|_, target, _| if target.contains("vtt") {
+            (200, vec![("X-Subtitle-Format", "vtt".into())], b"WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n".to_vec(), Duration::ZERO)
+        } else {
+            (200, vec![("X-Subtitle-Format", "sub".into())], b"{1}{1}25\n{25}{50}Hello|there\n{75}{100}{y:i}World\n".to_vec(), Duration::ZERO)
+        });
+        let addon = AddonSource { url: format!("{origin}/subs"), auth: None };
+        let fetch = |id: &str| {
+            let candidate = Candidate { source: "addon".into(), locator: format!("{}/file/{id}?lang=en", addon.url), ..Candidate::default() };
+            String::from_utf8(download(&candidate, None, &[addon.clone()]).unwrap()).unwrap()
+        };
+        assert_eq!(fetch("vtt"), "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n");
+        assert_eq!(fetch("mdvd"), "1\n00:00:01,000 --> 00:00:02,000\nHello\nthere\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n\n");
+    }
 
     #[test]
     fn a_search_the_provider_refused_is_not_run_again_the_next_day() {
@@ -2645,7 +2994,7 @@ mod tests {
                 let windows = reference(&part, Some(Path::new("ffmpeg"))).expect("a reference");
                 let mut texts = HashMap::new();
                 let picked = pick(&part.file, &found, MEASURED, |at| {
-                    let raw = download(&found[at], Some(&agent))?;
+                    let raw = download(&found[at], Some(&agent), &[])?;
                     let (text, garbled) = decode_text(&raw);
                     let reading = measure(&windows, &cues(&text));
                     println!("  {label}: {} [{}] {} ratio {} lag {:.2} z {} garbled {garbled} left {}", found[at].title, found[at].source, reading.verdict.name(), reading.ratio, reading.offset, reading.z, mojibake(&text));

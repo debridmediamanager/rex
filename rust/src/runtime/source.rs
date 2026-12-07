@@ -222,6 +222,12 @@ impl Source {
         Ok(source)
     }
 
+    /// The `Authorization` the source registered (`user`/`password`, or a bearer token), which
+    /// every request rex makes of it carries, its subtitle service's included.
+    pub(super) fn authorization(&self) -> Option<&str> {
+        self.auth.as_deref()
+    }
+
     pub(super) fn subtitle_url(&self, role: &str) -> Option<&str> {
         let subtitles = self.record.get("subtitles")?;
         if subtitles.get(role)?.as_bool()? { subtitles.get("url")?.as_str() } else { None }

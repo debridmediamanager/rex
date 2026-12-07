@@ -246,6 +246,11 @@ pub(crate) fn language_code_of_tag(tag: &str) -> Option<String> {
     languages().iter().find(|(_, (_, known))| known == tag).map(|(code, _)| code.clone())
 }
 
+/// The language tag `languages.json` gives an ISO 639-2 code (`eng` -> `en`).
+pub(crate) fn language_tag_of_code(code: &str) -> Option<String> {
+    languages().get(code).map(|(_, tag)| tag.clone()).filter(|tag| !tag.is_empty())
+}
+
 pub(crate) fn terminology(raw: &str) -> &str {
     match raw.to_ascii_lowercase().as_str() {
         "alb" => "sqi",
