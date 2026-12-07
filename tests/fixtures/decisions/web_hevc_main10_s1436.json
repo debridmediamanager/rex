@@ -1,0 +1,714 @@
+{
+ "_provenance": "Recorded 2026-12-07 on a throwaway, unclaimed Plex Media Server 1.43.6.11212-fa660d0cd (plexinc/pms-docker:latest) on the test host, over loopback with its .LocalAdminToken; online only to download its codecs. Items are four generated 12 s mkv clips (x265 ultrafast, AAC stereo): 4K and 1080p HEVC Main 10 HDR10 (PQ, BT.2020), 4K HEVC Main 10 tagged BT.709, 1080p HEVC Main (8-bit) BT.709, as that PMS analysed them. Each row is GET /video/:/transcode/universal/decision with Plex Web 4.160's recorded query (scratch_copy_mkv.json: directPlay=0, directStream=1, subtitles=burn; recorded from a browser without HEVC) carrying the row's protocol and X-Plex-Client-Profile-Extra. The extra of the `web-` rows is Plex Web 4.162.1's own (`profileExtra` in the bundle that PMS serves), run in the authorised Windows Chrome 158 against the PMS's Media: that Chrome detects HEVC up to 4096x2160 at 10 bits (MediaSource.isTypeSupported), and Plex Web's canDisplayHDR is maxBitDepth >= 10 whatever the screen (the screen reported (dynamic-range: high) false). `hevc8` rows run the same code with the detected HEVC maxBitDepth set to 8, a browser that decodes only 8-bit HEVC. `composed-` rows are controls edited by hand, labelled in extra_source.",
+ "items": {
+  "1": {
+   "title": "Hdr Ten Four K (2001)",
+   "Media": [
+    {
+     "id": 1,
+     "duration": 12023,
+     "bitrate": 8188,
+     "width": 3840,
+     "height": 2160,
+     "aspectRatio": 1.78,
+     "audioChannels": 2,
+     "audioCodec": "aac",
+     "videoCodec": "hevc",
+     "videoResolution": "4k",
+     "container": "mkv",
+     "videoFrameRate": "24p",
+     "audioProfile": "lc",
+     "videoProfile": "main 10",
+     "Part": [
+      {
+       "id": 1,
+       "key": "/library/parts/1/1796675754/file.mkv",
+       "duration": 12023,
+       "file": "/data/movies/Hdr Ten Four K (2001).mkv",
+       "size": 12305423,
+       "audioProfile": "lc",
+       "container": "mkv",
+       "videoProfile": "main 10",
+       "Stream": [
+        {
+         "id": 1,
+         "streamType": 1,
+         "codec": "hevc",
+         "index": 0,
+         "bitrate": 8188,
+         "language": "English",
+         "languageTag": "en",
+         "languageCode": "eng",
+         "bitDepth": 10,
+         "chromaLocation": "left",
+         "chromaSubsampling": "4:2:0",
+         "codedHeight": 2160,
+         "codedWidth": 3840,
+         "colorPrimaries": "bt2020",
+         "colorRange": "tv",
+         "colorSpace": "bt2020nc",
+         "colorTrc": "smpte2084",
+         "frameRate": 23.976,
+         "height": 2160,
+         "level": 150,
+         "profile": "main 10",
+         "refFrames": 1,
+         "scanType": "progressive",
+         "width": 3840,
+         "displayTitle": "4K HDR10",
+         "extendedDisplayTitle": "4K HDR10 (HEVC Main 10)"
+        },
+        {
+         "id": 2,
+         "streamType": 2,
+         "selected": true,
+         "codec": "aac",
+         "index": 1,
+         "channels": 2,
+         "language": "English",
+         "languageTag": "en",
+         "languageCode": "eng",
+         "audioChannelLayout": "stereo",
+         "profile": "lc",
+         "samplingRate": 44100,
+         "displayTitle": "English (AAC Stereo)",
+         "extendedDisplayTitle": "English (AAC Stereo)"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "2": {
+   "title": "Hdr Ten Ten Eighty (2003)",
+   "Media": [
+    {
+     "id": 2,
+     "duration": 12023,
+     "bitrate": 8261,
+     "width": 1920,
+     "height": 1080,
+     "aspectRatio": 1.78,
+     "audioChannels": 2,
+     "audioCodec": "aac",
+     "videoCodec": "hevc",
+     "videoResolution": "1080",
+     "container": "mkv",
+     "videoFrameRate": "24p",
+     "audioProfile": "lc",
+     "videoProfile": "main 10",
+     "Part": [
+      {
+       "id": 2,
+       "key": "/library/parts/2/1796676293/file.mkv",
+       "duration": 12023,
+       "file": "/data/movies/Hdr Ten Ten Eighty (2003).mkv",
+       "size": 12415637,
+       "audioProfile": "lc",
+       "container": "mkv",
+       "videoProfile": "main 10",
+       "Stream": [
+        {
+         "id": 3,
+         "streamType": 1,
+         "codec": "hevc",
+         "index": 0,
+         "bitrate": 8261,
+         "language": "English",
+         "languageTag": "en",
+         "languageCode": "eng",
+         "bitDepth": 10,
+         "chromaLocation": "left",
+         "chromaSubsampling": "4:2:0",
+         "codedHeight": 1088,
+         "codedWidth": 1920,
+         "colorPrimaries": "bt2020",
+         "colorRange": "tv",
+         "colorSpace": "bt2020nc",
+         "colorTrc": "smpte2084",
+         "frameRate": 23.976,
+         "height": 1080,
+         "level": 120,
+         "profile": "main 10",
+         "refFrames": 1,
+         "scanType": "progressive",
+         "width": 1920,
+         "displayTitle": "1080p HDR10",
+         "extendedDisplayTitle": "1080p HDR10 (HEVC Main 10)"
+        },
+        {
+         "id": 4,
+         "streamType": 2,
+         "selected": true,
+         "codec": "aac",
+         "index": 1,
+         "channels": 2,
+         "language": "English",
+         "languageTag": "en",
+         "languageCode": "eng",
+         "audioChannelLayout": "stereo",
+         "profile": "lc",
+         "samplingRate": 44100,
+         "displayTitle": "English (AAC Stereo)",
+         "extendedDisplayTitle": "English (AAC Stereo)"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "3": {
+   "title": "Sdr Main Ten Eighty (2004)",
+   "Media": [
+    {
+     "id": 3,
+     "duration": 12023,
+     "bitrate": 8243,
+     "width": 1920,
+     "height": 1080,
+     "aspectRatio": 1.78,
+     "audioChannels": 2,
+     "audioCodec": "aac",
+     "videoCodec": "hevc",
+     "videoResolution": "1080",
+     "container": "mkv",
+     "videoFrameRate": "24p",
+     "audioProfile": "lc",
+     "videoProfile": "main",
+     "Part": [
+      {
+       "id": 3,
+       "key": "/library/parts/3/1796676375/file.mkv",
+       "duration": 12023,
+       "file": "/data/movies/Sdr Main Ten Eighty (2004).mkv",
+       "size": 12388114,
+       "audioProfile": "lc",
+       "container": "mkv",
+       "videoProfile": "main",
+       "Stream": [
+        {
+         "id": 5,
+         "streamType": 1,
+         "codec": "hevc",
+         "index": 0,
+         "bitrate": 8243,
+         "language": "English",
+         "languageTag": "en",
+         "languageCode": "eng",
+         "bitDepth": 8,
+         "chromaLocation": "left",
+         "chromaSubsampling": "4:2:0",
+         "codedHeight": 1088,
+         "codedWidth": 1920,
+         "colorPrimaries": "bt709",
+         "colorRange": "tv",
+         "colorSpace": "bt709",
+         "colorTrc": "bt709",
+         "frameRate": 23.976,
+         "height": 1080,
+         "level": 120,
+         "profile": "main",
+         "refFrames": 1,
+         "scanType": "progressive",
+         "width": 1920,
+         "displayTitle": "1080p",
+         "extendedDisplayTitle": "1080p (HEVC Main)"
+        },
+        {
+         "id": 6,
+         "streamType": 2,
+         "selected": true,
+         "codec": "aac",
+         "index": 1,
+         "channels": 2,
+         "language": "English",
+         "languageTag": "en",
+         "languageCode": "eng",
+         "audioChannelLayout": "stereo",
+         "profile": "lc",
+         "samplingRate": 44100,
+         "displayTitle": "English (AAC Stereo)",
+         "extendedDisplayTitle": "English (AAC Stereo)"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "4": {
+   "title": "Sdr Main Ten Four K (2002)",
+   "Media": [
+    {
+     "id": 4,
+     "duration": 12023,
+     "bitrate": 8192,
+     "width": 3840,
+     "height": 2160,
+     "aspectRatio": 1.78,
+     "audioChannels": 2,
+     "audioCodec": "aac",
+     "videoCodec": "hevc",
+     "videoResolution": "4k",
+     "container": "mkv",
+     "videoFrameRate": "24p",
+     "audioProfile": "lc",
+     "videoProfile": "main 10",
+     "Part": [
+      {
+       "id": 4,
+       "key": "/library/parts/4/1796676104/file.mkv",
+       "duration": 12023,
+       "file": "/data/movies/Sdr Main Ten Four K (2002).mkv",
+       "size": 12311988,
+       "audioProfile": "lc",
+       "container": "mkv",
+       "videoProfile": "main 10",
+       "Stream": [
+        {
+         "id": 7,
+         "streamType": 1,
+         "codec": "hevc",
+         "index": 0,
+         "bitrate": 8192,
+         "language": "English",
+         "languageTag": "en",
+         "languageCode": "eng",
+         "bitDepth": 10,
+         "chromaLocation": "left",
+         "chromaSubsampling": "4:2:0",
+         "codedHeight": 2160,
+         "codedWidth": 3840,
+         "colorPrimaries": "bt709",
+         "colorRange": "tv",
+         "colorSpace": "bt709",
+         "colorTrc": "bt709",
+         "frameRate": 23.976,
+         "height": 2160,
+         "level": 150,
+         "profile": "main 10",
+         "refFrames": 1,
+         "scanType": "progressive",
+         "width": 3840,
+         "displayTitle": "4K",
+         "extendedDisplayTitle": "4K (HEVC Main 10)"
+        },
+        {
+         "id": 8,
+         "streamType": 2,
+         "selected": true,
+         "codec": "aac",
+         "index": 1,
+         "channels": 2,
+         "language": "English",
+         "languageTag": "en",
+         "languageCode": "eng",
+         "audioChannelLayout": "stereo",
+         "profile": "lc",
+         "samplingRate": 44100,
+         "displayTitle": "English (AAC Stereo)",
+         "extendedDisplayTitle": "English (AAC Stereo)"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "label": "web-hevc10-dash-1",
+   "item": "1",
+   "browser": "hevc10",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "web-hevc10-hls-1",
+   "item": "1",
+   "browser": "hevc10",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "hls",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=hls&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=hls&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=hls)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "web-hevc10-dash-2",
+   "item": "2",
+   "browser": "hevc10",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "web-hevc10-hls-2",
+   "item": "2",
+   "browser": "hevc10",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "hls",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=hls&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=hls&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=hls)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "web-hevc10-dash-3",
+   "item": "3",
+   "browser": "hevc10",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "web-hevc10-hls-3",
+   "item": "3",
+   "browser": "hevc10",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "hls",
+   "X-Plex-Client-Profile-Extra": "append-transcode-target-codec(type=videoProfile&context=streaming&protocol=hls&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=hls&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=hls)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "web-hevc10-dash-4",
+   "item": "4",
+   "browser": "hevc10",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "web-hevc10-hls-4",
+   "item": "4",
+   "browser": "hevc10",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "hls",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=hls&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=hls&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=hls)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "web-hevc8-dash-1",
+   "item": "1",
+   "browser": "hevc8",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "transcode",
+    "codec": "h264"
+   }
+  },
+  {
+   "label": "web-hevc8-dash-2",
+   "item": "2",
+   "browser": "hevc8",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "transcode",
+    "codec": "h264"
+   }
+  },
+  {
+   "label": "web-hevc8-dash-3",
+   "item": "3",
+   "browser": "hevc8",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "web-hevc8-dash-4",
+   "item": "4",
+   "browser": "hevc8",
+   "extra_source": "Plex Web 4.162.1 profileExtra, computed by its own code in Chrome 158 on Windows (hevc10: the browser as detected; hevc8: the same code with HEVC maxBitDepth 8)",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "transcode",
+    "codec": "h264"
+   }
+  },
+  {
+   "label": "composed-nolist-hevc10-dash-1",
+   "item": "1",
+   "browser": "hevc10",
+   "extra_source": "composed: the hevc10 extra with bt2020-10 and smpte2084 removed from the colorTrc list",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "transcode",
+    "codec": "h264"
+   }
+  },
+  {
+   "label": "composed-nolist-hevc10-dash-2",
+   "item": "2",
+   "browser": "hevc10",
+   "extra_source": "composed: the hevc10 extra with bt2020-10 and smpte2084 removed from the colorTrc list",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "transcode",
+    "codec": "h264"
+   }
+  },
+  {
+   "label": "composed-nolist-hevc10-dash-3",
+   "item": "3",
+   "browser": "hevc10",
+   "extra_source": "composed: the hevc10 extra with bt2020-10 and smpte2084 removed from the colorTrc list",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "composed-nolist-hevc10-dash-4",
+   "item": "4",
+   "browser": "hevc10",
+   "extra_source": "composed: the hevc10 extra with bt2020-10 and smpte2084 removed from the colorTrc list",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "composed-noreplace-hevc10-dash-1",
+   "item": "1",
+   "browser": "hevc10",
+   "extra_source": "composed: the hevc10 extra with every replace=true removed",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "transcode",
+    "codec": "h264"
+   }
+  },
+  {
+   "label": "composed-noreplace-hevc10-dash-2",
+   "item": "2",
+   "browser": "hevc10",
+   "extra_source": "composed: the hevc10 extra with every replace=true removed",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "transcode",
+    "codec": "h264"
+   }
+  },
+  {
+   "label": "composed-noreplace-hevc10-dash-3",
+   "item": "3",
+   "browser": "hevc10",
+   "extra_source": "composed: the hevc10 extra with every replace=true removed",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "composed-noreplace-hevc10-dash-4",
+   "item": "4",
+   "browser": "hevc10",
+   "extra_source": "composed: the hevc10 extra with every replace=true removed",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "transcode",
+    "codec": "h264"
+   }
+  },
+  {
+   "label": "composed-width-hevc10-dash-2",
+   "item": "2",
+   "browser": "hevc10",
+   "extra_source": "composed: the hevc10 extra plus a videoTranscodeTarget upperBound video.width=1920 for hevc",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=upperBound&name=video.width&value=1920)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "copy",
+    "codec": "hevc"
+   }
+  },
+  {
+   "label": "composed-width-hevc10-dash-4",
+   "item": "4",
+   "browser": "hevc10",
+   "extra_source": "composed: the hevc10 extra plus a videoTranscodeTarget upperBound video.width=1920 for hevc",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=upperBound&name=video.width&value=1920)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "transcode",
+    "codec": "h264"
+   }
+  },
+  {
+   "label": "composed-width-hls-hevc10-dash-4",
+   "item": "4",
+   "browser": "hevc10",
+   "extra_source": "composed: the same bound scoped to protocol=hls, sent on a dash request",
+   "protocol": "dash",
+   "X-Plex-Client-Profile-Extra": "add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.height&value=2160&replace=true)+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=dash&videoCodec=hevc)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)+append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)+add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=hls&type=upperBound&name=video.width&value=1920)",
+   "codes": [
+    1001,
+    3000,
+    1001
+   ],
+   "video": {
+    "decision": "transcode",
+    "codec": "h264"
+   }
+  }
+ ]
+}

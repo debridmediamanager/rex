@@ -269,6 +269,12 @@ fn measured_values(
             "video.DOVIProfile".to_string(),
             video.get("DOVIProfile").cloned().unwrap_or(Value::Null),
         ),
+        // Plex Web 4.162.1 permits HDR by a `videoTranscodeTarget` match list on it
+        // (`tests/fixtures/decisions/web_hevc_main10_s1436.json`).
+        (
+            "video.colorTrc".to_string(),
+            video.get("colorTrc").cloned().unwrap_or(Value::Null),
+        ),
         (
             "part.optimizedForStreaming".to_string(),
             Value::from(if is_one(optimized) { 1 } else { 0 }),
@@ -406,11 +412,16 @@ pub fn video_bitrate_cap(profile: &Profile) -> Option<i64> {
 pub fn codec_limitation(profile: &Profile, scope: &str, codec: &str, media: &Value) -> Option<String> {
     let stream_list = streams(media);
     let values = measured_values(media, &stream_list, selected_audio(&stream_list));
-    let limits = entries(profile, "codecprofiles")
+    let groups = entries(profile, "codecprofiles")
         .into_iter()
         .filter(|entry| text(entry.get("tag")) == Some(scope))
         .filter(|entry| names(entry.get("name")).iter().any(|name| *name == "*" || name.eq_ignore_ascii_case(codec)))
+        .collect::<Vec<_>>();
+    let replaced = replaced_names(&groups);
+    let limits = groups
+        .into_iter()
         .flat_map(|entry| entries(entry, "limitations"))
+        .filter(|limit| unreplaced(limit, &replaced))
         .map(|limit| {
             let mut limit = limit.clone();
             limit.remove("onlyTranscodes");
@@ -418,6 +429,59 @@ pub fn codec_limitation(profile: &Profile, scope: &str, codec: &str, media: &Val
         })
         .collect::<Vec<_>>();
     limitation(&limits.iter().collect::<Vec<_>>(), &values)
+}
+
+/// The names a client's `add-limitation(...&replace=true)` takes over: that limitation stands
+/// in for every other one of its name the stream's codec meets. Plex Web 4.162.1 sends
+/// `scopeName=hevc&name=video.bitDepth&value=10&replace=true` for a browser decoding 10-bit HEVC,
+/// and a real 1.43.6 then copies a Main 10 stream the Web profile's `*` 8-bit bound would refuse;
+/// the same extra without `replace=true` converts it (`web_hevc_main10_s1436.json`).
+fn replaced_names(groups: &[&Map<String, Value>]) -> HashSet<String> {
+    groups
+        .iter()
+        .flat_map(|entry| entries(entry, "limitations"))
+        .filter(|limit| truthy(limit.get("replace")))
+        .filter_map(|limit| text(limit.get("name")).map(str::to_string))
+        .collect()
+}
+
+fn unreplaced(limit: &Map<String, Value>, replaced: &HashSet<String>) -> bool {
+    truthy(limit.get("replace")) || text(limit.get("name")).is_none_or(|name| !replaced.contains(name))
+}
+
+/// Why a conversion may not copy this video stream: the profile's codec limitations (a
+/// client's `replace=true` ones in place of the profile's own), then the client's
+/// `videoTranscodeTarget` limitations for its codec. A real 1.43.6 copies Plex Web 4.162.1's
+/// HEVC Main 10 HDR10 into its DASH or HLS conversion only while the extra's `video.colorTrc`
+/// list names `smpte2084`, converts a 4K one under a composed `video.width` bound of 1920, and
+/// applies such a bound whatever `protocol` it names (`web_hevc_main10_s1436.json`).
+/// Not measured: a Dolby Vision stream. Plex Web 4.162.1 says `canDisplayDolbyVision` false and
+/// its list names `smpte2084`, which a profile 5 stream also reports, so it keeps the profile's
+/// own bounds (`replace` ignored), as before, until a real PMS is measured on one.
+pub fn video_copy_limitation(profile: &Profile, codec: &str, media: &Value) -> Option<String> {
+    let own = if dolby_vision_profile(media).is_some() {
+        let mut own = profile.clone();
+        for entry in own.get_mut("codecprofiles").and_then(Value::as_array_mut).into_iter().flatten() {
+            for limit in entry.get_mut("limitations").and_then(Value::as_array_mut).into_iter().flatten() {
+                if let Some(limit) = limit.as_object_mut() {
+                    limit.remove("replace");
+                }
+            }
+        }
+        Some(own)
+    } else {
+        None
+    };
+    codec_limitation(own.as_ref().unwrap_or(profile), "VideoCodec", codec, media).or_else(|| {
+        let stream_list = streams(media);
+        let values = measured_values(media, &stream_list, selected_audio(&stream_list));
+        let limits = entries(profile, "targetlimitations")
+            .into_iter()
+            .filter(|entry| names(entry.get("name")).iter().any(|name| *name == "*" || name.eq_ignore_ascii_case(codec)))
+            .flat_map(|entry| entries(entry, "limitations"))
+            .collect::<Vec<_>>();
+        limitation(&limits, &values)
+    })
 }
 
 fn has_subtitle_target(profile: &Profile) -> bool {
@@ -599,8 +663,17 @@ pub fn direct_play(profile: &Profile, media: &Value) -> (bool, String) {
         }
     }
     groups.sort_by_key(|(rank, _)| *rank);
+    let video_groups = groups
+        .iter()
+        .filter(|(_, group)| text(group.get("tag")) == Some("VideoCodec"))
+        .map(|(_, group)| *group)
+        .collect::<Vec<_>>();
+    let replaced = replaced_names(&video_groups);
     for (_, group) in groups {
-        let limits = entries(group, "limitations");
+        let limits = entries(group, "limitations")
+            .into_iter()
+            .filter(|limit| text(group.get("tag")) != Some("VideoCodec") || unreplaced(limit, &replaced))
+            .collect::<Vec<_>>();
         if let Some(reason) = limitation(&limits, &values) {
             return (
                 false,
@@ -763,12 +836,21 @@ pub fn with_extra(profile: &Profile, extra: &str) -> Profile {
                     "container": field("container"), "codec": field("videoCodec"), "audioCodec": field("audioCodec"),
                     "subtitleCodec": field("subtitleCodec")}),
             ),
-            "add-limitation" => (
-                "codecprofiles",
-                serde_json::json!({"tag": capital(named("scope")),
-                    "name": field("scopeName"), "limitations": [{"name": field("name"),
-                    "tag": capital(named("type")), "value": field("value")}]}),
-            ),
+            "add-limitation" => {
+                let mut limit = serde_json::json!({"name": field("name"), "tag": capital(named("type")), "value": field("value")});
+                // A match list (`list=bt709|...|smpte2084`) and `replace=true`, both measured on
+                // Plex Web 4.162.1's HEVC extra (`web_hevc_main10_s1436.json`).
+                if pairs.contains_key("list") {
+                    limit["list"] = field("list");
+                }
+                if named("replace") == "true" {
+                    limit["replace"] = Value::Bool(true);
+                }
+                // A `videoTranscodeTarget` limitation bounds what a conversion may copy of its
+                // `scopeName` codec; the conversion's own profile limits are a separate list.
+                let list = if named("scope") == "videoTranscodeTarget" { "targetlimitations" } else { "codecprofiles" };
+                (list, serde_json::json!({"tag": capital(named("scope")), "name": field("scopeName"), "limitations": [limit]}))
+            }
             _ => continue,
         };
         if let Some(Value::Array(entries)) = profile.get_mut(list) {
@@ -999,5 +1081,32 @@ mod tests {
             assert_eq!(target["codec"], video, "{label}");
         }
         assert_eq!(rows.len(), 6);
+    }
+
+    const WEB_HEVC: &str = include_str!("../../tests/fixtures/decisions/web_hevc_main10_s1436.json");
+
+    #[test]
+    fn plex_web_hevc_main_10_is_copied_where_a_real_pms_copies_it_and_hdr_only_where_the_client_permits_it() {
+        let profiles = parse_profiles(PROFILES).expect("profile fixture parses");
+        let fixture: Value = serde_json::from_str(WEB_HEVC).expect("web hevc fixture parses");
+        let web = resolve(&profiles, "Web").expect("Web profile");
+        let rows = fixture["rows"].as_array().expect("rows");
+        for row in rows {
+            let label = row["label"].as_str().expect("label");
+            let media = &fixture["items"][row["item"].as_str().expect("item")]["Media"][0];
+            let profile = with_extra(web, row["X-Plex-Client-Profile-Extra"].as_str().expect("extra"));
+            let copied = row["video"]["decision"] == "copy";
+            let refused = video_copy_limitation(&profile, "hevc", media);
+            assert_eq!(refused.is_none(), copied, "{label}: {refused:?}");
+        }
+        assert_eq!(rows.len(), 23);
+        // Not measured: the same HDR10 stream carrying Dolby Vision keeps the Web profile's own
+        // 8-bit bound, as before, rather than following Plex Web's HEVC bound.
+        let mut dovi = fixture["items"]["1"]["Media"][0].clone();
+        let video = dovi["Part"][0]["Stream"].as_array_mut().expect("streams").iter_mut().find(|stream| stream["streamType"] == 1).expect("video");
+        video["DOVIPresent"] = Value::Bool(true);
+        video["DOVIProfile"] = Value::from(5);
+        let extra = rows.iter().find(|row| row["label"] == "web-hevc10-dash-1").expect("row")["X-Plex-Client-Profile-Extra"].as_str().expect("extra");
+        assert!(video_copy_limitation(&with_extra(web, extra), "hevc", &dovi).is_some());
     }
 }

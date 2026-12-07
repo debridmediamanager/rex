@@ -16526,7 +16526,7 @@ His "1-2 MB" files are a conversion's 2 s segments at about 1080p 8 Mbit/s: the 
 encoded, as a PMS encodes it for the same request, which a client asks for below Original quality
 or when it cannot play HEVC. A copy's segments are 10 s and 25 MB at this bitrate.
 
-**Measured, not changed: Plex Web in a browser that plays HEVC Main 10.** Plex Web 4.147.1's
+**Plex Web in a browser that plays HEVC Main 10 (2026-12-05, changed 2026-12-07 below).** Plex Web 4.147.1's
 `profileExtra` (the bundle served at `/web`) adds, for an HEVC source in such a browser (Chrome 157
 on Windows answers `MediaSource.isTypeSupported('video/mp4; codecs="hvc1.2.4.L153.B0"')` true),
 `append-transcode-target-codec(...videoCodec=hevc)`, `add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=...&replace=true)`
@@ -16542,3 +16542,57 @@ applies. Not changed, because the extra is composed: the real one carries width 
 whose values come from the browser's detected capabilities and decide whether the PMS copies at
 all. Capture Plex Web's own decision from an HEVC-capable browser first; honouring `replace` alone
 would copy HDR to a browser whose list lacks `smpte2084`, so both must land together.
+
+## Plex Web's own HEVC Main 10 decision, and HDR only where it is permitted (2026-12-07, card 868)
+
+The paragraph above composed the extra by hand. This time it is Plex Web's own: the bundle in PMS
+1.43.6.11212 (Plex Web 4.162.1) was served from a lab port on the test host and opened in the
+authorised Windows Chrome 158 (plex.tv blocked in that tab), and its `profileExtra` function was
+called on a throwaway PMS's analysis of four generated 12 s clips (x265: 4K and 1080p Main 10 HDR10,
+PQ/BT.2020; 4K Main 10 tagged BT.709; 1080p Main 8-bit BT.709). What the browser reports:
+
+- Its own probes (`MediaSource.isTypeSupported`) give HEVC 4096x2160 at `maxBitDepth` 10 for direct
+  play (`hev1` in MP4) and direct stream.
+- `canDisplayHDR` is `maxBitDepth >= 10`. The screen is not read: this one answered
+  `matchMedia('(dynamic-range: high)')` false and Plex Web still permits HDR. rex adds no screen rule.
+- The extra for a 4K Main 10 source: `add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)`,
+  the same for height 2160 and bitDepth 10 (each only for a bound the file passes Web's defaults
+  on, so a 1080p Main 10 gets bitDepth alone and an 8-bit 1080p none), `append-transcode-target-codec(...&protocol=dash&videoCodec=hevc)`,
+  `add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)`
+  and `append-transcode-target-codec(...videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)`.
+- The same code with HEVC `maxBitDepth` 8 (a browser that decodes 8-bit HEVC only) drops the
+  bitDepth bound and `canDisplayHDR`, and its list stops at `smpte240m`.
+
+PMS 1.43.6 answered Plex Web 4.160's recorded decision query carrying each extra
+(`tests/fixtures/decisions/web_hevc_main10_s1436.json`, 23 rows; the outer query is from a browser
+without HEVC, `directStream=1`). The nightly is `2026.12.07.0110` (125a1be6), three commits behind
+the fix's base (63ed8e03); none of them touches the decision:
+
+| Browser, clip | PMS 1.43.6 | rex before |
+|---|---|---|
+| 10-bit HEVC: 4K and 1080p HDR10, 4K Main 10 BT.709, 1080p 8-bit (dash and hls) | video copied | HDR10 and 4K Main 10 encoded to H.264; 8-bit copied |
+| 8-bit HEVC only: HDR10 4K and 1080p, 4K Main 10 BT.709 | encoded to H.264 | the same |
+| 8-bit HEVC only: 1080p 8-bit | copied | the same |
+| composed: the 10-bit extra, `bt2020-10` and `smpte2084` taken out of the list | HDR10 encoded, BT.709 copied (4K Main 10 too) | everything 10-bit encoded |
+| composed: the 10-bit extra without `replace=true` | every 10-bit clip encoded | the same |
+| composed: plus a `videoTranscodeTarget` `video.width` upper bound of 1920 for HEVC | 4K encoded, 1080p copied | |
+| composed: that bound with `protocol=hls`, on a dash request | 4K encoded | |
+
+So `replace=true` makes the client's HEVC bound stand in for the Web profile's `*` 8-bit one, a
+`videoTranscodeTarget` limitation decides what a conversion may copy of its codec (its `protocol` not
+consulted), and HDR10 is copied only while the list names `smpte2084`. rex now does the same:
+`with_extra` keeps `list` and `replace` and files `videoTranscodeTarget` limitations apart
+(`targetlimitations`), `measured_values` has `video.colorTrc`, and the conversion copies a stream only
+when `decision::video_copy_limitation` finds nothing. Not measured, and left as before: a Dolby Vision
+stream keeps the profile's own bounds (`replace` ignored). Its profile 5 reports `smpte2084` and Plex
+Web says `canDisplayDolbyVision` false. HLG (`arib-std-b67`) is not in Plex Web's list, so it is
+encoded. A 10-bit stream with no `colorTrc` passes the list (`isRequired=false`), unmeasured.
+
+PMS's copy of the 4K HDR10 clip into DASH is `codecs="hev1.2.1.L150"` with an `hev1` init; rex
+writes `hvc1.2.6.L150.B0` (`video_codecs`). In the same Chrome, rex's copies with its own `codecs`
+were appended to an MSE SourceBuffer (header and three segments) and played muted for 4 s: 4K and
+1080p HDR10, 4K Main 10 BT.709 and 1080p 8-bit all decoded at full size, 98-99 frames, no media
+error (7 dropped on the 4K HDR10). That is the browser's decoder fed rex's bytes, not Plex Web's
+player: the full client needs a plex.tv sign-in this lab does not do.
+
+

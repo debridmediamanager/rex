@@ -3602,7 +3602,7 @@ impl Runtime {
                 && !vobsub.as_ref().is_some_and(|vobsub| !vobsub.copy)
                 && flag("directStream")
                 && names(&video_codecs, &codec)
-                && decision::codec_limitation(profile, "VideoCodec", &codec, media).is_none()
+                && decision::video_copy_limitation(profile, &codec, media).is_none()
                 && max_kbps.is_none_or(|max| source_bitrate > 0 && source_bitrate.saturating_add(audio.as_ref().map_or(0, |audio| audio.bitrate)) <= max)
                 && fits;
             let (out_width, out_height) = match cap {
