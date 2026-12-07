@@ -630,6 +630,20 @@ A source registered with `"curation": true` can send its complete set of collect
 Rex matches those IDs to titles already present and applies changes to membership by source.
 An empty list clears that source's membership. Existing manual membership stays.
 
+- **Titles that arrive later join.** rex keeps each curating source's last lists: a film or show
+  another source pushes afterwards joins the collections they name it in with that push, not at
+  the curating source's next sync.
+- **A collection a curation made goes when it empties**, because its sources stopped naming
+  anything in it or were removed, as a list manager deletes the collections it emptied. One a
+  person made, or edited since (its title, summary, sort or other fields), stays.
+- **A deleted collection stays deleted.** A person deleting a curated collection in Plex stops
+  each source curating it from making it again while the source still sends that name. Making
+  a collection of that name again (Plex's Add to Collection, or tagging a title with it) restores
+  it: the sources fill it at their next sync. A source that stops sending the name and sends it
+  again later makes it again too.
+- **No curation, no membership.** A source that registers again without `curation` (an addon
+  updated without `collections()`) loses the membership it curated then, as a deleted source does.
+
 Sources can attach a video with `kind: "extra"` to an existing title from another source by supplying
 `extra_for` with the same `kind` and `ids` fields. The extra keeps its own source and byte path.
 

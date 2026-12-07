@@ -817,6 +817,11 @@ pub struct Runtime {
     /// its guid and what is stored against the guid (the rating and the prefs) -- by the
     /// lowercased tag name. `library.py`'s `_collection_guids`.
     collection_guids: HashMap<String, Value>,
+    /// Each curating source's last collections (`PUT /rex/feed/{source}/collections`), kept so a
+    /// title that arrives later joins them (`curate_arrivals`), and the names of those
+    /// collections a person deleted, which the source no longer makes: `{"lists": [...],
+    /// "deleted": ["lowercased name"]}` by source.
+    curated: BTreeMap<String, Value>,
     /// Client identifiers in the order the server first saw them (`""` is device 1).
     device_order: Vec<String>,
     device_first_seen: HashMap<String, i64>,
@@ -1125,6 +1130,7 @@ impl Runtime {
             section_next: 0,
             next_scan_key: 0,
             collection_guids: HashMap::new(),
+            curated: BTreeMap::new(),
             device_order: vec![String::new()],
             device_first_seen: HashMap::new(),
             plays: Vec::new(),
@@ -1832,6 +1838,9 @@ impl Runtime {
             if let Some(names) = state.get("collectionGuids").and_then(Value::as_object) {
                 self.collection_guids = names.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             }
+            if let Some(curated) = state.get("curated").and_then(Value::as_object) {
+                self.curated = curated.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            }
             for (name, set) in [
                 ("hiddenContinue", &mut self.hidden_continue),
                 ("viewedInSession", &mut self.viewed_in_session),
@@ -2287,6 +2296,7 @@ impl Runtime {
             // A snapshot diffs it by key instead (`diff_members`).
             ("feedHeld", if full { json!(self.feed_held) } else { Value::Null }),
             ("collectionGuids", json!(self.collection_guids.iter().map(|(k, v)| (k.clone(), v.clone())).collect::<Map<String, Value>>())),
+            ("curated", json!(self.curated)),
             ("hiddenContinue", json!(self.hidden_continue.iter().collect::<Vec<_>>())),
             ("viewedInSession", json!(self.viewed_in_session.iter().collect::<Vec<_>>())),
             ("accountSets", self.account_sets_document()),

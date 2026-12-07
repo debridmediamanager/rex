@@ -732,6 +732,17 @@ fn curated_lists(body: &Value) -> Result<Vec<CuratedList>, String> {
     }).collect()
 }
 
+/// What a person can change on a collection a curation made: its title, its prefs and the fields
+/// it is answered with. Kept when it is made (`_curationMade`); an emptied one that still matches
+/// is the source's to delete (`drop_emptied_curations`), one that does not was edited.
+fn curation_fingerprint(collection: &Collection) -> Value {
+    let prefs: BTreeMap<&String, &String> = collection.prefs.iter().collect();
+    let fields: BTreeMap<&String, &Value> = collection.extra.iter()
+        .filter(|(name, _)| !name.starts_with('_') && !matches!(name.as_str(), "updatedAt" | "addedAt" | "guid"))
+        .collect();
+    json!({"title": collection.title, "prefs": prefs, "fields": fields})
+}
+
 fn row_external_ids(row: &Value) -> ExternalIds {
     let mut ids = external_ids(&row["_ids"]);
     ids.extend(row.get("Guid").and_then(Value::as_array).into_iter().flatten()
@@ -797,6 +808,15 @@ fn sources(shared: &SharedRuntime, request: &Request, name: &str) -> Response {
             let mut guard = lock(shared);
             let changed = guard.sources.iter().find(|known| known.name == name).map(|known| &known.record) != Some(&source.record);
             let declared = source.clone();
+            let uncurated = guard.sources.iter().any(|known| known.name == name && known.record["curation"] == json!(true))
+                && source.record["curation"] != json!(true);
+            if uncurated {
+                // It sends no collections any more (an addon's update without `collections()`), and
+                // could not clear them itself: the collections endpoint is a curating source's.
+                info!("SOURCES {name} no longer curates: its collection membership is removed");
+                guard.curate(name, &[]);
+                guard.curated.remove(name);
+            }
             if changed {
                 info!("SOURCES {name} registered at {}", public["url"].as_str().unwrap_or_default());
                 guard.invalidate_source_analysis(name);
@@ -1480,6 +1500,9 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
         counts.unchanged,
         counts.rejected.len()
     );
+    // Titles new here, or changed, join the collections curated lists name them in now rather
+    // than at those sources' next sync.
+    guard.curate_arrivals(&touched);
     let snapshot = guard.flush_state();
     drop(guard);
     write_or_log(snapshot);
@@ -2479,9 +2502,10 @@ impl Runtime {
     /// holding another source's too keeping those. Nothing is asked of the source. Answers
     /// how many items went.
     fn delete_source(&mut self, source: &str) -> usize {
-        if self.sources.iter().any(|known| known.name == source && known.record["curation"] == json!(true)) {
-            self.curate(source, &[]);
-        }
+        // Whatever its registration says now: one that dropped `curation` before this was cleaned
+        // up on re-registering left its membership behind.
+        self.curate(source, &[]);
+        self.curated.remove(source);
         self.sources.retain(|known| known.name != source);
         self.feed_directories.remove(source);
         let prefix = held_key(source, "");
@@ -3302,6 +3326,21 @@ impl Runtime {
 
     /// Sync identities from a catalog independently of who supplies their media.
     fn curate(&mut self, source: &str, lists: &[CuratedList]) -> usize {
+        // What it sends is kept for the titles that arrive later (`curate_arrivals`). A name a
+        // person deleted stays unmade while the source sends it; once it stops, the next time
+        // it is made again.
+        let deleted: BTreeSet<String> = self.curated.get(source).and_then(|entry| entry["deleted"].as_array())
+            .into_iter().flatten().filter_map(Value::as_str)
+            .filter(|name| lists.iter().any(|(list, _)| list.to_lowercase() == *name)).map(str::to_string).collect();
+        let entry = json!({"lists": if lists.is_empty() { Value::Null } else { json!(lists) }, "deleted": deleted});
+        if lists.is_empty() && deleted.is_empty() {
+            self.dirty |= self.curated.remove(source).is_some();
+        } else if self.curated.get(source) != Some(&entry) {
+            self.curated.insert(source.to_string(), entry);
+            self.dirty = true;
+        }
+        let lists: Vec<CuratedList> = lists.iter().filter(|(name, _)| !deleted.contains(&name.to_lowercase())).cloned().collect();
+        let lists = lists.as_slice();
         let mut index: HashMap<(String, String), Vec<String>> = HashMap::new();
         let mut before = HashSet::new();
         for row in self.catalog.hot().lazy() {
@@ -3351,7 +3390,97 @@ impl Runtime {
                 }
             }
         }
+        self.drop_emptied_curations();
         count
+    }
+
+    /// A collection a source's curation made goes once nothing is in it, as a list manager
+    /// deletes the collections it emptied: one a person made, or edited since it was made
+    /// (`curation_fingerprint`), stays.
+    fn drop_emptied_curations(&mut self) {
+        let emptied: Vec<String> = self.collections.values()
+            .filter(|collection| !collection.smart && collection.items.is_empty() && collection.extra.contains_key("_curationOwner")
+                && collection.extra.get("_curationMade") == Some(&curation_fingerprint(collection)))
+            .map(|collection| collection.id.clone())
+            .collect();
+        for id in emptied {
+            let _ = self.delete_collection(&id);
+            self.dirty = true;
+        }
+    }
+
+    /// A person deleted the collection `name` holding `members`: each source curating it there
+    /// makes it no more while it sends it (`curate`). Making a collection of that name again
+    /// (`create_collection`) undoes it.
+    pub(super) fn curation_deleted(&mut self, name: &str, members: &[String]) {
+        let lower = name.to_lowercase();
+        let mut owners = BTreeSet::new();
+        for key in members {
+            let Some(row) = self.catalog.get(key) else { continue };
+            owners.extend(row["_curation"][&lower]["owners"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string));
+        }
+        for owner in owners {
+            let entry = self.curated.entry(owner).or_insert_with(|| json!({"lists": null, "deleted": []}));
+            let deleted = entry["deleted"].as_array_mut();
+            match deleted {
+                Some(deleted) if !deleted.iter().any(|known| known.as_str() == Some(&lower)) => deleted.push(json!(lower)),
+                Some(_) => {}
+                None => entry["deleted"] = json!([lower]),
+            }
+            self.dirty = true;
+        }
+    }
+
+    /// A collection named `name` made again: no source keeps it deleted.
+    pub(super) fn curation_restored(&mut self, name: &str) {
+        let lower = name.to_lowercase();
+        for entry in self.curated.values_mut() {
+            if let Some(deleted) = entry["deleted"].as_array_mut() {
+                let before = deleted.len();
+                deleted.retain(|known| known.as_str() != Some(&lower));
+                self.dirty |= deleted.len() != before;
+            }
+        }
+    }
+
+    /// Titles a push made or changed that a curating source's kept lists name and that hold
+    /// none of its collections yet: its lists are applied again, so they join now rather than
+    /// at the source's next sync.
+    fn curate_arrivals(&mut self, keys: &HashSet<String>) {
+        if self.curated.is_empty() || keys.is_empty() {
+            return;
+        }
+        let mut titles = HashSet::new();
+        for key in keys {
+            let Some(row) = self.catalog.get(key) else { continue };
+            let title = match row.get("type").and_then(Value::as_str) {
+                Some("movie" | "show") => Some(key.clone()),
+                Some("episode") => row.get("grandparentRatingKey").map(string_value),
+                Some("season") => row.get("parentRatingKey").map(string_value),
+                _ => None,
+            };
+            titles.extend(title);
+        }
+        let mut due = Vec::new();
+        for (source, entry) in &self.curated {
+            let Some(lists) = entry.get("lists").filter(|lists| !lists.is_null()).and_then(|lists| serde_json::from_value::<Vec<CuratedList>>(lists.clone()).ok()) else { continue };
+            let wanted: HashSet<(&str, &str)> = lists.iter().flat_map(|(_, entries)| entries.iter()
+                .flat_map(|(kind, ids)| ids.iter().map(move |id| (kind.as_str(), id.as_str())))).collect();
+            let arrived = titles.iter().any(|key| self.catalog.get(key).is_some_and(|row| {
+                let kind = row.get("type").and_then(Value::as_str).unwrap_or_default();
+                let joined = row["_curation"].as_object().is_some_and(|tags| tags.values()
+                    .any(|tag| tag["owners"].as_array().is_some_and(|owners| owners.iter().any(|owner| owner.as_str() == Some(source)))));
+                !joined && row.get("deletedAt").is_none() && row_external_ids(row).iter().any(|id| wanted.contains(&(kind, id.as_str())))
+            }));
+            if arrived {
+                due.push((source.clone(), lists));
+            }
+        }
+        for (source, lists) in due {
+            if self.sources.iter().any(|known| known.name == source && known.record["curation"] == json!(true)) {
+                self.curate(&source, &lists);
+            }
+        }
     }
 
     fn curate_title(&mut self, source: &str, key: &str, wanted: &[&str]) {
@@ -3395,6 +3524,8 @@ impl Runtime {
                     if let Some(collection) = self.collections.values_mut().find(|collection| collection.section == section && collection.title.eq_ignore_ascii_case(name)) {
                         collection.prefs.insert("collectionSort".into(), "2".into());
                         collection.extra.insert("_curationOwner".into(), json!(source));
+                        let made = curation_fingerprint(collection);
+                        collection.extra.insert("_curationMade".into(), made);
                     }
                 }
             }
@@ -4531,6 +4662,125 @@ mod tests {
         shared.lock().unwrap().delete_source("b");
         drop(feed);
         assert_eq!(push.join().unwrap(), 404, "a push behind the delete was applied to a source that is gone");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn feed_send(shared: &SharedRuntime, method: &str, path: &str, body: Value) -> Response {
+        let request = Request { method: method.into(), target: path.into(), version: "HTTP/1.1".into(),
+            headers: HashMap::new(), body: serde_json::to_vec(&body).unwrap(), body_complete: true };
+        handle(shared, &request, path)
+    }
+
+    fn collection_tags(shared: &SharedRuntime, key: &str) -> Vec<String> {
+        let runtime = shared.lock().unwrap();
+        runtime.catalog.get(key).unwrap().get("Collection").and_then(Value::as_array).into_iter().flatten()
+            .filter_map(|tag| tag["tag"].as_str().map(str::to_string)).collect()
+    }
+
+    fn collection_named(shared: &SharedRuntime, name: &str) -> Option<String> {
+        shared.lock().unwrap().collections.values().find(|collection| collection.tag_name().eq_ignore_ascii_case(name)).map(|collection| collection.id.clone())
+    }
+
+    fn curating(shared: &SharedRuntime, name: &str) {
+        assert_eq!(feed_send(shared, "PUT", &format!("/rex/sources/{name}"), json!({"url": "http://127.0.0.1:9", "curation": true})).status, 200);
+    }
+
+    fn weekend(tmdb: &[u64]) -> Value {
+        json!({"collections": [{"title": "Weekend", "items": tmdb.iter().map(|id| json!({"kind": "show", "ids": {"tmdb": id}})).collect::<Vec<_>>()}]})
+    }
+
+    /// A library of movie and show sections (`kinds`) holding `items`, for pushes.
+    fn runtime_with(dir: &std::path::Path, kinds: &[&str], items: Vec<Value>) -> SharedRuntime {
+        let sections: Vec<Value> = kinds.iter().enumerate().map(|(at, kind)| json!({"key": (at + 1).to_string(), "type": kind,
+            "title": kind, "Location": [{"path": format!("/{kind}s")}]})).collect();
+        let catalog = json!({"format": 1, "machineIdentifier": "m", "friendlyName": "f", "sections": sections, "items": items});
+        std::fs::write(dir.join("catalog.json"), serde_json::to_vec(&catalog).unwrap()).unwrap();
+        Arc::new(Mutex::new(Runtime::load(RuntimeOptions { catalog: dir.join("catalog.json"), state: Some(dir.join("no-state")),
+            assert_claimed: true, ..RuntimeOptions::default() }).unwrap()))
+    }
+
+    fn probe() -> Value {
+        json!({"format": {"format_name": "mov,mp4", "duration": "60"}, "streams": [{"codec_type": "video", "codec_name": "h264", "width": 1280, "height": 720}]})
+    }
+
+    /// A source that registers again without `curation` (an addon's update without
+    /// `collections()`) sends no collections any more, and cannot clear them: its membership goes
+    /// with the registration. A delete clears what such a source left before this was done.
+    #[test]
+    fn a_source_that_stops_curating_takes_its_membership_with_it() {
+        let dir = work("curation-dropped");
+        let (shared, _) = runtime_with_episode(&dir);
+        curating(&shared, "lists");
+        assert_eq!(feed_send(&shared, "PUT", "/rex/feed/lists/collections", weekend(&[100])).status, 200);
+        assert_eq!(collection_tags(&shared, "10"), ["Weekend"]);
+        assert_eq!(feed_send(&shared, "PUT", "/rex/sources/lists", json!({"url": "http://127.0.0.1:9"})).status, 200);
+        assert_eq!(collection_tags(&shared, "10"), Vec::<String>::new());
+        // What an older build left: membership of a source registered without curation.
+        curating(&shared, "lists");
+        assert_eq!(feed_send(&shared, "PUT", "/rex/feed/lists/collections", weekend(&[100])).status, 200);
+        shared.lock().unwrap().put_source(Source::register("lists", &json!({"url": "http://127.0.0.1:9"})).unwrap());
+        shared.lock().unwrap().delete_source("lists");
+        assert_eq!(collection_tags(&shared, "10"), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A curated collection the person deleted is not made again for a title the list adds; a
+    /// collection of that name made again (by the person) is filled again.
+    #[test]
+    fn a_curated_collection_a_person_deleted_stays_deleted_until_made_again() {
+        let dir = work("curation-deleted-collection");
+        let (shared, _) = runtime_with_episode(&dir);
+        shared.lock().unwrap().catalog.add(json!({"ratingKey": "20", "key": "/library/metadata/20", "type": "show",
+            "title": "Second", "librarySectionID": 1, "_identity": "tmdb:200"}));
+        curating(&shared, "lists");
+        assert_eq!(feed_send(&shared, "PUT", "/rex/feed/lists/collections", weekend(&[100])).status, 200);
+        let id = collection_named(&shared, "Weekend").unwrap();
+        assert_eq!(shared.lock().unwrap().delete_collection(&id).status, 200);
+        assert_eq!(feed_send(&shared, "PUT", "/rex/feed/lists/collections", weekend(&[100, 200])).status, 200);
+        assert_eq!(collection_named(&shared, "Weekend"), None, "the deleted collection came back");
+        assert_eq!((collection_tags(&shared, "10"), collection_tags(&shared, "20")), (vec![], vec![]));
+        let query = HashMap::from([("title".to_string(), "Weekend".to_string()), ("sectionId".to_string(), "1".to_string()), ("type".to_string(), "2".to_string())]);
+        assert_eq!(shared.lock().unwrap().create_collection(&query).status, 200);
+        assert_eq!(feed_send(&shared, "PUT", "/rex/feed/lists/collections", weekend(&[100, 200])).status, 200);
+        assert_eq!((collection_tags(&shared, "10"), collection_tags(&shared, "20")), (vec!["Weekend".to_string()], vec!["Weekend".to_string()]));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A collection a curation made goes once the source stops naming anything in it; one the
+    /// person edited stays, empty.
+    #[test]
+    fn an_emptied_curated_collection_goes_unless_the_person_edited_it() {
+        let dir = work("curation-emptied");
+        let (shared, _) = runtime_with_episode(&dir);
+        curating(&shared, "lists");
+        assert_eq!(feed_send(&shared, "PUT", "/rex/feed/lists/collections", weekend(&[100])).status, 200);
+        assert!(collection_named(&shared, "Weekend").is_some());
+        assert_eq!(feed_send(&shared, "PUT", "/rex/feed/lists/collections", json!({"collections": []})).status, 200);
+        assert_eq!(collection_named(&shared, "Weekend"), None, "an emptied curated collection stayed");
+        assert_eq!(feed_send(&shared, "PUT", "/rex/feed/lists/collections", weekend(&[100])).status, 200);
+        let id = collection_named(&shared, "Weekend").unwrap();
+        shared.lock().unwrap().collections.get_mut(&id).unwrap().extra.insert("summary".into(), json!("Ours"));
+        assert_eq!(feed_send(&shared, "PUT", "/rex/feed/lists/collections", json!({"collections": []})).status, 200);
+        assert_eq!(collection_named(&shared, "Weekend"), Some(id), "an edited one went");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A title another source pushes after the list named it joins the collection then, not at
+    /// the list's next sync.
+    #[test]
+    fn a_title_arriving_after_its_list_joins_the_collection() {
+        let dir = work("curation-arrival");
+        let shared = runtime_with(&dir, &["movie"], Vec::new());
+        curating(&shared, "lists");
+        let lists = json!({"collections": [{"title": "Weekend", "items": [{"kind": "movie", "ids": {"tmdb": 300}}]}]});
+        assert_eq!(serde_json::from_slice::<Value>(&feed_send(&shared, "PUT", "/rex/feed/lists/collections", lists).body).unwrap(), json!({"titles": 0}));
+        assert_eq!(feed_send(&shared, "PUT", "/rex/sources/films", json!({"url": "http://127.0.0.1:9"})).status, 200);
+        let film = json!({"id": "f", "path": "movies/Film (2001)/Film.mkv", "kind": "movie", "ids": {"tmdb": "300"},
+            "display": {"title": "Film"}, "media_info": probe()});
+        assert_eq!(feed_send(&shared, "POST", "/rex/feed/films/items", json!({"items": [film]})).status, 200);
+        let key = shared.lock().unwrap().catalog.rows_where(|row| row.get("type").and_then(Field::as_str) == Some("movie"))
+            .first().and_then(|row| key_of(row)).unwrap();
+        assert_eq!(collection_tags(&shared, &key), ["Weekend"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

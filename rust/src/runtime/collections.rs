@@ -966,7 +966,11 @@ impl Runtime {
                 stored.extra.insert("titleSort".to_string(), sort.clone());
             }
         }
+        let name = stored.tag_name();
         self.collections.insert(id.clone(), stored);
+        // A collection of a name a person deleted from a source's curation, made again: the
+        // source fills it again (`curation_deleted`).
+        self.curation_restored(&name);
         if !smart {
             self.add_collection_items(&id, &keys);
         }
@@ -1426,10 +1430,14 @@ impl Runtime {
     /// `DELETE /library/collections/{id}`: every MEMBER queued, every member done,
     /// then the collection's own state 9 with an EMPTY title; the members lose the tag
     /// and the collection goes.
-    fn delete_collection(&mut self, id: &str) -> Response {
+    pub(super) fn delete_collection(&mut self, id: &str) -> Response {
         let Some(collection) = self.collections.get(id).cloned() else {
             return Response::error(404, "rex: not found");
         };
+        // A source's curated collection a person deleted is not made again (`curate`).
+        if !collection.smart {
+            self.curation_deleted(&collection.tag_name(), &collection.items.to_vec());
+        }
         let members = if collection.smart {
             Vec::new()
         } else {
