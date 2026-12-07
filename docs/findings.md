@@ -13200,6 +13200,16 @@ is now fetched at the pick and kept under the url without it, and a start drops 
 an older build's picks and rewrites the file (VACUUM), whose free pages and WAL otherwise kept the
 old bytes (`tests/test_pick_credentials.py`).
 
+A play queue's source (2026-12-07): the queue keeps the `uri` it was made from as the reference
+answers it in `playQueueSourceURI` -- the library path with its query, every reserved byte escaped
+(web-photos' `library://x/directory/%2Flibrary%2Fsections%2F10%2Fall%3FincludeCollections%3D1%26includeExternalMedia%3D1`),
+or another server's uri verbatim -- and the state file keeps the queue, so a token or password a
+client put in that `uri` went into `rex.db`. No recording has one there and none was made: the
+answer is left as it was while the queue lives (after a restart it is the kept source), and only what is saved drops the userinfo and token-named parameters (the
+picks' rule), inside the escaped path too, every other parameter and an ordinary source byte for
+byte. A start drops them from an older build's queues and rewrites the file as for the picks
+(`queue_source_credential_tests` in `runtime.rs`).
+
 ## Every install its own identity (2026-10-13)
 
 plexlab's outbound capture (1.43.4, 2026-09-12) shows what a real PMS sends as
