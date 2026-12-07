@@ -484,6 +484,17 @@ pub fn video_copy_limitation(profile: &Profile, codec: &str, media: &Value) -> O
     })
 }
 
+/// Whether the profile converts subtitles to `codec` for the client to draw: a
+/// `SubtitleProfile` target naming it, outside a download's `static` context (the Web profile's
+/// `<SubtitleProfile container="ass" codec="ass" context="all"/>`).
+pub fn converts_subtitles_to(profile: &Profile, codec: &str) -> bool {
+    entries(profile, "targets").iter().any(|entry| {
+        text(entry.get("tag")) == Some("SubtitleProfile")
+            && text(entry.get("context")) != Some("static")
+            && names(entry.get("codec")).iter().any(|name| name.eq_ignore_ascii_case(codec))
+    })
+}
+
 fn has_subtitle_target(profile: &Profile) -> bool {
     ["targets", "directplay"].iter().any(|key| {
         entries(profile, key)

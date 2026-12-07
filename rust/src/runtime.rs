@@ -698,6 +698,8 @@ pub struct Runtime {
     /// A Matroska conversion (`protocol=http`) the router accepted; `handle_connection` runs
     /// its FFmpeg and streams it after the runtime lock is released.
     pending_stream: Option<universal::StreamPlan>,
+    /// A soft subtitle's stream, served outside the lock (`universal::serve_subtitles`).
+    pending_subtitles: Option<universal::SubtitleStream>,
     /// The video transcoder, only with `REX_TRANSCODER` (`universal.rs`).
     transcoder: Option<Arc<universal::Transcoder>>,
     /// The download queue's items and their conversions (`downloads.rs`).
@@ -1063,6 +1065,7 @@ impl Runtime {
             pending_segment: None,
             pending_dash_start: None,
             pending_stream: None,
+            pending_subtitles: None,
             // `redirect-only` promises rex carries no stream, and every conversion reads its source.
             transcoder: if options.part_mode == "redirect-only" {
                 info!("transcoder off: --part-mode redirect-only");
@@ -8882,8 +8885,11 @@ impl Runtime {
                 Response::error(400, "rex: bad request")
             }
             ("GET" | "HEAD", "/system/proxy") => Response::error(400, "rex: bad request"),
+            // A soft subtitle's stream (`universal::serve_subtitles`); anything else the measured 400.
             ("GET" | "HEAD", "/video/:/transcode/universal/subtitles") => {
-                Response::error(400, "rex: bad request")
+                let segments = ["video", ":", "transcode", "universal", "subtitles"];
+                self.route_universal(&segments, &query, request)
+                    .unwrap_or_else(|| Response::error(400, "rex: bad request"))
             }
             // `OPTIONS` too: see `options_routed`.
             ("GET" | "HEAD" | "OPTIONS", "/photo/:/transcode") => {
@@ -24624,6 +24630,7 @@ fn handle_connection<S: Read + Write + PollRead>(
             .is_some_and(String::is_empty);
         let mut part_plan = None;
         let mut stream_plan: Option<universal::StreamPlan> = None;
+        let mut subtitle_stream: Option<universal::SubtitleStream> = None;
         let mut dash_start: Option<universal::DashStart> = None;
         let mut download = None;
         let mut segment_read = None;
@@ -24642,6 +24649,7 @@ fn handle_connection<S: Read + Write + PollRead>(
             guard.pending_segment = None;
             guard.pending_dash_start = None;
             guard.pending_stream = None;
+            guard.pending_subtitles = None;
             guard.pending_download = None;
             guard.pending_artifact = None;
             guard.pending_image = None;
@@ -24710,6 +24718,7 @@ fn handle_connection<S: Read + Write + PollRead>(
             let segment = guard.pending_segment.take();
             dash_start = guard.pending_dash_start.take();
             stream_plan = guard.pending_stream.take();
+            subtitle_stream = guard.pending_subtitles.take();
             download = guard.pending_download.take();
             // A source's own artwork (`source://<name>/<path>`, only ever from what it pushed)
             // is fetched from the source with its login; any other url from public hosts only.
@@ -25002,6 +25011,14 @@ fn handle_connection<S: Read + Write + PollRead>(
             // A seek's new stream holds the playback's place by now; only the last one frees it.
             if transcoder.for_playback(account, &playback).is_none() {
                 guard.release_stream_admission(account, &playback);
+            }
+            break;
+        }
+        if let Some(plan) = subtitle_stream.take().filter(|_| response.status == 200) {
+            let socket = stream.socket();
+            let written = universal::serve_subtitles(&mut stream, &response, plan, &envelope, socket);
+            if let Ok(written) = written {
+                runtime.lock().unwrap_or_else(PoisonError::into_inner).record_bytes(&owner, written);
             }
             break;
         }

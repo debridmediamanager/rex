@@ -1,0 +1,867 @@
+{
+ "_provenance": "Recorded 2026-12-07 on a throwaway, unclaimed Plex Media Server 1.43.6.11212-fa660d0cd (plexinc/pms-docker:latest) on the test host, over loopback with its .LocalAdminToken. The item is a generated 180 s 1080p H.264 / AC3 5.1 mkv with one embedded SRT (eng, default; 89 lines, one every 2 s), selected with PUT /library/parts/<id>?subtitleStreamID=. The query is Plex Web 4.160's recorded one (scratch_copy_mkv.json) with protocol=dash, subtitles=auto (what Plex Web 4.162.1's MDE sends for soft subtitles, `useSoftSubtitles`) and the X-Plex-Client-Profile-Extra Plex Web 4.162.1 computed for this Media in Chrome 158 on Windows. After the decision and start.mpd, a loop fetched both representations' segments in order (`segments`: seconds since the decision, segment, status and length) while GET /video/:/transcode/universal/subtitles with the same query (Plex Web's resolveSubtitlesUrl for a conversion) was read as it arrived (`chunks`: seconds since the decision, bytes); the answer was still open when the recording stopped at 90 s.",
+ "query": [
+  [
+   "hasMDE",
+   "1"
+  ],
+  [
+   "path",
+   "/library/metadata/5"
+  ],
+  [
+   "mediaIndex",
+   "0"
+  ],
+  [
+   "partIndex",
+   "0"
+  ],
+  [
+   "protocol",
+   "dash"
+  ],
+  [
+   "fastSeek",
+   "1"
+  ],
+  [
+   "directPlay",
+   "0"
+  ],
+  [
+   "directStream",
+   "1"
+  ],
+  [
+   "subtitleSize",
+   "100"
+  ],
+  [
+   "audioBoost",
+   "100"
+  ],
+  [
+   "location",
+   "lan"
+  ],
+  [
+   "addDebugOverlay",
+   "0"
+  ],
+  [
+   "autoAdjustQuality",
+   "0"
+  ],
+  [
+   "directStreamAudio",
+   "1"
+  ],
+  [
+   "autoAdjustSubtitle",
+   "1"
+  ],
+  [
+   "mediaBufferSize",
+   "102400"
+  ],
+  [
+   "session",
+   "rex683s-1796678291"
+  ],
+  [
+   "subtitles",
+   "auto"
+  ],
+  [
+   "Accept-Language",
+   "en"
+  ],
+  [
+   "X-Plex-Session-Identifier",
+   "r721nn3yde4wajtzokgbe5dp"
+  ],
+  [
+   "X-Plex-Client-Profile-Extra",
+   "append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)"
+  ],
+  [
+   "X-Plex-Incomplete-Segments",
+   "1"
+  ],
+  [
+   "X-Plex-Product",
+   "Plex Web"
+  ],
+  [
+   "X-Plex-Version",
+   "4.162.1"
+  ],
+  [
+   "X-Plex-Client-Identifier",
+   "thuj6pv24kf5wr6qaqla8flz"
+  ],
+  [
+   "X-Plex-Platform",
+   "Chrome"
+  ],
+  [
+   "X-Plex-Platform-Version",
+   "158.0"
+  ],
+  [
+   "X-Plex-Features",
+   "external-media,indirect-media,hub-style-list"
+  ],
+  [
+   "X-Plex-Model",
+   "standalone"
+  ],
+  [
+   "X-Plex-Device",
+   "Windows"
+  ],
+  [
+   "X-Plex-Device-Name",
+   "Chrome"
+  ],
+  [
+   "X-Plex-Device-Screen-Resolution",
+   "1280x596,1280x720"
+  ],
+  [
+   "X-Plex-Language",
+   "en"
+  ],
+  [
+   "X-Plex-Session-Id",
+   "cb22220f-1e9f-4a50-8c54-1fd96224c096"
+  ],
+  [
+   "X-Plex-Playback-Session-Id",
+   "8a6deb6f-b9c0-4e42-81eb-6ae0bc1fb5d5"
+  ],
+  [
+   "X-Plex-Playback-Id",
+   "4698bde6-cc4c-44b9-83d7-a52a4cad98e5"
+  ]
+ ],
+ "decision_subtitle": [
+  {
+   "codec": "ass",
+   "container": "ass",
+   "default": true,
+   "displayTitle": "English",
+   "extendedDisplayTitle": "English (SRT)",
+   "format": "ass",
+   "id": "11",
+   "language": "English",
+   "languageCode": "eng",
+   "languageTag": "en",
+   "selected": true,
+   "streamType": 3,
+   "decision": "transcode",
+   "location": "segments-subs"
+  }
+ ],
+ "mpd": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<MPD xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n\txmlns=\"urn:mpeg:dash:schema:mpd:2011\"\n\txmlns:xlink=\"http://www.w3.org/1999/xlink\"\n\txsi:schemaLocation=\"urn:mpeg:dash:schema:mpd:2011 http://standards.iso.org/ittf/PubliclyAvailableStandards/MPEG-DASH_schema_files/DASH-MPD.xsd\"\n\tprofiles=\"urn:mpeg:dash:profile:isoff-live:2011\"\n\ttype=\"static\"\n\tmediaPresentationDuration=\"PT0H3M0.0130005S\"\n\tmaxSegmentDuration=\"PT10S\"\n\tminBufferTime=\"PT10S\">\n\t<Period start=\"PT0S\" id=\"0\" duration=\"PT0H3M0.0130005S\">\n\t\t<AdaptationSet segmentAlignment=\"true\">\n\t\t\t<SegmentTemplate timescale=\"1\" duration=\"5\" initialization=\"session/rex683s-1796678291/$RepresentationID$/header\" media=\"session/rex683s-1796678291/$RepresentationID$/$Number$.m4s\" startNumber=\"0\">\n\t\t\t</SegmentTemplate>\n\t\t\t<Representation id=\"0\" mimeType=\"video/mp4\" codecs=\"avc1.428028\" bandwidth=\"4018000\" width=\"1920\" height=\"1080\">\n\t\t\t</Representation>\n\t\t</AdaptationSet>\n\t\t<AdaptationSet segmentAlignment=\"true\">\n\t\t\t<SegmentTemplate timescale=\"1\" duration=\"5\" initialization=\"session/rex683s-1796678291/$RepresentationID$/header\" media=\"session/rex683s-1796678291/$RepresentationID$/$Number$.m4s\" startNumber=\"0\">\n\t\t\t</SegmentTemplate>\n\t\t\t<Representation id=\"1\" mimeType=\"audio/mp4\" codecs=\"mp4a.40.2\" bandwidth=\"256000\" audioSamplingRate=\"44100\">\n\t\t\t\t<AudioChannelConfiguration schemeIdUri=\"urn:mpeg:dash:23003:3:audio_channel_configuration:2011\" value=\"2\"/>\n\t\t\t</Representation>\n\t\t</AdaptationSet>\n\t</Period>\n</MPD>\n",
+ "subtitles_head": [
+  "HTTP/1.1 200 OK",
+  "X-Plex-Protocol: 1.0",
+  "Content-Type: text/vtt",
+  "Transfer-Encoding: chunked",
+  "Connection: Keep-Alive",
+  "Keep-Alive: timeout=20",
+  "Cache-Control: no-cache",
+  "Date: Mon, 07 Dec 2026 21:18:15 GMT"
+ ],
+ "subtitles_body": "[Script Info]\r\n; Script generated by FFmpeg/Lavc60.31.102\r\nScriptType: v4.00+\r\nPlayResX: 384\r\nPlayResY: 288\r\nScaledBorderAndShadow: yes\r\nYCbCr Matrix: None\r\n\r\n[V4+ Styles]\r\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\r\nStyle: Default,Arial,16,&Hffffff,&Hffffff,&H0,&H0,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1\r\n\r\n[Events]\r\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\nDialogue: 0,0:00:00.21,0:00:01.71,Default,,0,0,0,,Line 1 at 0 s\r\nDialogue: 0,0:00:02.21,0:00:03.71,Default,,0,0,0,,Line 2 at 2 s\r\nDialogue: 0,0:00:04.21,0:00:05.71,Default,,0,0,0,,Line 3 at 4 s\r\nDialogue: 0,0:00:06.21,0:00:07.71,Default,,0,0,0,,Line 4 at 6 s\r\nDialogue: 0,0:00:08.21,0:00:09.71,Default,,0,0,0,,Line 5 at 8 s\r\nDialogue: 0,0:00:10.21,0:00:11.71,Default,,0,0,0,,Line 6 at 10 s\r\nDialogue: 0,0:00:12.21,0:00:13.71,Default,,0,0,0,,Line 7 at 12 s\r\nDialogue: 0,0:00:14.21,0:00:15.71,Default,,0,0,0,,Line 8 at 14 s\r\nDialogue: 0,0:00:16.21,0:00:17.71,Default,,0,0,0,,Line 9 at 16 s\r\nDialogue: 0,0:00:18.21,0:00:19.71,Default,,0,0,0,,Line 10 at 18 s\r\nDialogue: 0,0:00:20.21,0:00:21.71,Default,,0,0,0,,Line 11 at 20 s\r\nDialogue: 0,0:00:22.21,0:00:23.71,Default,,0,0,0,,Line 12 at 22 s\r\nDialogue: 0,0:00:24.21,0:00:25.71,Default,,0,0,0,,Line 13 at 24 s\r\nDialogue: 0,0:00:26.21,0:00:27.71,Default,,0,0,0,,Line 14 at 26 s\r\nDialogue: 0,0:00:28.21,0:00:29.71,Default,,0,0,0,,Line 15 at 28 s\r\nDialogue: 0,0:00:30.21,0:00:31.71,Default,,0,0,0,,Line 16 at 30 s\r\nDialogue: 0,0:00:32.21,0:00:33.71,Default,,0,0,0,,Line 17 at 32 s\r\nDialogue: 0,0:00:34.21,0:00:35.71,Default,,0,0,0,,Line 18 at 34 s\r\nDialogue: 0,0:00:36.21,0:00:37.71,Default,,0,0,0,,Line 19 at 36 s\r\nDialogue: 0,0:00:38.21,0:00:39.71,Default,,0,0,0,,Line 20 at 38 s\r\nDialogue: 0,0:00:40.21,0:00:41.71,Default,,0,0,0,,Line 21 at 40 s\r\nDialogue: 0,0:00:42.21,0:00:43.71,Default,,0,0,0,,Line 22 at 42 s\r\nDialogue: 0,0:00:44.21,0:00:45.71,Default,,0,0,0,,Line 23 at 44 s\r\nDialogue: 0,0:00:46.21,0:00:47.71,Default,,0,0,0,,Line 24 at 46 s\r\nDialogue: 0,0:00:48.21,0:00:49.71,Default,,0,0,0,,Line 25 at 48 s\r\nDialogue: 0,0:00:50.21,0:00:51.71,Default,,0,0,0,,Line 26 at 50 s\r\nDialogue: 0,0:00:52.21,0:00:53.71,Default,,0,0,0,,Line 27 at 52 s\r\nDialogue: 0,0:00:54.21,0:00:55.71,Default,,0,0,0,,Line 28 at 54 s\r\nDialogue: 0,0:00:56.21,0:00:57.71,Default,,0,0,0,,Line 29 at 56 s\r\nDialogue: 0,0:00:58.21,0:00:59.71,Default,,0,0,0,,Line 30 at 58 s\r\nDialogue: 0,0:01:00.21,0:01:01.71,Default,,0,0,0,,Line 31 at 60 s\r\nDialogue: 0,0:01:02.21,0:01:03.71,Default,,0,0,0,,Line 32 at 62 s\r\nDialogue: 0,0:01:04.21,0:01:05.71,Default,,0,0,0,,Line 33 at 64 s\r\nDialogue: 0,0:01:06.21,0:01:07.71,Default,,0,0,0,,Line 34 at 66 s\r\nDialogue: 0,0:01:08.21,0:01:09.71,Default,,0,0,0,,Line 35 at 68 s\r\nDialogue: 0,0:01:10.21,0:01:11.71,Default,,0,0,0,,Line 36 at 70 s\r\nDialogue: 0,0:01:12.21,0:01:13.71,Default,,0,0,0,,Line 37 at 72 s\r\nDialogue: 0,0:01:14.21,0:01:15.71,Default,,0,0,0,,Line 38 at 74 s\r\nDialogue: 0,0:01:16.21,0:01:17.71,Default,,0,0,0,,Line 39 at 76 s\r\nDialogue: 0,0:01:18.21,0:01:19.71,Default,,0,0,0,,Line 40 at 78 s\r\nDialogue: 0,0:01:20.21,0:01:21.71,Default,,0,0,0,,Line 41 at 80 s\r\nDialogue: 0,0:01:22.21,0:01:23.71,Default,,0,0,0,,Line 42 at 82 s\r\nDialogue: 0,0:01:24.21,0:01:25.71,Default,,0,0,0,,Line 43 at 84 s\r\nDialogue: 0,0:01:26.21,0:01:27.71,Default,,0,0,0,,Line 44 at 86 s\r\nDialogue: 0,0:01:28.21,0:01:29.71,Default,,0,0,0,,Line 45 at 88 s\r\nDialogue: 0,0:01:30.21,0:01:31.71,Default,,0,0,0,,Line 46 at 90 s\r\nDialogue: 0,0:01:32.21,0:01:33.71,Default,,0,0,0,,Line 47 at 92 s\r\nDialogue: 0,0:01:34.21,0:01:35.71,Default,,0,0,0,,Line 48 at 94 s\r\nDialogue: 0,0:01:36.21,0:01:37.71,Default,,0,0,0,,Line 49 at 96 s\r\nDialogue: 0,0:01:38.21,0:01:39.71,Default,,0,0,0,,Line 50 at 98 s\r\nDialogue: 0,0:01:40.21,0:01:41.71,Default,,0,0,0,,Line 51 at 100 s\r\nDialogue: 0,0:01:42.21,0:01:43.71,Default,,0,0,0,,Line 52 at 102 s\r\nDialogue: 0,0:01:44.21,0:01:45.71,Default,,0,0,0,,Line 53 at 104 s\r\nDialogue: 0,0:01:46.21,0:01:47.71,Default,,0,0,0,,Line 54 at 106 s\r\nDialogue: 0,0:01:48.21,0:01:49.71,Default,,0,0,0,,Line 55 at 108 s\r\nDialogue: 0,0:01:50.21,0:01:51.71,Default,,0,0,0,,Line 56 at 110 s\r\nDialogue: 0,0:01:52.21,0:01:53.71,Default,,0,0,0,,Line 57 at 112 s\r\nDialogue: 0,0:01:54.21,0:01:55.71,Default,,0,0,0,,Line 58 at 114 s\r\nDialogue: 0,0:01:56.21,0:01:57.71,Default,,0,0,0,,Line 59 at 116 s\r\nDialogue: 0,0:01:58.21,0:01:59.71,Default,,0,0,0,,Line 60 at 118 s\r\nDialogue: 0,0:02:00.21,0:02:01.71,Default,,0,0,0,,Line 61 at 120 s\r\nDialogue: 0,0:02:02.21,0:02:03.71,Default,,0,0,0,,Line 62 at 122 s\r\nDialogue: 0,0:02:04.21,0:02:05.71,Default,,0,0,0,,Line 63 at 124 s\r\nDialogue: 0,0:02:06.21,0:02:07.71,Default,,0,0,0,,Line 64 at 126 s\r\nDialogue: 0,0:02:08.21,0:02:09.71,Default,,0,0,0,,Line 65 at 128 s\r\nDialogue: 0,0:02:10.21,0:02:11.71,Default,,0,0,0,,Line 66 at 130 s\r\nDialogue: 0,0:02:12.21,0:02:13.71,Default,,0,0,0,,Line 67 at 132 s\r\nDialogue: 0,0:02:14.21,0:02:15.71,Default,,0,0,0,,Line 68 at 134 s\r\nDialogue: 0,0:02:16.21,0:02:17.71,Default,,0,0,0,,Line 69 at 136 s\r\nDialogue: 0,0:02:18.21,0:02:19.71,Default,,0,0,0,,Line 70 at 138 s\r\nDialogue: 0,0:02:20.21,0:02:21.71,Default,,0,0,0,,Line 71 at 140 s\r\nDialogue: 0,0:02:22.21,0:02:23.71,Default,,0,0,0,,Line 72 at 142 s\r\nDialogue: 0,0:02:24.21,0:02:25.71,Default,,0,0,0,,Line 73 at 144 s\r\nDialogue: 0,0:02:26.21,0:02:27.71,Default,,0,0,0,,Line 74 at 146 s\r\nDialogue: 0,0:02:28.21,0:02:29.71,Default,,0,0,0,,Line 75 at 148 s\r\nDialogue: 0,0:02:30.21,0:02:31.71,Default,,0,0,0,,Line 76 at 150 s\r\nDialogue: 0,0:02:32.21,0:02:33.71,Default,,0,0,0,,Line 77 at 152 s\r\nDialogue: 0,0:02:34.21,0:02:35.71,Default,,0,0,0,,Line 78 at 154 s\r\nDialogue: 0,0:02:36.21,0:02:37.71,Default,,0,0,0,,Line 79 at 156 s\r\nDialogue: 0,0:02:38.21,0:02:39.71,Default,,0,0,0,,Line 80 at 158 s\r\nDialogue: 0,0:02:40.21,0:02:41.71,Default,,0,0,0,,Line 81 at 160 s\r\nDialogue: 0,0:02:42.21,0:02:43.71,Default,,0,0,0,,Line 82 at 162 s\r\nDialogue: 0,0:02:44.21,0:02:45.71,Default,,0,0,0,,Line 83 at 164 s\r\nDialogue: 0,0:02:46.21,0:02:47.71,Default,,0,0,0,,Line 84 at 166 s\r\nDialogue: 0,0:02:48.21,0:02:49.71,Default,,0,0,0,,Line 85 at 168 s\r\nDialogue: 0,0:02:50.21,0:02:51.71,Default,,0,0,0,,Line 86 at 170 s\r\nDialogue: 0,0:02:52.21,0:02:53.71,Default,,0,0,0,,Line 87 at 172 s\r\nDialogue: 0,0:02:54.21,0:02:55.71,Default,,0,0,0,,Line 88 at 174 s\r\nDialogue: 0,0:02:56.21,0:02:57.71,Default,,0,0,0,,Line 89 at 176 s\r\n",
+ "chunks": [
+  [
+   3.01,
+   203
+  ],
+  [
+   3.11,
+   660
+  ],
+  [
+   3.71,
+   195
+  ],
+  [
+   4.22,
+   131
+  ],
+  [
+   5.74,
+   198
+  ],
+  [
+   6.55,
+   134
+  ],
+  [
+   7.76,
+   201
+  ],
+  [
+   8.57,
+   134
+  ],
+  [
+   9.79,
+   201
+  ],
+  [
+   10.4,
+   134
+  ],
+  [
+   11.23,
+   201
+  ],
+  [
+   12.33,
+   134
+  ],
+  [
+   14.28,
+   201
+  ],
+  [
+   15.19,
+   134
+  ],
+  [
+   17.22,
+   201
+  ],
+  [
+   18.03,
+   134
+  ],
+  [
+   19.44,
+   201
+  ],
+  [
+   20.05,
+   134
+  ],
+  [
+   21.27,
+   201
+  ],
+  [
+   22.28,
+   134
+  ],
+  [
+   23.8,
+   201
+  ],
+  [
+   24.95,
+   135
+  ],
+  [
+   27.06,
+   204
+  ],
+  [
+   30.42,
+   136
+  ],
+  [
+   32.69,
+   204
+  ],
+  [
+   33.91,
+   136
+  ],
+  [
+   35.33,
+   204
+  ],
+  [
+   36.36,
+   136
+  ],
+  [
+   37.89,
+   204
+  ],
+  [
+   39.12,
+   136
+  ],
+  [
+   40.55,
+   204
+  ],
+  [
+   41.56,
+   136
+  ],
+  [
+   43.72,
+   204
+  ],
+  [
+   44.74,
+   136
+  ],
+  [
+   46.61,
+   204
+  ],
+  [
+   48.15,
+   136
+  ],
+  [
+   49.89,
+   204
+  ]
+ ],
+ "segments": [
+  [
+   2.97,
+   "0/header",
+   "200 819"
+  ],
+  [
+   3.16,
+   "1/header",
+   "200 777"
+  ],
+  [
+   3.34,
+   "0/0.m4s",
+   "200 3131272"
+  ],
+  [
+   3.56,
+   "1/0.m4s",
+   "200 167088"
+  ],
+  [
+   3.83,
+   "0/1.m4s",
+   "200 1970882"
+  ],
+  [
+   4.06,
+   "1/1.m4s",
+   "200 109823"
+  ],
+  [
+   5.11,
+   "0/2.m4s",
+   "200 3041730"
+  ],
+  [
+   5.61,
+   "1/2.m4s",
+   "200 165577"
+  ],
+  [
+   6.08,
+   "0/3.m4s",
+   "200 2048975"
+  ],
+  [
+   6.38,
+   "1/3.m4s",
+   "200 109358"
+  ],
+  [
+   7.07,
+   "0/4.m4s",
+   "200 2929711"
+  ],
+  [
+   7.57,
+   "1/4.m4s",
+   "200 164832"
+  ],
+  [
+   8.17,
+   "0/5.m4s",
+   "200 2047558"
+  ],
+  [
+   8.39,
+   "1/5.m4s",
+   "200 111007"
+  ],
+  [
+   9.27,
+   "0/6.m4s",
+   "200 3019595"
+  ],
+  [
+   9.62,
+   "1/6.m4s",
+   "200 163633"
+  ],
+  [
+   9.93,
+   "0/7.m4s",
+   "200 2013958"
+  ],
+  [
+   10.19,
+   "1/7.m4s",
+   "200 110600"
+  ],
+  [
+   10.78,
+   "0/8.m4s",
+   "200 2991948"
+  ],
+  [
+   11.14,
+   "1/8.m4s",
+   "200 164924"
+  ],
+  [
+   11.74,
+   "0/9.m4s",
+   "200 1978548"
+  ],
+  [
+   12.12,
+   "1/9.m4s",
+   "200 111161"
+  ],
+  [
+   13.64,
+   "0/10.m4s",
+   "200 3096615"
+  ],
+  [
+   14.11,
+   "1/10.m4s",
+   "200 163900"
+  ],
+  [
+   14.83,
+   "0/11.m4s",
+   "200 1976773"
+  ],
+  [
+   15.13,
+   "1/11.m4s",
+   "200 109424"
+  ],
+  [
+   16.74,
+   "0/12.m4s",
+   "200 3020609"
+  ],
+  [
+   17.11,
+   "1/12.m4s",
+   "200 163615"
+  ],
+  [
+   17.66,
+   "0/13.m4s",
+   "200 1987289"
+  ],
+  [
+   18.01,
+   "1/13.m4s",
+   "200 110798"
+  ],
+  [
+   19.08,
+   "0/14.m4s",
+   "200 3028579"
+  ],
+  [
+   19.3,
+   "1/14.m4s",
+   "200 165075"
+  ],
+  [
+   19.59,
+   "0/15.m4s",
+   "200 2048757"
+  ],
+  [
+   19.87,
+   "1/15.m4s",
+   "200 110272"
+  ],
+  [
+   20.67,
+   "0/16.m4s",
+   "200 2948651"
+  ],
+  [
+   21.2,
+   "1/16.m4s",
+   "200 165462"
+  ],
+  [
+   21.92,
+   "0/17.m4s",
+   "200 2057384"
+  ],
+  [
+   22.2,
+   "1/17.m4s",
+   "200 109358"
+  ],
+  [
+   23.45,
+   "0/18.m4s",
+   "200 3020647"
+  ],
+  [
+   23.79,
+   "1/18.m4s",
+   "200 164794"
+  ],
+  [
+   24.54,
+   "0/19.m4s",
+   "200 2022324"
+  ],
+  [
+   24.82,
+   "1/19.m4s",
+   "200 109976"
+  ],
+  [
+   26.11,
+   "0/20.m4s",
+   "200 2966568"
+  ],
+  [
+   27.0,
+   "1/20.m4s",
+   "200 165757"
+  ],
+  [
+   29.2,
+   "0/21.m4s",
+   "200 1971877"
+  ],
+  [
+   30.2,
+   "1/21.m4s",
+   "200 109613"
+  ],
+  [
+   32.23,
+   "0/22.m4s",
+   "200 3088431"
+  ],
+  [
+   32.58,
+   "1/22.m4s",
+   "200 164963"
+  ],
+  [
+   33.36,
+   "0/23.m4s",
+   "200 1968482"
+  ],
+  [
+   33.72,
+   "1/23.m4s",
+   "200 110200"
+  ],
+  [
+   34.74,
+   "0/24.m4s",
+   "200 3013150"
+  ],
+  [
+   35.08,
+   "1/24.m4s",
+   "200 165659"
+  ],
+  [
+   35.71,
+   "0/25.m4s",
+   "200 1994310"
+  ],
+  [
+   36.15,
+   "1/25.m4s",
+   "200 110446"
+  ],
+  [
+   37.43,
+   "0/26.m4s",
+   "200 3023340"
+  ],
+  [
+   37.84,
+   "1/26.m4s",
+   "200 164415"
+  ],
+  [
+   38.74,
+   "0/27.m4s",
+   "200 2039386"
+  ],
+  [
+   39.03,
+   "1/27.m4s",
+   "200 110122"
+  ],
+  [
+   39.93,
+   "0/28.m4s",
+   "200 2947575"
+  ],
+  [
+   40.34,
+   "1/28.m4s",
+   "200 164853"
+  ],
+  [
+   41.05,
+   "0/29.m4s",
+   "200 2061438"
+  ],
+  [
+   41.47,
+   "1/29.m4s",
+   "200 110269"
+  ],
+  [
+   43.13,
+   "0/30.m4s",
+   "200 3011928"
+  ],
+  [
+   43.5,
+   "1/30.m4s",
+   "200 162867"
+  ],
+  [
+   44.25,
+   "0/31.m4s",
+   "200 2028503"
+  ],
+  [
+   44.66,
+   "1/31.m4s",
+   "200 110140"
+  ],
+  [
+   46.22,
+   "0/32.m4s",
+   "200 2982101"
+  ],
+  [
+   46.55,
+   "1/32.m4s",
+   "200 163010"
+  ],
+  [
+   47.42,
+   "0/33.m4s",
+   "200 1954125"
+  ],
+  [
+   48.13,
+   "1/33.m4s",
+   "200 110875"
+  ],
+  [
+   49.12,
+   "0/34.m4s",
+   "200 3086568"
+  ],
+  [
+   49.69,
+   "1/34.m4s",
+   "200 164733"
+  ]
+ ],
+ "ended": null,
+ "profiles": {
+  "_provenance": "The same item and outer query with no X-Plex-Client-Profile-Extra, directStream=1, subtitles=auto and X-Plex-Client-Profile-Name per row, per protocol, answered by the same PMS 1.43.6: every profile with an ASS SubtitleProfile target that answers converts the SRT to ASS in segments-subs beside a copied picture; iOS (no subtitle target) burns it.",
+  "rows": [
+   {
+    "profile": "Web",
+    "protocol": "hls",
+    "codes": [
+     1001,
+     1001
+    ],
+    "video": "copy",
+    "subtitle": {
+     "codec": "ass",
+     "decision": "transcode",
+     "location": "segments-subs",
+     "burn": null
+    }
+   },
+   {
+    "profile": "Web",
+    "protocol": "dash",
+    "codes": [
+     1001,
+     1001
+    ],
+    "video": "copy",
+    "subtitle": {
+     "codec": "ass",
+     "decision": "transcode",
+     "location": "segments-subs",
+     "burn": null
+    }
+   },
+   {
+    "profile": "Firefox",
+    "protocol": "hls",
+    "codes": [
+     1001,
+     1001
+    ],
+    "video": "copy",
+    "subtitle": {
+     "codec": "ass",
+     "decision": "transcode",
+     "location": "segments-subs",
+     "burn": null
+    }
+   },
+   {
+    "profile": "Firefox",
+    "protocol": "dash",
+    "codes": [
+     1001,
+     1001
+    ],
+    "video": "copy",
+    "subtitle": {
+     "codec": "ass",
+     "decision": "transcode",
+     "location": "segments-subs",
+     "burn": null
+    }
+   },
+   {
+    "profile": "Microsoft Edge",
+    "protocol": "hls",
+    "codes": [
+     1001,
+     1001
+    ],
+    "video": "copy",
+    "subtitle": {
+     "codec": "ass",
+     "decision": "transcode",
+     "location": "segments-subs",
+     "burn": null
+    }
+   },
+   {
+    "profile": "Microsoft Edge",
+    "protocol": "dash",
+    "codes": [
+     1001,
+     1001
+    ],
+    "video": "copy",
+    "subtitle": {
+     "codec": "ass",
+     "decision": "transcode",
+     "location": "segments-subs",
+     "burn": null
+    }
+   },
+   {
+    "profile": "Chromecast",
+    "protocol": "hls",
+    "refused": "size 0 decision (no Metadata)"
+   },
+   {
+    "profile": "Chromecast",
+    "protocol": "dash",
+    "refused": "size 0 decision (no Metadata)"
+   },
+   {
+    "profile": "Wii U",
+    "protocol": "hls",
+    "codes": [
+     1001,
+     1001
+    ],
+    "video": "copy",
+    "subtitle": {
+     "codec": "ass",
+     "decision": "transcode",
+     "location": "segments-subs",
+     "burn": null
+    }
+   },
+   {
+    "profile": "Wii U",
+    "protocol": "dash",
+    "refused": "size 0 decision (no Metadata)"
+   },
+   {
+    "profile": "Xbox One",
+    "protocol": "hls",
+    "codes": [
+     1001,
+     1001
+    ],
+    "video": "copy",
+    "subtitle": {
+     "codec": "ass",
+     "decision": "transcode",
+     "location": "segments-subs",
+     "burn": null
+    }
+   },
+   {
+    "profile": "Xbox One",
+    "protocol": "dash",
+    "codes": [
+     1001,
+     1001
+    ],
+    "video": "copy",
+    "subtitle": {
+     "codec": "ass",
+     "decision": "transcode",
+     "location": "segments-subs",
+     "burn": null
+    }
+   },
+   {
+    "profile": "iOS",
+    "protocol": "hls",
+    "codes": [
+     1001,
+     1001
+    ],
+    "video": "transcode",
+    "subtitle": {
+     "codec": "srt",
+     "decision": "burn",
+     "location": "segments-av",
+     "burn": "1"
+    }
+   },
+   {
+    "profile": "iOS",
+    "protocol": "dash",
+    "refused": "size 0 decision (no Metadata)"
+   }
+  ]
+ }
+}

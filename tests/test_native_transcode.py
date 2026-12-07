@@ -1197,10 +1197,62 @@ def run(scratch):
         check("sidecar: its white box is in the converted picture",
               burned > 200 and abs(burned - source) > 30, "luma %.0f, the source's %.0f" % (burned, source))
         get(port, "/video/:/transcode/universal/stop", [("session", "s-side-ts")])
+        # Plex Web's SRT with `subtitles=auto` is the reference's `segments-subs`: the picture
+        # copied, the SRT converted to ASS and sent at /video/:/transcode/universal/subtitles as
+        # the run reaches each line (`web_soft_subtitles_s1436.json`, 1.43.6 over DASH; the
+        # 1.42.2 HLS row in `subtitles_s1422.json`). rex burned it, converting the whole picture
+        # on the CPU, which a 2-core host could not keep up with (rex#23, card 683).
+        for label, query in (("s-srt-dash", dash_query), ("s-srt-hls", plex_web_query)):
+            status, container = decision(port, "9", label, directStream="1", subtitles="auto", protocol="dash" if query is dash_query else "hls")
+            part = container.get("Metadata", [{}])[0].get("Media", [{}])[0].get("Part", [{}])[0]
+            kinds = {s.get("streamType"): s for s in part.get("Stream", [])}
+            text = kinds.get(3, {})
+            check("%s: Plex Web's SRT is converted to ASS beside a copied picture, as the reference's row says" % label,
+                  (text.get("codec"), text.get("container"), text.get("format"), text.get("decision"), text.get("location"), text.get("burn"))
+                  == ("ass", "ass", "ass", "transcode", "segments-subs", None)
+                  and kinds.get(1, {}).get("decision") == "copy",
+                  "%s %s" % (kinds.get(1, {}).get("decision"), {k: text.get(k) for k in ("codec", "decision", "location", "burn")}))
+            params = query("9", label, directStream="1", subtitles="auto")
+            leaf = "start.mpd" if query is dash_query else "start.m3u8"
+            get(port, "/video/:/transcode/universal/" + leaf, params)
+            if query is dash_query:
+                get(port, "/video/:/transcode/universal/session/%s/0/header" % label)
+                get(port, "/video/:/transcode/universal/session/%s/0/0.m4s" % label)
+            else:
+                get(port, "/video/:/transcode/universal/session/%s/base/00000.ts" % label)
+            url = "http://127.0.0.1:%d/video/:/transcode/universal/subtitles?%s" % (port, urllib.parse.urlencode(params))
+            body, head = b"", {}
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url), timeout=60) as response:
+                    head = dict(response.headers)
+                    deadline = time.time() + 30
+                    while b"Hello from the SRT" not in body and time.time() < deadline:
+                        chunk = response.read1(65536) if hasattr(response, "read1") else response.read(1)
+                        if not chunk:
+                            break
+                        body += chunk
+            except OSError as error:
+                body += repr(error).encode()
+            check("%s: the subtitles answer is the reference's head: text/vtt, chunked" % label,
+                  head.get("Content-Type") == "text/vtt" and head.get("Transfer-Encoding") == "chunked", str(head))
+            check("%s: it streams the ASS header, then the SRT's line as the run reaches it" % label,
+                  body.startswith(b"[Script Info]") and b"[Events]" in body
+                  and re.search(rb"Dialogue: 0,0:00:00\.50,0:00:29\.00,Default,,0,0,0,,Hello from the SRT", body) is not None,
+                  repr(body[-200:]))
+            get(port, "/video/:/transcode/universal/stop", [("session", label)])
+        status, _, _ = get(port, "/video/:/transcode/universal/subtitles", [("session", "s-srt-dash")])
+        check("s-srt-dash: a stopped session's subtitles are the measured 400", status == 400, str(status))
+        # Asked to burn (`subtitles=burn`, Plex Web's "Always" burn setting), the SRT is burned.
+        status, container = decision(port, "9", "s-srt-burn", directStream="1", subtitles="burn")
+        part = container.get("Metadata", [{}])[0].get("Media", [{}])[0].get("Part", [{}])[0]
+        kinds = {s.get("streamType"): s for s in part.get("Stream", [])}
+        check("s-srt-burn: subtitles=burn still burns Plex Web's SRT",
+              kinds.get(3, {}).get("decision") == "burn" and kinds.get(1, {}).get("decision") == "transcode",
+              "/".join(str(kinds.get(k, {}).get("decision")) for k in (1, 2, 3)))
         # An embedded text subtitle was dropped for every client not given Matroska. The
-        # reference burns an SRT for the iOS profile's MPEG-TS (`subtitles_s1422.json`); rex
-        # burns it for Plex Web too, reading the track through the release's Cues.
-        for key, label in (("9", "s-srt-ts"), ("11", "s-ass-ts"), ("12", "s-mov-ts")):
+        # reference burns an ASS for Plex Web and an SRT for the iOS profile's MPEG-TS
+        # (`subtitles_s1422.json`); rex burns them, reading the track through the release's Cues.
+        for key, label in (("11", "s-ass-ts"), ("12", "s-mov-ts")):
             status, container = decision(port, key, label, directStream="1", subtitles="auto")
             part = container.get("Metadata", [{}])[0].get("Media", [{}])[0].get("Part", [{}])[0]
             kinds = {s.get("streamType"): s for s in part.get("Stream", [])}

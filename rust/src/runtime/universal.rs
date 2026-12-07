@@ -23,7 +23,7 @@
 //! boundary.
 
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Seek};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -305,6 +305,10 @@ pub(crate) struct Plan {
     /// A selected embedded text subtitle of a Matroska release, burned for a client that is
     /// not given Matroska: read out of the release before the run (`mkvsubs`).
     pub text_burn: Option<TextBurn>,
+    /// A selected embedded SRT a client that asked `subtitles=auto` draws itself: converted to
+    /// ASS beside the run (`subs-<start>.ass`) and streamed at `/video/:/transcode/universal/subtitles`,
+    /// the reference's `segments-subs` (`tests/fixtures/transcode/web_soft_subtitles_s1436.json`).
+    pub soft_subtitle: Option<i64>,
     pub incomplete_segments: bool,
     /// The client's `copyts=1`: a Matroska stream keeps the title's clock from its `offset`.
     pub copyts: bool,
@@ -1150,6 +1154,7 @@ pub(crate) fn ffmpeg_args(plan: &Plan, path: Path, hardware: &Hardware, start: i
             "-media_seg_name", "chunk-$RepresentationID$-$Number%05d$.m4s",
             &manifest,
         ]);
+        soft_subtitle_output(&mut args, plan, start, offset, dir);
         return args;
     }
     if plan.matroska {
@@ -1170,7 +1175,24 @@ pub(crate) fn ffmpeg_args(plan: &Plan, path: Path, hardware: &Hardware, start: i
         "-segment_time_delta", "0.0625", "-individual_header_trailer", "0",
         &dir.join("%05d.ts").to_string_lossy(),
     ]);
+    soft_subtitle_output(&mut args, plan, start, offset, dir);
     args
+}
+
+/// A soft subtitle's own output (`Plan::soft_subtitle`): the SRT as ASS, flushed line by line
+/// so the subtitles answer can send each as the run reaches it, on the title's clock.
+fn soft_subtitle_output(args: &mut Vec<String>, plan: &Plan, start: i64, offset: i64, dir: &std::path::Path) {
+    let Some(index) = plan.soft_subtitle else { return };
+    args.extend(["-map".to_string(), format!("0:{index}"), "-c:s".to_string(), "ass".to_string(), "-flush_packets".to_string(), "1".to_string()]);
+    if offset > 0 {
+        args.extend(["-output_ts_offset".to_string(), offset.to_string()]);
+    }
+    args.extend(["-f".to_string(), "ass".to_string(), dir.join(soft_subtitle_file(start)).to_string_lossy().into_owned()]);
+}
+
+/// The ASS a run from segment `start` writes its soft subtitle to.
+pub(crate) fn soft_subtitle_file(start: i64) -> String {
+    format!("subs-{start:05}.ass")
 }
 
 fn audio_filter(plan: &Plan) -> String {
@@ -1465,6 +1487,108 @@ impl std::fmt::Debug for Transcoder {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("Transcoder").field("ffmpeg", &self.ffmpeg).finish()
     }
+}
+
+/// A soft subtitle's stream the router accepted, served outside the runtime lock.
+pub(crate) struct SubtitleStream {
+    pub session: Arc<Session>,
+}
+
+/// Send a session's soft subtitle as its runs write it, as the reference answers Plex Web's
+/// `/video/:/transcode/universal/subtitles` (`web_soft_subtitles_s1436.json`): one ASS header,
+/// then each `Dialogue` line once, chunked as the conversion reaches it, the answer held open
+/// while the session lives. A seek's run writes its own file from its own start; the lines it
+/// shares with an earlier run's are sent once. Ends with the session or the client.
+pub(crate) fn serve_subtitles<S: Write>(stream: &mut S, response: &Response, plan: SubtitleStream, envelope: &super::wire::Wire, socket: Option<(std::net::TcpStream, bool)>) -> Result<u64, String> {
+    let SubtitleStream { session } = plan;
+    super::wire::write_enveloped_head(stream, response, envelope, false, None)?;
+    let hung_up = Arc::new(AtomicBool::new(false));
+    let streaming = Arc::new(AtomicBool::new(true));
+    if let Some((socket, tls)) = socket {
+        let (hung_up, streaming) = (Arc::clone(&hung_up), Arc::clone(&streaming));
+        thread::spawn(move || {
+            let _ = socket.set_read_timeout(Some(Duration::from_millis(500)));
+            let mut byte = [0_u8; 1];
+            while streaming.load(Ordering::SeqCst) {
+                let closed = match socket.peek(&mut byte) {
+                    Ok(0) => true,
+                    Ok(_) => tls,
+                    Err(error) => !matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted),
+                };
+                if closed {
+                    hung_up.store(true, Ordering::SeqCst);
+                    return;
+                }
+                if matches!(socket.peek(&mut byte), Ok(1..)) {
+                    thread::sleep(Duration::from_millis(500));
+                }
+            }
+        });
+    }
+    let send = |stream: &mut S, bytes: &[u8]| -> bool {
+        let mut chunk = format!("{:x}\r\n", bytes.len()).into_bytes();
+        chunk.extend_from_slice(bytes);
+        chunk.extend_from_slice(b"\r\n");
+        stream.write_all(&chunk).and_then(|_| stream.flush()).is_ok()
+    };
+    let mut written = 0_u64;
+    let mut header_sent = false;
+    let mut read: HashMap<String, usize> = HashMap::new();
+    let mut sent: HashSet<String> = HashSet::new();
+    let mut client_gone = false;
+    while !hung_up.load(Ordering::SeqCst) {
+        let mut files = std::fs::read_dir(&session.dir)
+            .map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.starts_with("subs-") && name.ends_with(".ass")).collect::<Vec<_>>())
+            .unwrap_or_default();
+        files.sort();
+        let mut out = String::new();
+        for name in files {
+            let Ok(text) = std::fs::read_to_string(session.dir.join(&name)) else { continue };
+            // Whole lines only: the run may be mid-line.
+            let upto = text.rfind('\n').map_or(0, |end| end + 1);
+            let mut from = read.get(&name).copied().unwrap_or(0);
+            if upto <= from {
+                continue;
+            }
+            if !header_sent {
+                // Everything up to the `Format:` line under `[Events]`, once, from the first run's file.
+                let Some(end) = ass_header_end(&text[..upto]) else { break };
+                out.push_str(&text[..end]);
+                header_sent = true;
+                from = from.max(end);
+            }
+            for line in text[from..upto].lines() {
+                if line.starts_with("Dialogue:") && sent.insert(line.to_string()) {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+            read.insert(name, upto);
+        }
+        if !out.is_empty() {
+            if !send(stream, out.as_bytes()) {
+                client_gone = true;
+                break;
+            }
+            written += out.len() as u64;
+        }
+        if session.stopped.load(Ordering::SeqCst) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    streaming.store(false, Ordering::SeqCst);
+    if !client_gone && !hung_up.load(Ordering::SeqCst) {
+        let _ = stream.write_all(b"0\r\n\r\n").and_then(|_| stream.flush());
+    }
+    Ok(written)
+}
+
+/// Where an ASS file's header ends: after the `Format:` line of its `[Events]` section.
+fn ass_header_end(text: &str) -> Option<usize> {
+    let events = text.find("[Events]")?;
+    let format = events + text[events..].find("\nFormat:")? + 1;
+    Some(format + text[format..].find('\n')? + 1)
 }
 
 /// A Matroska stream (`Protocol::Http`) the router accepted, served outside the runtime lock.
@@ -3088,6 +3212,12 @@ impl std::fmt::Debug for SegmentPlan {
     }
 }
 
+impl std::fmt::Debug for SubtitleStream {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("SubtitleStream").field("session", &self.session.id).finish()
+    }
+}
+
 impl std::fmt::Debug for StreamPlan {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("StreamPlan").field("session", &self.session.id).field("offset", &self.offset).finish()
@@ -3450,13 +3580,30 @@ impl Runtime {
         // An MP4's timed text is converted to SRT as it is read; its packets come in the pass.
         let text_to_srt = text_subtitle.is_some_and(|stream| stream.get("codec").map(string_value).is_some_and(|codec| codec.eq_ignore_ascii_case("mov_text")));
         let text_subtitle = text_subtitle.and_then(|stream| stream.get("index").and_then(Value::as_i64)).filter(|index| *index >= 0);
+        // Plex Web asks `subtitles=auto`, and its profile converts subtitles to ASS
+        // (`SubtitleProfile codec="ass"`): for a selected embedded SRT a real PMS copies what it
+        // can of the picture and converts the SRT to ASS, `location="segments-subs"`, which Plex Web
+        // reads from `/video/:/transcode/universal/subtitles` with the start's own query and
+        // draws itself. 1.42.2 over HLS (`subtitles_s1422.json`) and 1.43.6 over DASH
+        // (`web_soft_subtitles_s1436.json`): that answer is ASS sent as `text/vtt`, chunked, each
+        // line as the conversion reaches it. The run writes it as a second output in the pass
+        // that reads the release anyway, so nothing is read twice and nothing is burned. Measured
+        // for SRT only; the reference burns an ASS for Plex Web, and `subtitles=burn` burns.
+        let soft_subtitle = streams
+            .iter()
+            .filter(|_| query.get("subtitles").map(String::as_str) == Some("auto"))
+            .filter(|_| matches!(wire, Protocol::Hls | Protocol::Dash) && !matroska && video_stream.is_some())
+            .filter(|_| decision::converts_subtitles_to(profile, "ass"))
+            .find(|stream| kind(stream) == Some(3) && stream.get("selected").is_some_and(truthy) && stream.get("key").is_none())
+            .filter(|stream| stream.get("codec").map(string_value).is_some_and(|codec| codec.eq_ignore_ascii_case("srt")))
+            .and_then(|stream| stream.get("index").and_then(Value::as_i64))
+            .filter(|index| *index >= 0);
         // Any other client gets a selected embedded text subtitle burned, as the reference
-        // burns an SRT for the iOS profile's MPEG-TS (Plex Web's `segments-subs` is not built,
-        // so it is burned for Plex Web too). A Matroska or MP4 release: `mkvsubs` reads the
-        // track through its Cues or sample tables, where FFmpeg would read the whole release.
+        // burns an SRT for the iOS profile's MPEG-TS. A Matroska or MP4 release: `mkvsubs` reads
+        // the track through its Cues or sample tables, where FFmpeg would read the whole release.
         let text_burn = streams
             .iter()
-            .filter(|_| burn && !matroska && wire != Protocol::File && video_stream.is_some())
+            .filter(|_| burn && soft_subtitle.is_none() && !matroska && wire != Protocol::File && video_stream.is_some())
             .filter(|_| matches!(media.get("container").and_then(Value::as_str), Some("mkv" | "mp4" | "mov")))
             .find(|stream| kind(stream) == Some(3) && stream.get("selected").is_some_and(truthy) && stream.get("key").is_none())
             .and_then(|stream| {
@@ -3672,6 +3819,7 @@ impl Runtime {
             sidecar,
             vobsub,
             text_burn,
+            soft_subtitle,
             incomplete_segments: query.get("X-Plex-Incomplete-Segments").map(String::as_str) == Some("1")
                 || headers.get("x-plex-incomplete-segments").map(String::as_str) == Some("1"),
             copyts: query.get("copyts").map(String::as_str) == Some("1"),
@@ -3863,6 +4011,15 @@ impl Runtime {
                         stream.insert("burn".to_string(), json!("1"));
                         stream.insert("decision".to_string(), json!("burn"));
                     }
+                    // The reference's row for Plex Web's SRT (`web_soft_subtitles_s1436.json`).
+                    (Some(3), _, _) if plan.soft_subtitle.is_some() && stream.get("index").and_then(Value::as_i64) == plan.soft_subtitle => {
+                        stream.insert("codec".to_string(), json!("ass"));
+                        stream.insert("container".to_string(), json!("ass"));
+                        stream.insert("format".to_string(), json!("ass"));
+                        stream.insert("decision".to_string(), json!("transcode"));
+                        stream.insert("location".to_string(), json!("segments-subs"));
+                        return Some(Value::Object(stream));
+                    }
                     (Some(3), _, _) if plan.matroska && plan.text_subtitle.is_some() && stream.get("index").and_then(Value::as_i64) == plan.text_subtitle => {
                         // A converted subtitle names its new format and says `transcode`, as the
                         // reference's SRT turned ASS for Plex Web does (`subtitles_s1422.json`).
@@ -3916,6 +4073,23 @@ impl Runtime {
     pub(super) fn route_universal(&mut self, segments: &[&str], query: &HashMap<String, String>, request: &Request) -> Option<Response> {
         let transcoder = Arc::clone(self.transcoder.as_ref()?);
         let leaf = segments.get(4).copied().unwrap_or_default();
+        // A soft subtitle's stream (`Plan::soft_subtitle`), asked for with the start's own query.
+        // Any other session, an unknown one, or one burning its subtitle keeps the measured 400.
+        if leaf == "subtitles" && segments.len() == 5 && matches!(request.method.as_str(), "GET" | "HEAD") {
+            let session = query.get("session").and_then(|id| transcoder.session(id)).filter(|session| session.plan.soft_subtitle.is_some())?;
+            if session.plan.account != self.viewer.id {
+                return None;
+            }
+            // The reference's head (`web_soft_subtitles_s1436.json`): ASS, named `text/vtt`, chunked.
+            let mut response = Response::bytes(200, "text/vtt");
+            response.headers.push(("Transfer-Encoding".to_string(), "chunked".to_string()));
+            response.headers.push(("Cache-Control".to_string(), "no-cache".to_string()));
+            response.close = true;
+            if request.method == "GET" {
+                self.pending_subtitles = Some(SubtitleStream { session });
+            }
+            return Some(response);
+        }
         // PMS 1.43.4 reopens a running DASH manifest by session alone, without a token.
         // Unknown and stopped ids answer 400 (dash_manifest_session.json).
         if leaf == "start.mpd" && !query.contains_key("path") && query.contains_key("session") {
@@ -4252,6 +4426,7 @@ mod tests {
             sidecar: None,
             vobsub: None,
             text_burn: None,
+            soft_subtitle: None,
             incomplete_segments: true,
             copyts: false,
             segment_length: None,
@@ -4632,6 +4807,26 @@ mod tests {
         // A 10-bit SDR encode says nothing of BT.2020 and stays untonemapped.
         assert!(!hdr_stream(&json!({"streamType": 1, "bitDepth": 10, "colorTrc": null, "colorSpace": null})));
         assert!(!hdr_stream(&json!({"streamType": 1, "bitDepth": 10, "colorTrc": "bt709", "colorSpace": "bt2020nc"})));
+    }
+
+    #[test]
+    fn a_soft_subtitle_is_a_second_output_of_the_same_run_on_the_titles_clock() {
+        // The reference's `segments-subs` for Plex Web's SRT (`web_soft_subtitles_s1436.json`):
+        // the copied picture's segments, and the SRT as ASS beside them, flushed per line.
+        let dir = std::path::Path::new("/tmp/x");
+        for protocol in [Protocol::Hls, Protocol::Dash] {
+            let mut soft = plan(true, 30_000);
+            soft.protocol = protocol;
+            soft.soft_subtitle = Some(2);
+            let args = ffmpeg_args(&soft, Path::Software, &Hardware::software(), 3, dir).join(" ");
+            let offset = 3 * soft.segment_seconds() as i64;
+            let tail = format!("-map 0:2 -c:s ass -flush_packets 1 -output_ts_offset {offset} -f ass {}", dir.join("subs-00003.ass").display());
+            assert!(args.ends_with(&tail), "{protocol:?}: {args}");
+            // The segments' own output still carries no subtitle stream.
+            let main = &args[..args.len() - tail.len()];
+            assert!(main.contains(" -sn ") && !main.contains("-map 0:2"), "{protocol:?}: {main}");
+            assert!(!args.contains("subtitles=f="), "{protocol:?}: nothing is burned: {args}");
+        }
     }
 
     #[test]

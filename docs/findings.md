@@ -13764,8 +13764,8 @@ turn and converted (directPlay=0, subtitles=auto) in four clients' own shapes
   download of a remote release). A restart's header differs only in its random segment and track UIDs,
   so the first one serves every run. A subtitle uploaded to rex is copied the same way, or burned
   for an MPEG-TS client.
-- Not built: Plex Web's `segments-subs` (its subtitle chunks). Plex Web gets the text burned instead
-  (2026-10-19, below), the row the reference writes for its ASS.
+- Plex Web's `segments-subs`: not built until 2026-12-07 ("Plex Web's soft SRT", below); until then
+  Plex Web got the text burned (2026-10-19, below), the row the reference writes for its ASS.
 - **Burning an embedded text subtitle without reading the release (2026-10-19).** Every client
   but the two apps still lost it. The `subtitles` filter reads its whole file before the first
   frame, and the releases on the production server are 30-67 GB remuxes. mkvmerge indexes every
@@ -16596,3 +16596,65 @@ error (7 dropped on the 4K HDR10). That is the browser's decoder fed rex's bytes
 player: the full client needs a plex.tv sign-in this lab does not do.
 
 
+## Plex Web's soft SRT: the reference's `segments-subs`, not a burn (2026-12-07, card 683)
+
+rex#23: on a 2-core N100 with no GPU, a sponsor's PMS played a 1080p H.264 mkv with its embedded SRT in
+Plex Web at Original quality smoothly, about a minute buffered, subtitles shown. rex stuttered,
+buffered nothing, and showed no subtitles. Without the subtitle both played. rex burned the SRT, which
+converts the whole picture on the CPU and reads the track a cue at a time (the 4 KB reads the
+issue opened with).
+
+What Plex Web 4.162.1 asks for (its bundle, served by PMS 1.43.6): its MDE takes an SRT as soft
+(`useSoftSubtitles`: not ASS at the "automatic" burn level, not a bitmap, not CEA-608) and sends
+`subtitles=auto` (`burn` only at the "always" level). For a conversion it then reads the text from
+`/video/:/transcode/universal/subtitles` with the start request's own query (`resolveSubtitlesUrl`),
+and draws it itself.
+
+What PMS 1.43.6 answers (`tests/fixtures/transcode/web_soft_subtitles_s1436.json`, a generated 180 s
+1080p H.264 / AC3 5.1 mkv with an embedded SRT, Plex Web's DASH request with its own extra):
+
+- The decision copies the video (`segments-video`) and converts the AC3 to AAC stereo. The SRT is
+  `codec="ass" container="ass" format="ass" decision="transcode" location="segments-subs"`, as the
+  1.42.2 HLS row in `subtitles_s1422.json` was. The MPD lists only video and audio.
+- The subtitles answer is `200`, `Content-Type: text/vtt`, `Transfer-Encoding: chunked`, but its body is
+  ASS: FFmpeg's header (`PlayResX: 384`, one `Default` style), then each `Dialogue` line in a chunk
+  of its own as the conversion reaches it. The first chunk came 3 s after the decision, with the
+  first segments. With the segments fetched as fast as they came, the 89th line was there by 49 s
+  of a 180 s clip, and the answer was still open at 90 s.
+
+rex now does that for a selected embedded SRT when the request says `subtitles=auto` and the profile
+converts subtitles to ASS (a `SubtitleProfile` target naming `ass`, as Web's does). The plan's
+`soft_subtitle` keeps the picture out of the burn, so it is copied wherever the profile allows. The
+run writes the SRT as ASS to a second output (`subs-<start>.ass`, `-flush_packets 1`, on the title's
+clock after a seek). FFmpeg is reading the release in that pass anyway, so nothing is read twice and
+there are no cue reads. `/video/:/transcode/universal/subtitles` streams that file outside the
+runtime lock (`serve_subtitles`): the header once, then each `Dialogue` line once across a seek's
+runs, until the session ends. Other sessions, unknown ones and burning ones keep the measured 400.
+ASS stays burned, as the reference burns it for Plex Web. mov_text and a source's sidecar SRT are
+still burned for Plex Web, although `subtitles_s1422.json` shows 1.42.2 answering a sidecar SRT with
+`segments-subs` too. The rule is the profile's, not Plex Web's: replayed without an extra under each
+profile with an ASS `SubtitleProfile` (`profiles` in the fixture), PMS 1.43.6 converts the SRT to ASS
+in `segments-subs` beside a copied picture for Web, Firefox, Edge and Xbox One over HLS and DASH and
+for Wii U over HLS. It burns for iOS, which has no subtitle target, and refuses Chromecast, Wii U's
+DASH and iOS's DASH with an empty decision. rex answers all 14 rows the same.
+
+The same request on the test host, fixed: the row is the reference's (`ass`, `transcode`,
+`segments-subs`; rex also lists the stream's `index` and `canAutoSync` as its other rows do), the
+video copied, and the subtitles answer `200 text/vtt` chunked. Its header came at once and every
+line as the run wrote it. The run copied all 180 s in 11.5 s, where the burn made a 2 s segment
+every 2.5-5 s. A seek to segment 24 (120 s) started a second run whose lines came on the title's
+clock (`2:58.20` for the line the SRT starts at 178.2 s), with none sent twice.
+A seek forward to segment 24 and back to 12 (three runs, overlapping) sent all 90 lines once
+under one header. Plex Web reads the answer with an `XMLHttpRequest` fed to libjass (`XhrStream`,
+`StreamParser(...).minimalASS`), checking only a 2xx status. That same parser, run in the lab tab of
+the Windows Chrome on rex's answer, had its minimal ASS in 10 ms and parsed 6, then 61 dialogues
+while segments were fetched (first `[0.200-1.700] Line 1 at 0 s`). The head carries the CORS headers
+for an `Origin` and no `Content-Encoding`. `test_native_transcode.py` checks the row, the head and a
+line over DASH and HLS, and that `subtitles=burn` still burns. The nightly (three commits behind,
+one of them subtitle search code) fails those six checks and passes the other 343. The lines are 10 ms off the reference's (`0:00:00.20` where PMS
+wrote `0:00:00.21` for an SRT cue at 0.200 s): rex keeps the SRT's own time.
+
+Not reproduced: the report's "subtitles never appear, even with the GPU". On the test host the
+nightly burned this clip's SRT into the picture ("Line 6 at 10 s" in the frame at 10.9 s). Its
+first segment took 9.9 s and each 2 s segment about 2.5-5 s after it, short of real time on two
+cores. That is the stutter, but the reporter's missing text on a real source is unexplained.
