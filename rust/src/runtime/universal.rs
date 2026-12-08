@@ -1532,41 +1532,16 @@ pub(crate) fn serve_subtitles<S: Write>(stream: &mut S, response: &Response, pla
         stream.write_all(&chunk).and_then(|_| stream.flush()).is_ok()
     };
     let mut written = 0_u64;
-    let mut header_sent = false;
-    let mut read: HashMap<String, usize> = HashMap::new();
-    let mut sent: HashSet<String> = HashSet::new();
+    let mut reader = SubtitleReader::default();
     let mut client_gone = false;
     while !hung_up.load(Ordering::SeqCst) {
-        let mut files = std::fs::read_dir(&session.dir)
-            .map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.starts_with("subs-") && name.ends_with(".ass")).collect::<Vec<_>>())
-            .unwrap_or_default();
-        files.sort();
-        let mut out = String::new();
-        for name in files {
-            let Ok(text) = std::fs::read_to_string(session.dir.join(&name)) else { continue };
-            // Whole lines only: the run may be mid-line.
-            let upto = text.rfind('\n').map_or(0, |end| end + 1);
-            let mut from = read.get(&name).copied().unwrap_or(0);
-            if upto <= from {
-                continue;
-            }
-            if !header_sent {
-                // Everything up to the `Format:` line under `[Events]`, once, from the first run's file.
-                let Some(end) = ass_header_end(&text[..upto]) else { break };
-                out.push_str(&text[..end]);
-                header_sent = true;
-                from = from.max(end);
-            }
-            for line in text[from..upto].lines() {
-                if line.starts_with("Dialogue:") && sent.insert(line.to_string()) {
-                    out.push_str(line);
-                    out.push('\n');
-                }
-            }
-            read.insert(name, upto);
-        }
+        // The run is read before the files: `launch_with` counts it before its FFmpeg opens
+        // (and truncates) the run's file, so a rewrite is never seen before its run is.
+        let run = session.run.load(Ordering::SeqCst);
+        let run_start = session.state.lock().map(|state| state.run_start).unwrap_or(0);
+        let out = reader.poll(&session.dir, run, run_start);
         if !out.is_empty() {
-            if !send(stream, out.as_bytes()) {
+            if !send(stream, &out) {
                 client_gone = true;
                 break;
             }
@@ -1584,11 +1559,162 @@ pub(crate) fn serve_subtitles<S: Write>(stream: &mut S, response: &Response, pla
     Ok(written)
 }
 
-/// Where an ASS file's header ends: after the `Format:` line of its `[Events]` section.
-fn ass_header_end(text: &str) -> Option<usize> {
-    let events = text.find("[Events]")?;
-    let format = events + text[events..].find("\nFormat:")? + 1;
-    Some(format + text[format..].find('\n')? + 1)
+/// The most of one unfinished line kept between reads; FFmpeg flushes whole lines
+/// (`-flush_packets 1`), so only a run killed mid-line leaves a longer one.
+const SUBTITLE_LINE_LIMIT: usize = 1 << 20;
+
+/// What one client's subtitles answer has read of a session's `subs-<start>.ass` files.
+///
+/// Each poll reads only what a file gained since the last one, from where the last read
+/// stopped: the answer used to reopen and read every run's whole file four times a second for
+/// as long as it was held open, and to keep every line it sent as a string. A line is taken
+/// once it ends, so a run caught mid-line, or mid-character, sends it on a later poll. Only the
+/// current run's file grows (`launch_with` kills the run before it); a file another run wrote
+/// is read once more after the run changes, for what it flushed as it was killed, and then left.
+/// A run started again from the same segment (a failed source read, the next path down the
+/// ladder) truncates and rewrites the same file, so that file is read again from its start.
+/// The lines sent are remembered by a 64-bit hash, not by their text: one header, and each
+/// distinct `Dialogue` line once, whichever run's file it was read in.
+#[derive(Default)]
+pub(crate) struct SubtitleReader {
+    header_sent: bool,
+    files: BTreeMap<String, SubtitleFile>,
+    sent: HashSet<u64>,
+    /// The run the files were last read under; `None` before the first poll.
+    run: Option<u64>,
+    /// Bytes read from the files, for the tests that hold the reader to reading each once.
+    pub bytes_read: u64,
+}
+
+#[derive(Default)]
+struct SubtitleFile {
+    /// Bytes of the file taken so far: up to the end of its last whole line.
+    offset: u64,
+    /// The length the file had when last read; a poll that finds it unchanged reads nothing.
+    seen: u64,
+    /// Read past the header (`[Events]`' `Format:` line).
+    body: bool,
+    events: bool,
+    /// The header as read so far, while no header has been sent.
+    header: Vec<u8>,
+    /// Whether this file is still read on each poll (the current run's, or not yet drained).
+    live: bool,
+}
+
+impl SubtitleReader {
+    /// Read what the session's subtitle files gained, under run `run` started at segment
+    /// `run_start`, and answer the bytes to send: the header once, then the new lines.
+    pub(crate) fn poll(&mut self, dir: &std::path::Path, run: u64, run_start: i64) -> Vec<u8> {
+        let current = soft_subtitle_file(run_start);
+        if self.run != Some(run) {
+            if self.run.is_none() {
+                // The first poll finds the files earlier runs wrote, before this answer began.
+                for name in std::fs::read_dir(dir)
+                    .map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>())
+                    .unwrap_or_default()
+                {
+                    if name.starts_with("subs-") && name.ends_with(".ass") {
+                        self.files.insert(name, SubtitleFile { live: true, ..SubtitleFile::default() });
+                    }
+                }
+            } else {
+                // A new run: every other file is read once more, then left. The run's own file
+                // is being started over from the segment it names (truncated by its FFmpeg),
+                // and its lines are the ones already sent, so it is read again from its start.
+                for file in self.files.values_mut() {
+                    file.live = true;
+                }
+                if let Some(file) = self.files.get_mut(&current) {
+                    *file = SubtitleFile { live: true, ..SubtitleFile::default() };
+                }
+            }
+            self.run = Some(run);
+        }
+        self.files.entry(current.clone()).or_insert_with(|| SubtitleFile { live: true, ..SubtitleFile::default() }).live = true;
+        let mut out = Vec::new();
+        let names = self.files.iter().filter(|(_, file)| file.live).map(|(name, _)| name.clone()).collect::<Vec<_>>();
+        for name in names {
+            let path = dir.join(&name);
+            let drained = self.read_file(&path, &name, &mut out);
+            if name != current && drained {
+                if let Some(file) = self.files.get_mut(&name) {
+                    file.live = false;
+                }
+            }
+        }
+        out
+    }
+
+    /// Read what `name` gained since the last read into `out`; whether the read finished
+    /// (the file was there and read to its end, or is gone).
+    fn read_file(&mut self, path: &std::path::Path, name: &str, out: &mut Vec<u8>) -> bool {
+        let Ok(len) = std::fs::metadata(path).map(|meta| meta.len()) else { return true };
+        let Some(file) = self.files.get_mut(name) else { return true };
+        if len < file.offset {
+            // Truncated under a run this reader has not seen change: started over.
+            *file = SubtitleFile { live: true, ..SubtitleFile::default() };
+        }
+        if len == file.seen {
+            return true;
+        }
+        let Ok(mut handle) = std::fs::File::open(path) else { return false };
+        if handle.seek(std::io::SeekFrom::Start(file.offset)).is_err() {
+            return false;
+        }
+        let mut fresh = Vec::new();
+        if handle.take(len - file.offset).read_to_end(&mut fresh).is_err() {
+            return false;
+        }
+        self.bytes_read += fresh.len() as u64;
+        let file = self.files.get_mut(name).expect("read above");
+        file.seen = file.offset + fresh.len() as u64;
+        // Whole lines only: the run may be mid-line, or mid-character.
+        let whole = fresh.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1);
+        if whole == 0 && fresh.len() > SUBTITLE_LINE_LIMIT {
+            // No line ends in this much: nothing FFmpeg's ASS muxer writes. Skip past it.
+            file.offset = file.seen;
+            return true;
+        }
+        file.offset += whole as u64;
+        for line in fresh[..whole].split_inclusive(|byte| *byte == b'\n') {
+            self.take_line(name, line, out);
+        }
+        true
+    }
+
+    fn take_line(&mut self, name: &str, line: &[u8], out: &mut Vec<u8>) {
+        let file = self.files.get_mut(name).expect("a file being read");
+        let text = String::from_utf8_lossy(line);
+        let bare = text.trim_end_matches(['\r', '\n']).trim_start_matches('\u{feff}');
+        if !file.body {
+            // Everything up to the `Format:` line under `[Events]`, once, from the first file
+            // read to the end of its header; every run's file starts with the same one.
+            if !self.header_sent {
+                file.header.extend_from_slice(line);
+            }
+            if bare == "[Events]" {
+                file.events = true;
+            } else if file.events && bare.starts_with("Format:") {
+                file.body = true;
+                let header = std::mem::take(&mut file.header);
+                if !self.header_sent {
+                    out.extend_from_slice(&header);
+                    self.header_sent = true;
+                }
+            }
+            return;
+        }
+        if !bare.starts_with("Dialogue:") || !self.header_sent {
+            return;
+        }
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bare.hash(&mut hasher);
+        if self.sent.insert(hasher.finish()) {
+            // As FFmpeg wrote it (CRLF), as the reference sends it.
+            out.extend_from_slice(line);
+        }
+    }
 }
 
 /// A Matroska stream (`Protocol::Http`) the router accepted, served outside the runtime lock.
@@ -4827,6 +4953,131 @@ mod tests {
             assert!(main.contains(" -sn ") && !main.contains("-map 0:2"), "{protocol:?}: {main}");
             assert!(!args.contains("subtitles=f="), "{protocol:?}: nothing is burned: {args}");
         }
+    }
+
+    /// The reference's subtitles answer for Plex Web's SRT (`web_soft_subtitles_s1436.json`): the
+    /// ASS its FFmpeg wrote, CRLF lines, one header and 89 `Dialogue` lines.
+    fn reference_subtitles() -> String {
+        let recorded: Value = serde_json::from_str(include_str!("../../../tests/fixtures/transcode/web_soft_subtitles_s1436.json")).unwrap();
+        recorded["subtitles_body"].as_str().unwrap().to_string()
+    }
+
+    fn subtitle_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rex-subs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn append(path: &std::path::Path, bytes: &[u8]) {
+        use std::io::Write as _;
+        std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap().write_all(bytes).unwrap();
+    }
+
+    #[test]
+    fn a_soft_subtitle_file_is_read_once_as_it_grows_whatever_its_writes_split() {
+        // FFmpeg flushes the run's ASS a packet at a time, so a poll can find a line half
+        // written. The answer is the reference's body byte for byte, and each byte of the file
+        // is read about once: the answer used to read every whole file four times a second.
+        let body = reference_subtitles();
+        let dir = subtitle_dir("grow");
+        let file = dir.join(soft_subtitle_file(0));
+        let mut reader = SubtitleReader::default();
+        let mut sent = Vec::new();
+        // Cuts inside the header, mid-line, between CR and LF, and on line ends.
+        let bytes = body.as_bytes();
+        let mut at = 0;
+        for step in [7, 300, 1, 1, 61, 202, 1, 33, 4096].iter().cycle() {
+            let end = (at + step).min(bytes.len());
+            append(&file, &bytes[at..end]);
+            at = end;
+            sent.extend(reader.poll(&dir, 1, 0));
+            // Polls that find nothing new read nothing.
+            let before = reader.bytes_read;
+            sent.extend(reader.poll(&dir, 1, 0));
+            assert_eq!(reader.bytes_read, before);
+            if at == bytes.len() {
+                break;
+            }
+        }
+        assert_eq!(String::from_utf8(sent).unwrap(), body);
+        // Each poll reads only what the file gained, and the line it had left unfinished.
+        let longest = body.split_inclusive('\n').map(str::len).max().unwrap() as u64;
+        assert!(reader.bytes_read <= bytes.len() as u64 + 40 * longest, "{} bytes read of {}", reader.bytes_read, bytes.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_soft_subtitle_line_split_inside_a_character_is_sent_whole() {
+        // A multibyte character cut between two reads: the line goes out once it ends, as written.
+        // The text is test_subtitles.py's Portuguese cue in the reference's Dialogue line.
+        let body = reference_subtitles();
+        let header_end = body.find("Dialogue:").unwrap();
+        let line = "Dialogue: 0,0:00:00.21,0:00:01.71,Default,,0,0,0,,Não é possível 1\r\n";
+        let dir = subtitle_dir("utf8");
+        let file = dir.join(soft_subtitle_file(0));
+        let mut reader = SubtitleReader::default();
+        append(&file, body[..header_end].as_bytes());
+        let mut sent = reader.poll(&dir, 1, 0);
+        let cut = line.find('ã').unwrap() + 1; // inside the two bytes of 'ã'
+        append(&file, &line.as_bytes()[..cut]);
+        assert!(reader.poll(&dir, 1, 0).is_empty());
+        append(&file, &line.as_bytes()[cut..]);
+        sent.extend(reader.poll(&dir, 1, 0));
+        assert_eq!(String::from_utf8(sent).unwrap(), format!("{}{line}", &body[..header_end]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_seek_and_a_same_start_retry_send_each_line_once() {
+        let body = reference_subtitles();
+        let header_end = body.find("Dialogue:").unwrap();
+        let (header, lines) = (&body[..header_end], body[header_end..].split_inclusive('\n').collect::<Vec<_>>());
+        let dir = subtitle_dir("runs");
+        let mut reader = SubtitleReader::default();
+        let mut sent = Vec::new();
+        // Run 1 from segment 0 writes lines 1-30, half of line 31, and is killed by a seek.
+        let first = dir.join(soft_subtitle_file(0));
+        append(&first, header.as_bytes());
+        append(&first, lines[..30].concat().as_bytes());
+        sent.extend(reader.poll(&dir, 1, 0));
+        append(&first, &lines[30].as_bytes()[..20]);
+        // Run 2, a seek back to segment 3 (line 10 on), writes its own file from its start.
+        let seek = dir.join(soft_subtitle_file(3));
+        append(&seek, header.as_bytes());
+        append(&seek, lines[9..40].concat().as_bytes());
+        sent.extend(reader.poll(&dir, 2, 3));
+        // Run 3 starts segment 3 again (the source failed a read): its FFmpeg truncates the
+        // file and writes it again from its start, further this time.
+        std::fs::write(&seek, header).unwrap();
+        sent.extend(reader.poll(&dir, 3, 3));
+        append(&seek, lines[9..60].concat().as_bytes());
+        sent.extend(reader.poll(&dir, 3, 3));
+        // ...and when it truncates and regrows between two polls, the run says so.
+        std::fs::write(&seek, format!("{header}{}", lines[9..].concat())).unwrap();
+        sent.extend(reader.poll(&dir, 4, 3));
+        let read = reader.bytes_read;
+        for _ in 0..3 {
+            sent.extend(reader.poll(&dir, 4, 3));
+        }
+        assert_eq!(reader.bytes_read, read, "files that did not grow are not read again");
+        // One header, every line once, in the order the runs reached them.
+        assert_eq!(String::from_utf8(sent).unwrap(), body);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_repeated_soft_subtitle_line_is_sent_once() {
+        // As the answer always has: an identical Dialogue line (same times, style and text) once.
+        let body = reference_subtitles();
+        let header_end = body.find("Dialogue:").unwrap();
+        let lines = body[header_end..].split_inclusive('\n').collect::<Vec<_>>();
+        let dir = subtitle_dir("repeat");
+        let file = dir.join(soft_subtitle_file(0));
+        append(&file, format!("{}{}{}{}", &body[..header_end], lines[0], lines[0], lines[1]).as_bytes());
+        let sent = SubtitleReader::default().poll(&dir, 1, 0);
+        assert_eq!(String::from_utf8(sent).unwrap(), format!("{}{}{}", &body[..header_end], lines[0], lines[1]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

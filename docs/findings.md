@@ -16664,6 +16664,23 @@ line over DASH and HLS, and that `subtitles=burn` still burns. The nightly (thre
 one of them subtitle search code) fails those six checks and passes the other 343. The lines are 10 ms off the reference's (`0:00:00.20` where PMS
 wrote `0:00:00.21` for an SRT cue at 0.200 s): rex keeps the SRT's own time.
 
+The answer's reader, as first built, reopened and read every run's whole `subs-<start>.ass` four
+times a second for as long as Plex Web held the answer open, and kept every line it had sent as a
+string. It now reads only what the current run's file gained since the last poll
+(`SubtitleReader`): a line once it ends (a run caught mid-line, or inside a multibyte character,
+sends it on a later poll), another run's file once more after the run changes and then never, and a
+run started again from the same segment (a failed source read, the next path down the ladder),
+whose FFmpeg truncates that run's file, from its start again. The lines sent are remembered as
+64-bit hashes, one header and each distinct `Dialogue` line once, as before. The lines go out as
+the run's FFmpeg wrote them, where rex used to end each `Dialogue` line with LF whatever the header
+used: the reference's FFmpeg (Lavc60) writes CRLF (`subtitles_body`), jellyfin-ffmpeg 8.1.3 LF.
+The unit tests replay the reference's body in uneven writes, across a seek and two same-start
+restarts, and count the bytes read: about the file's length once, where the old reader read the
+whole file again at every poll. On the test host, with the lab's 180 s SRT clip over DASH (segment
+0, a seek to 24 and back to 12) and the answer then held open 20 s while the file did not grow, the
+old reader's rex read 668,817 bytes (33 KB/s, `/proc/<pid>/io` `rchar`), this one none; both sent
+the same lines once under one header.
+
 Not reproduced: the report's "subtitles never appear, even with the GPU". On the test host the
 nightly burned this clip's SRT into the picture ("Line 6 at 10 s" in the frame at 10.9 s). Its
 first segment took 9.9 s and each 2 s segment about 2.5-5 s after it, short of real time on two
