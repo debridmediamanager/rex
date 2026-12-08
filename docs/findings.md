@@ -16635,7 +16635,7 @@ What PMS 1.43.6 answers (`tests/fixtures/transcode/web_soft_subtitles_s1436.json
 rex now does that for a selected embedded SRT when the request says `subtitles=auto` and the profile
 converts subtitles to ASS (a `SubtitleProfile` target naming `ass`, as Web's does). The plan's
 `soft_subtitle` keeps the picture out of the burn, so it is copied wherever the profile allows. The
-run writes the SRT as ASS to a second output (`subs-<start>.ass`, `-flush_packets 1`, on the title's
+run writes the SRT as ASS to a second output (`subs-<run>.ass`, one file per run, `-flush_packets 1`, on the title's
 clock after a seek). FFmpeg is reading the release in that pass anyway, so nothing is read twice and
 there are no cue reads. `/video/:/transcode/universal/subtitles` streams that file outside the
 runtime lock (`serve_subtitles`): the header once, then each `Dialogue` line once across a seek's
