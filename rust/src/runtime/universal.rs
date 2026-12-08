@@ -1573,9 +1573,11 @@ const SUBTITLE_LINE_LIMIT: usize = 1 << 20;
 /// Each poll reads only what a file gained since the last one, from where the last read
 /// stopped: the answer used to reopen and read every run's whole file four times a second for
 /// as long as it was held open, and to keep every line it sent as a string. A line is taken
-/// once it ends, so a run caught mid-line, or mid-character, sends it on a later poll. Only the
-/// current run's file grows (`launch_with` kills the run before it); a file another run wrote
-/// is read once more after the run changes, for what it flushed as it was killed, and then left.
+/// once it ends, so a run caught mid-line, or mid-character, sends it on a later poll. The
+/// current run's file is read on every poll; a file another run wrote is read once more after
+/// the run changes, for what it flushed as it was killed, and then left: looked at again only
+/// by its length, one or two files a poll, since a run replaced before its FFmpeg was killed
+/// can still write to it.
 /// No file is ever truncated or rewritten: a run started again from the same segment (a failed
 /// source read, the next path down the ladder) writes a file of its own, as a seek's does.
 /// The lines sent are remembered by a 64-bit hash, not by their text: one header, and each
@@ -1587,8 +1589,12 @@ pub(crate) struct SubtitleReader {
     sent: HashSet<u64>,
     /// The run the files were last read under; `None` before the first poll.
     run: Option<u64>,
+    /// The run whose left file the last poll looked at in turn (`poll`'s recheck).
+    recheck: u64,
     /// Bytes read from the files, for the tests that hold the reader to reading each once.
     pub bytes_read: u64,
+    /// Files looked at (a `stat` each), for the tests that hold a poll's work to a bound.
+    pub files_checked: u64,
 }
 
 #[derive(Default)]
@@ -1640,12 +1646,33 @@ impl SubtitleReader {
                 }
             }
         }
+        // A left file can still grow: a run the watch thread starts (a failed read, the ladder)
+        // takes no `launching` lock, so a seek can count its run while the run it replaces is
+        // still writing, until one of the two launches stores its child and kills the other.
+        // What that run flushes after its file was drained -- a cue, or the end of a line -- is
+        // found here: each poll looks at the newest left file and one more in turn, by its
+        // length alone, so a poll's work does not grow with the seeks and an idle one reads none.
+        // Files are named by run, so a run counted and replaced between two polls, whose
+        // FFmpeg had not yet opened its file when the directory was listed, is looked at too.
+        let newest = run.checked_sub(1).filter(|newest| *newest > 0);
+        let turn = run.checked_sub(2).filter(|older| *older > 0).map(|older| {
+            self.recheck = if self.recheck >= older { 1 } else { self.recheck + 1 };
+            self.recheck
+        });
+        for name in newest.into_iter().chain(turn).map(soft_subtitle_file) {
+            if self.files.get(&name).is_some_and(|file| file.live) {
+                continue;
+            }
+            self.files.entry(name.clone()).or_default();
+            self.read_file(&dir.join(&name), &name, &mut out);
+        }
         out
     }
 
     /// Read what `name` gained since the last read into `out`; whether the read finished
     /// (the file was there and read to its end, or is gone).
     fn read_file(&mut self, path: &std::path::Path, name: &str, out: &mut Vec<u8>) -> bool {
+        self.files_checked += 1;
         let Ok(len) = std::fs::metadata(path).map(|meta| meta.len()) else { return true };
         let Some(file) = self.files.get_mut(name) else { return true };
         if len < file.offset {
@@ -5061,6 +5088,73 @@ mod tests {
         assert_eq!(reader.bytes_read, read, "files that did not grow are not read again");
         // One header, every line once, in the order the runs reached them.
         assert_eq!(String::from_utf8(sent).unwrap(), body);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_superseded_run_writing_after_its_file_was_drained_still_sends_its_cues() {
+        // A run launched by the watch thread (a failed read, the ladder) takes no `launching`
+        // lock, so a seek can count its run while the run it supersedes is still writing: that
+        // FFmpeg is killed only once one of the two launches stores its child. The reader drains
+        // the old run's file when the run changes and leaves it, so a cue the old run flushes
+        // after that drain -- or the end of a line it was writing -- was never sent.
+        let body = reference_subtitles();
+        let header_end = body.find("Dialogue:").unwrap();
+        let (header, lines) = (&body[..header_end], body[header_end..].split_inclusive('\n').collect::<Vec<_>>());
+        let dir = subtitle_dir("late");
+        let run = |run: u64| dir.join(soft_subtitle_file(run));
+        let mut reader = SubtitleReader::default();
+        let mut sent = Vec::new();
+        // Many runs before: seeks, each drained and left.
+        for earlier in 1..=30u64 {
+            append(&run(earlier), header.as_bytes());
+            append(&run(earlier), lines[0].as_bytes());
+            sent.extend(reader.poll(&dir, earlier));
+        }
+        // Run 31 writes lines 2-5 and half of line 6; run 32 is counted (a seek) and its first
+        // poll drains run 31's file up to that half line.
+        append(&run(31), format!("{header}{}", lines[1..5].concat()).as_bytes());
+        append(&run(31), &lines[5].as_bytes()[..15]);
+        sent.extend(reader.poll(&dir, 31));
+        sent.extend(reader.poll(&dir, 32));
+        append(&run(32), format!("{header}{}", lines[20..25].concat()).as_bytes());
+        sent.extend(reader.poll(&dir, 32));
+        // Idle: nothing grew, so nothing is read, and a poll looks at a bounded number of files
+        // however many runs there were.
+        let (read, checked) = (reader.bytes_read, reader.files_checked);
+        for _ in 0..40 {
+            sent.extend(reader.poll(&dir, 32));
+        }
+        assert_eq!(reader.bytes_read, read, "files that did not grow are not read again");
+        assert!(reader.files_checked - checked <= 40 * 3, "{} files looked at in 40 polls", reader.files_checked - checked);
+        // Run 31, superseded and drained, finishes its line and flushes one more cue before its
+        // FFmpeg dies: both are sent at the next poll.
+        append(&run(31), &lines[5].as_bytes()[15..]);
+        append(&run(31), lines[6].as_bytes());
+        sent.extend(reader.poll(&dir, 32));
+        let text = String::from_utf8(sent.clone()).unwrap();
+        assert!(text.contains(lines[5]) && text.contains(lines[6]), "the superseded run's late cues: {text}");
+        // An older run's late cue too, within as many polls as there are runs.
+        append(&run(7), lines[8].as_bytes());
+        for _ in 0..32 {
+            sent.extend(reader.poll(&dir, 32));
+        }
+        // Runs 33 and 34 both counted between two polls, run 33's FFmpeg opening its file only
+        // after the reader listed the directory, and left writing as run 34's was killed.
+        sent.extend(reader.poll(&dir, 34));
+        append(&run(33), format!("{header}{}", lines[30..33].concat()).as_bytes());
+        for _ in 0..2 {
+            sent.extend(reader.poll(&dir, 34));
+        }
+        let read = reader.bytes_read;
+        for _ in 0..40 {
+            sent.extend(reader.poll(&dir, 34));
+        }
+        assert_eq!(reader.bytes_read, read, "a late cue is read once");
+        assert_eq!(
+            String::from_utf8(sent).unwrap(),
+            format!("{header}{}{}{}{}{}{}", lines[0], lines[1..5].concat(), lines[20..25].concat(), lines[5..7].concat(), lines[8], lines[30..33].concat())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
