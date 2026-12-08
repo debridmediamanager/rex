@@ -1451,6 +1451,7 @@ impl Runtime {
             sidecar: None,
             vobsub: None,
             text_burn: None,
+            soft_subtitle: None,
             incomplete_segments: false,
             copyts: false,
             segment_length: Some(1),

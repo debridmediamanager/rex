@@ -13200,6 +13200,16 @@ is now fetched at the pick and kept under the url without it, and a start drops 
 an older build's picks and rewrites the file (VACUUM), whose free pages and WAL otherwise kept the
 old bytes (`tests/test_pick_credentials.py`).
 
+A play queue's source (2026-12-07): the queue keeps the `uri` it was made from as the reference
+answers it in `playQueueSourceURI` -- the library path with its query, every reserved byte escaped
+(web-photos' `library://x/directory/%2Flibrary%2Fsections%2F10%2Fall%3FincludeCollections%3D1%26includeExternalMedia%3D1`),
+or another server's uri verbatim -- and the state file keeps the queue, so a token or password a
+client put in that `uri` went into `rex.db`. No recording has one there and none was made: the
+answer is left as it was while the queue lives (after a restart it is the kept source), and only what is saved drops the userinfo and token-named parameters (the
+picks' rule), inside the escaped path too, every other parameter and an ordinary source byte for
+byte. A start drops them from an older build's queues and rewrites the file as for the picks
+(`queue_source_credential_tests` in `runtime.rs`).
+
 ## Every install its own identity (2026-10-13)
 
 plexlab's outbound capture (1.43.4, 2026-09-12) shows what a real PMS sends as
@@ -13764,8 +13774,8 @@ turn and converted (directPlay=0, subtitles=auto) in four clients' own shapes
   download of a remote release). A restart's header differs only in its random segment and track UIDs,
   so the first one serves every run. A subtitle uploaded to rex is copied the same way, or burned
   for an MPEG-TS client.
-- Not built: Plex Web's `segments-subs` (its subtitle chunks). Plex Web gets the text burned instead
-  (2026-10-19, below), the row the reference writes for its ASS.
+- Plex Web's `segments-subs`: not built until 2026-12-07 ("Plex Web's soft SRT", below); until then
+  Plex Web got the text burned (2026-10-19, below), the row the reference writes for its ASS.
 - **Burning an embedded text subtitle without reading the release (2026-10-19).** Every client
   but the two apps still lost it. The `subtitles` filter reads its whole file before the first
   frame, and the releases on the production server are 30-67 GB remuxes. mkvmerge indexes every
@@ -16526,7 +16536,7 @@ His "1-2 MB" files are a conversion's 2 s segments at about 1080p 8 Mbit/s: the 
 encoded, as a PMS encodes it for the same request, which a client asks for below Original quality
 or when it cannot play HEVC. A copy's segments are 10 s and 25 MB at this bitrate.
 
-**Measured, not changed: Plex Web in a browser that plays HEVC Main 10.** Plex Web 4.147.1's
+**Plex Web in a browser that plays HEVC Main 10 (2026-12-05, changed 2026-12-07 below).** Plex Web 4.147.1's
 `profileExtra` (the bundle served at `/web`) adds, for an HEVC source in such a browser (Chrome 157
 on Windows answers `MediaSource.isTypeSupported('video/mp4; codecs="hvc1.2.4.L153.B0"')` true),
 `append-transcode-target-codec(...videoCodec=hevc)`, `add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=...&replace=true)`
@@ -16542,3 +16552,136 @@ applies. Not changed, because the extra is composed: the real one carries width 
 whose values come from the browser's detected capabilities and decide whether the PMS copies at
 all. Capture Plex Web's own decision from an HEVC-capable browser first; honouring `replace` alone
 would copy HDR to a browser whose list lacks `smpte2084`, so both must land together.
+
+## Plex Web's own HEVC Main 10 decision, and HDR only where it is permitted (2026-12-07, card 868)
+
+The paragraph above composed the extra by hand. This time it is Plex Web's own: the bundle in PMS
+1.43.6.11212 (Plex Web 4.162.1) was served from a lab port on the test host and opened in the
+authorised Windows Chrome 158 (plex.tv blocked in that tab), and its `profileExtra` function was
+called on a throwaway PMS's analysis of four generated 12 s clips (x265: 4K and 1080p Main 10 HDR10,
+PQ/BT.2020; 4K Main 10 tagged BT.709; 1080p Main 8-bit BT.709). What the browser reports:
+
+- Its own probes (`MediaSource.isTypeSupported`) give HEVC 4096x2160 at `maxBitDepth` 10 for direct
+  play (`hev1` in MP4) and direct stream.
+- `canDisplayHDR` is `maxBitDepth >= 10`. The screen is not read: this one answered
+  `matchMedia('(dynamic-range: high)')` false and Plex Web still permits HDR. rex adds no screen rule.
+- The extra for a 4K Main 10 source: `add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.width&value=4096&replace=true)`,
+  the same for height 2160 and bitDepth 10 (each only for a bound the file passes Web's defaults
+  on, so a 1080p Main 10 gets bitDepth alone and an 8-bit 1080p none), `append-transcode-target-codec(...&protocol=dash&videoCodec=hevc)`,
+  `add-limitation(scope=videoTranscodeTarget&scopeName=hevc&scopeType=videoCodec&context=streaming&protocol=dash&type=match&name=video.colorTrc&list=bt709|bt470m|bt470bg|smpte170m|smpte240m|bt2020-10|smpte2084&isRequired=false)`
+  and `append-transcode-target-codec(...videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)`.
+- The same code with HEVC `maxBitDepth` 8 (a browser that decodes 8-bit HEVC only) drops the
+  bitDepth bound and `canDisplayHDR`, and its list stops at `smpte240m`.
+
+PMS 1.43.6 answered Plex Web 4.160's recorded decision query carrying each extra
+(`tests/fixtures/decisions/web_hevc_main10_s1436.json`, 23 rows; the outer query is from a browser
+without HEVC, `directStream=1`). The nightly is `2026.12.07.0110` (125a1be6), three commits behind
+the fix's base (63ed8e03); none of them touches the decision:
+
+| Browser, clip | PMS 1.43.6 | rex before |
+|---|---|---|
+| 10-bit HEVC: 4K and 1080p HDR10, 4K Main 10 BT.709, 1080p 8-bit (dash and hls) | video copied | HDR10 and 4K Main 10 encoded to H.264; 8-bit copied |
+| 8-bit HEVC only: HDR10 4K and 1080p, 4K Main 10 BT.709 | encoded to H.264 | the same |
+| 8-bit HEVC only: 1080p 8-bit | copied | the same |
+| composed: the 10-bit extra, `bt2020-10` and `smpte2084` taken out of the list | HDR10 encoded, BT.709 copied (4K Main 10 too) | everything 10-bit encoded |
+| composed: the 10-bit extra without `replace=true` | every 10-bit clip encoded | the same |
+| composed: plus a `videoTranscodeTarget` `video.width` upper bound of 1920 for HEVC | 4K encoded, 1080p copied | |
+| composed: that bound with `protocol=hls`, on a dash request | 4K encoded | |
+
+So `replace=true` makes the client's HEVC bound stand in for the Web profile's `*` 8-bit one, a
+`videoTranscodeTarget` limitation decides what a conversion may copy of its codec (its `protocol` not
+consulted), and HDR10 is copied only while the list names `smpte2084`. rex now does the same:
+`with_extra` keeps `list` and `replace` and files `videoTranscodeTarget` limitations apart
+(`targetlimitations`), `measured_values` has `video.colorTrc`, and the conversion copies a stream only
+when `decision::video_copy_limitation` finds nothing. Not measured, and left as before: a Dolby Vision
+stream keeps the profile's own bounds (`replace` ignored). Its profile 5 reports `smpte2084` and Plex
+Web says `canDisplayDolbyVision` false. HLG (`arib-std-b67`) is not in Plex Web's list, so it is
+encoded. A 10-bit stream with no `colorTrc` passes the list (`isRequired=false`), unmeasured.
+
+PMS's copy of the 4K HDR10 clip into DASH is `codecs="hev1.2.1.L150"` with an `hev1` init; rex
+writes `hvc1.2.6.L150.B0` (`video_codecs`). In the same Chrome, rex's copies with its own `codecs`
+were appended to an MSE SourceBuffer (header and three segments) and played muted for 4 s: 4K and
+1080p HDR10, 4K Main 10 BT.709 and 1080p 8-bit all decoded at full size, 98-99 frames, no media
+error (7 dropped on the 4K HDR10). That is the browser's decoder fed rex's bytes, not Plex Web's
+player: the full client needs a plex.tv sign-in this lab does not do.
+
+
+## Plex Web's soft SRT: the reference's `segments-subs`, not a burn (2026-12-07, card 683)
+
+rex#23: on a 2-core N100 with no GPU, a sponsor's PMS played a 1080p H.264 mkv with its embedded SRT in
+Plex Web at Original quality smoothly, about a minute buffered, subtitles shown. rex stuttered,
+buffered nothing, and showed no subtitles. Without the subtitle both played. rex burned the SRT, which
+converts the whole picture on the CPU and reads the track a cue at a time (the 4 KB reads the
+issue opened with).
+
+What Plex Web 4.162.1 asks for (its bundle, served by PMS 1.43.6): its MDE takes an SRT as soft
+(`useSoftSubtitles`: not ASS at the "automatic" burn level, not a bitmap, not CEA-608) and sends
+`subtitles=auto` (`burn` only at the "always" level). For a conversion it then reads the text from
+`/video/:/transcode/universal/subtitles` with the start request's own query (`resolveSubtitlesUrl`),
+and draws it itself.
+
+What PMS 1.43.6 answers (`tests/fixtures/transcode/web_soft_subtitles_s1436.json`, a generated 180 s
+1080p H.264 / AC3 5.1 mkv with an embedded SRT, Plex Web's DASH request with its own extra):
+
+- The decision copies the video (`segments-video`) and converts the AC3 to AAC stereo. The SRT is
+  `codec="ass" container="ass" format="ass" decision="transcode" location="segments-subs"`, as the
+  1.42.2 HLS row in `subtitles_s1422.json` was. The MPD lists only video and audio.
+- The subtitles answer is `200`, `Content-Type: text/vtt`, `Transfer-Encoding: chunked`, but its body is
+  ASS: FFmpeg's header (`PlayResX: 384`, one `Default` style), then each `Dialogue` line in a chunk
+  of its own as the conversion reaches it. The first chunk came 3 s after the decision, with the
+  first segments. With the segments fetched as fast as they came, the 89th line was there by 49 s
+  of a 180 s clip, and the answer was still open at 90 s.
+
+rex now does that for a selected embedded SRT when the request says `subtitles=auto` and the profile
+converts subtitles to ASS (a `SubtitleProfile` target naming `ass`, as Web's does). The plan's
+`soft_subtitle` keeps the picture out of the burn, so it is copied wherever the profile allows. The
+run writes the SRT as ASS to a second output (`subs-<run>.ass`, one file per run, `-flush_packets 1`, on the title's
+clock after a seek). FFmpeg is reading the release in that pass anyway, so nothing is read twice and
+there are no cue reads. `/video/:/transcode/universal/subtitles` streams that file outside the
+runtime lock (`serve_subtitles`): the header once, then each `Dialogue` line once across a seek's
+runs, until the session ends. Other sessions, unknown ones and burning ones keep the measured 400.
+ASS stays burned, as the reference burns it for Plex Web. mov_text and a source's sidecar SRT are
+still burned for Plex Web, although `subtitles_s1422.json` shows 1.42.2 answering a sidecar SRT with
+`segments-subs` too. The rule is the profile's, not Plex Web's: replayed without an extra under each
+profile with an ASS `SubtitleProfile` (`profiles` in the fixture), PMS 1.43.6 converts the SRT to ASS
+in `segments-subs` beside a copied picture for Web, Firefox, Edge and Xbox One over HLS and DASH and
+for Wii U over HLS. It burns for iOS, which has no subtitle target, and refuses Chromecast, Wii U's
+DASH and iOS's DASH with an empty decision. rex answers all 14 rows the same.
+
+The same request on the test host, fixed: the row is the reference's (`ass`, `transcode`,
+`segments-subs`; rex also lists the stream's `index` and `canAutoSync` as its other rows do), the
+video copied, and the subtitles answer `200 text/vtt` chunked. Its header came at once and every
+line as the run wrote it. The run copied all 180 s in 11.5 s, where the burn made a 2 s segment
+every 2.5-5 s. A seek to segment 24 (120 s) started a second run whose lines came on the title's
+clock (`2:58.20` for the line the SRT starts at 178.2 s), with none sent twice.
+A seek forward to segment 24 and back to 12 (three runs, overlapping) sent all 90 lines once
+under one header. Plex Web reads the answer with an `XMLHttpRequest` fed to libjass (`XhrStream`,
+`StreamParser(...).minimalASS`), checking only a 2xx status. That same parser, run in the lab tab of
+the Windows Chrome on rex's answer, had its minimal ASS in 10 ms and parsed 6, then 61 dialogues
+while segments were fetched (first `[0.200-1.700] Line 1 at 0 s`). The head carries the CORS headers
+for an `Origin` and no `Content-Encoding`. `test_native_transcode.py` checks the row, the head and a
+line over DASH and HLS, and that `subtitles=burn` still burns. The nightly (three commits behind,
+one of them subtitle search code) fails those six checks and passes the other 343. The lines are 10 ms off the reference's (`0:00:00.20` where PMS
+wrote `0:00:00.21` for an SRT cue at 0.200 s): rex keeps the SRT's own time.
+
+The answer's reader, as first built, reopened and read every run's whole `subs-<start>.ass` four
+times a second for as long as Plex Web held the answer open, and kept every line it had sent as a
+string. It now reads only what the current run's file gained since the last poll
+(`SubtitleReader`): a line once it ends (a run caught mid-line, or inside a multibyte character,
+sends it on a later poll), another run's file once more after the run changes and then never, and a
+run started again from the same segment (a failed source read, the next path down the ladder),
+whose FFmpeg truncates that run's file, from its start again. The lines sent are remembered as
+64-bit hashes, one header and each distinct `Dialogue` line once, as before. The lines go out as
+the run's FFmpeg wrote them, where rex used to end each `Dialogue` line with LF whatever the header
+used: the reference's FFmpeg (Lavc60) writes CRLF (`subtitles_body`), jellyfin-ffmpeg 8.1.3 LF.
+The unit tests replay the reference's body in uneven writes, across a seek and two same-start
+restarts, and count the bytes read: about the file's length once, where the old reader read the
+whole file again at every poll. On the test host, with the lab's 180 s SRT clip over DASH (segment
+0, a seek to 24 and back to 12) and the answer then held open 20 s while the file did not grow, the
+old reader's rex read 668,817 bytes (33 KB/s, `/proc/<pid>/io` `rchar`), this one none; both sent
+the same lines once under one header.
+
+Not reproduced: the report's "subtitles never appear, even with the GPU". On the test host the
+nightly burned this clip's SRT into the picture ("Line 6 at 10 s" in the frame at 10.9 s). Its
+first segment took 9.9 s and each 2 s segment about 2.5-5 s after it, short of real time on two
+cores. That is the stutter, but the reporter's missing text on a real source is unexplained.

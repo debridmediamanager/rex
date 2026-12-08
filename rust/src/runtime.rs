@@ -698,6 +698,8 @@ pub struct Runtime {
     /// A Matroska conversion (`protocol=http`) the router accepted; `handle_connection` runs
     /// its FFmpeg and streams it after the runtime lock is released.
     pending_stream: Option<universal::StreamPlan>,
+    /// A soft subtitle's stream, served outside the lock (`universal::serve_subtitles`).
+    pending_subtitles: Option<universal::SubtitleStream>,
     /// The video transcoder, only with `REX_TRANSCODER` (`universal.rs`).
     transcoder: Option<Arc<universal::Transcoder>>,
     /// The download queue's items and their conversions (`downloads.rs`).
@@ -1063,6 +1065,7 @@ impl Runtime {
             pending_segment: None,
             pending_dash_start: None,
             pending_stream: None,
+            pending_subtitles: None,
             // `redirect-only` promises rex carries no stream, and every conversion reads its source.
             transcoder: if options.part_mode == "redirect-only" {
                 info!("transcoder off: --part-mode redirect-only");
@@ -1210,7 +1213,7 @@ impl Runtime {
         // last save reached it and those read this request (`rows.rs`). The first request's
         // artwork pass looks at every row (`restamp_artwork`): done here, while they are in
         // memory, it reads none of them back from the file.
-        let dropped = runtime.restamp_artwork() | runtime.drop_list_pick_credentials();
+        let dropped = runtime.restamp_artwork() | runtime.drop_list_pick_credentials() | runtime.drop_queue_source_credentials();
         if let Some(path) = runtime.state_path.clone() {
             let clean = runtime.catalog.unchanged();
             runtime.catalog.attach(&path, key_of, clean);
@@ -1224,8 +1227,8 @@ impl Runtime {
         if let Some(path) = runtime.state_path.clone().filter(|_| dropped) {
             runtime.save_state()?;
             match store::compact(&path) {
-                Ok(()) => info!("ARTWORK picks by url kept from an older build no longer hold their credentials"),
-                Err(error) => warning!("ARTWORK picks by url lost their credentials, but {} still holds the old bytes: {error}", path.display()),
+                Ok(()) => info!("STATE picks by url and play queues kept from an older build no longer hold their credentials"),
+                Err(error) => warning!("STATE picks by url and play queues lost their credentials, but {} still holds the old bytes: {error}", path.display()),
             }
         }
         Ok(runtime)
@@ -2243,7 +2246,7 @@ impl Runtime {
             // counter re-derived from the surviving rows hands a deleted list's id out
             // again, and one not kept at all restarts `playlistItemID` at 1 beside the
             // restored items that already hold it.
-            "queues": self.queues.values().map(|queue| json!({"id":queue.id,"version":queue.version,"selected":queue.selected,"items":queue.items.iter().map(|item| json!({"id":item.id,"ratingKey":item.rating_key,"added":item.added,"media":item.media.as_ref().map(QueueMedia::to_value)})).collect::<Vec<_>>(),"source":queue.source,"natural":queue.natural,"shuffled":queue.shuffled,"lastAdded":queue.last_added,"client":queue.client,"playlistId":queue.playlist_id,"playlistTitle":queue.playlist_title,"mainKey":queue.main_key,"deselected":queue.deselected})).collect::<Vec<_>>(),
+            "queues": self.queues.values().map(|queue| json!({"id":queue.id,"version":queue.version,"selected":queue.selected,"items":queue.items.iter().map(|item| json!({"id":item.id,"ratingKey":item.rating_key,"added":item.added,"media":item.media.as_ref().map(QueueMedia::to_value)})).collect::<Vec<_>>(),"source":kept_queue_source(&queue.source),"natural":queue.natural,"shuffled":queue.shuffled,"lastAdded":queue.last_added,"client":queue.client,"playlistId":queue.playlist_id,"playlistTitle":queue.playlist_title,"mainKey":queue.main_key,"deselected":queue.deselected})).collect::<Vec<_>>(),
             "nextQueue": self.next_queue,
             "nextQueueItem": self.next_queue_item,
             "nextPlaylist": self.next_playlist,
@@ -8882,8 +8885,11 @@ impl Runtime {
                 Response::error(400, "rex: bad request")
             }
             ("GET" | "HEAD", "/system/proxy") => Response::error(400, "rex: bad request"),
+            // A soft subtitle's stream (`universal::serve_subtitles`); anything else the measured 400.
             ("GET" | "HEAD", "/video/:/transcode/universal/subtitles") => {
-                Response::error(400, "rex: bad request")
+                let segments = ["video", ":", "transcode", "universal", "subtitles"];
+                self.route_universal(&segments, &query, request)
+                    .unwrap_or_else(|| Response::error(400, "rex: bad request"))
             }
             // `OPTIONS` too: see `options_routed`.
             ("GET" | "HEAD" | "OPTIONS", "/photo/:/transcode") => {
@@ -13496,6 +13502,21 @@ impl Runtime {
         }
         page_fields(&mut fields, query);
         Response::json(200, self.container(fields, true))
+    }
+
+    /// Card 859's cleanup of queues a build before it saved: each source's credential dropped
+    /// (`kept_queue_source`), so a start rewrites the state file without it.
+    fn drop_queue_source_credentials(&mut self) -> bool {
+        let mut dropped = false;
+        for queue in self.queues.values_mut() {
+            let kept = kept_queue_source(&queue.source);
+            if kept != queue.source {
+                queue.source = kept;
+                dropped = true;
+            }
+        }
+        self.dirty |= dropped;
+        dropped
     }
 
     /// Whether a `server://` uri names a machine that is not this one.
@@ -24624,6 +24645,7 @@ fn handle_connection<S: Read + Write + PollRead>(
             .is_some_and(String::is_empty);
         let mut part_plan = None;
         let mut stream_plan: Option<universal::StreamPlan> = None;
+        let mut subtitle_stream: Option<universal::SubtitleStream> = None;
         let mut dash_start: Option<universal::DashStart> = None;
         let mut download = None;
         let mut segment_read = None;
@@ -24642,6 +24664,7 @@ fn handle_connection<S: Read + Write + PollRead>(
             guard.pending_segment = None;
             guard.pending_dash_start = None;
             guard.pending_stream = None;
+            guard.pending_subtitles = None;
             guard.pending_download = None;
             guard.pending_artifact = None;
             guard.pending_image = None;
@@ -24710,6 +24733,7 @@ fn handle_connection<S: Read + Write + PollRead>(
             let segment = guard.pending_segment.take();
             dash_start = guard.pending_dash_start.take();
             stream_plan = guard.pending_stream.take();
+            subtitle_stream = guard.pending_subtitles.take();
             download = guard.pending_download.take();
             // A source's own artwork (`source://<name>/<path>`, only ever from what it pushed)
             // is fetched from the source with its login; any other url from public hosts only.
@@ -25002,6 +25026,14 @@ fn handle_connection<S: Read + Write + PollRead>(
             // A seek's new stream holds the playback's place by now; only the last one frees it.
             if transcoder.for_playback(account, &playback).is_none() {
                 guard.release_stream_admission(account, &playback);
+            }
+            break;
+        }
+        if let Some(plan) = subtitle_stream.take().filter(|_| response.status == 200) {
+            let socket = stream.socket();
+            let written = universal::serve_subtitles(&mut stream, &response, plan, &envelope, socket);
+            if let Ok(written) = written {
+                runtime.lock().unwrap_or_else(PoisonError::into_inner).record_bytes(&owner, written);
             }
             break;
         }
@@ -26661,6 +26693,25 @@ fn metadata_keys_from_uri(uri: &str) -> Vec<String> {
         }
     }
     keys
+}
+
+/// A play queue's source as the state file keeps it (card 859). The queue answers its `uri` as
+/// the reference does (`playQueueSourceURI`: the library path with its query, every reserved
+/// byte escaped, or another server's uri verbatim), so a token or password a client put in that
+/// `uri` rode into `rex.db` with the queue and outlived the request. Kept without them: the
+/// userinfo and token-named parameters dropped (`artwork::without_credentials`, the picks'
+/// rule), inside the escaped library path too; every other parameter, and a source that carries
+/// none, byte for byte.
+fn kept_queue_source(source: &str) -> String {
+    if !artwork::carries_credentials(source) {
+        return source.to_string();
+    }
+    for kind in ["library://x/item/", "library://x/directory/"] {
+        if let Some(path) = source.strip_prefix(kind) {
+            return format!("{kind}{}", percent_encode(&artwork::without_credentials(&percent_decode(path))));
+        }
+    }
+    artwork::without_credentials(source)
 }
 
 fn source_uri_for(uri: &str) -> String {
@@ -30349,5 +30400,183 @@ mod accepted_socket_tests {
         prepare_accepted(&server);
         assert!(server.nodelay().unwrap(), "Nagle is still on for an accepted client connection");
         assert_eq!(server.read_timeout().unwrap(), Some(std::time::Duration::from_secs(20)));
+    }
+}
+
+/// Card 859: a play queue's source uri (`playQueueSourceURI`) is kept in the state file, so a
+/// credential a client put in the queue's `uri` must not reach it, nor come back from one an
+/// older build wrote. Every value below is a synthetic placeholder.
+#[cfg(test)]
+mod queue_source_credential_tests {
+    use super::*;
+
+    const MARKER: &str = "DUMMYQUEUE859";
+    const FOREIGN: &str = "server://ffffffffffffffffffffffffffffffffffffffff/com.plexapp.plugins.library";
+
+    /// What the reference answered and the clients asked (tests/fixtures: web-photos.jsonl's
+    /// `playQueueSourceURI` and request `uri`, the item and children sources): kept byte for byte.
+    const ORDINARY: [&str; 6] = [
+        "library://x/item/%2Flibrary%2Fmetadata%2F2",
+        // A uri with no library path is kept as the client sent it (`source_uri_for`).
+        "library://dummy/item/%2Flibrary%2Fmetadata%2F9",
+        "library://x/directory/%2Flibrary%2Fmetadata%2F75%2Fchildren",
+        "library://x/directory/%2Flibrary%2Fsections%2F10%2Fall%3FincludeCollections%3D1%26includeExternalMedia%3D1",
+        "server://12081b20eeb2f1ca3be0473ea444236d942d156a/com.plexapp.plugins.library/library/sections/10/all?includeCollections=1&includeExternalMedia=1",
+        "",
+    ];
+
+    /// (as a client sent it, as the state file may keep it)
+    fn carrying() -> Vec<(String, String)> {
+        vec![
+            (
+                format!("library://x/directory/{}", percent_encode(&format!("/library/sections/1/all?includeCollections=1&X-Plex-Token={MARKER}a"))),
+                format!("library://x/directory/{}", percent_encode("/library/sections/1/all?includeCollections=1")),
+            ),
+            (
+                format!("library://x/item/{}", percent_encode(&format!("/library/metadata/7?X-Plex-Token={MARKER}d"))),
+                "library://x/item/%2Flibrary%2Fmetadata%2F7".to_string(),
+            ),
+            (
+                format!("{FOREIGN}/library/metadata/5?includeExternalMedia=1&X-Plex-Token={MARKER}b"),
+                format!("{FOREIGN}/library/metadata/5?includeExternalMedia=1"),
+            ),
+            (
+                format!("server://dummyuser:{MARKER}c@ffffffffffffffffffffffffffffffffffffffff/com.plexapp.plugins.library/library/metadata/6"),
+                format!("{FOREIGN}/library/metadata/6"),
+            ),
+            // Spellings with no plain query or authority to drop, kept masked as the log masks them:
+            // a uri with no library path, and another server's sent encoded twice.
+            (
+                format!("library://dummy/item/%2Flibrary%2Fmetadata%2F9%3FX-Plex-Token%3D{MARKER}e"),
+                "library://dummy/item/%2Flibrary%2Fmetadata%2F9%3FX-Plex-Token%3Dxxxxxxxxxxxxxxxxxxxx".to_string(),
+            ),
+            (
+                format!("server%3A%2F%2Fffff%2Fcom.plexapp.plugins.library%2Flibrary%2Fmetadata%2F5%3FX-Plex-Token%3D{MARKER}f"),
+                "server%3A%2F%2Fffff%2Fcom.plexapp.plugins.library%2Flibrary%2Fmetadata%2F5%3FX-Plex-Token%3Dxxxxxxxxxxxxxxxxxxxx".to_string(),
+            ),
+            (
+                format!("server%3A%2F%2Fdummyuser%3A{MARKER}g%40ffff%2Fcom.plexapp.plugins.library%2Flibrary%2Fmetadata%2F6"),
+                "server%3A%2F%2Fxxxxxxxxxxxxxxxxxxxx%40ffff%2Fcom.plexapp.plugins.library%2Flibrary%2Fmetadata%2F6".to_string(),
+            ),
+        ]
+    }
+
+    fn catalog() -> Value {
+        json!({"machineIdentifier": "0000000000000000000000000000000000000099", "friendlyName": "queue-test", "sections": [], "items": []})
+    }
+
+    fn work(name: &str) -> (PathBuf, RuntimeOptions) {
+        let dir = std::env::temp_dir().join(format!("rex-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("catalog.json"), catalog().to_string()).unwrap();
+        let options = RuntimeOptions { catalog: dir.join("catalog.json"), state: Some(dir.join("rex.db")), ..RuntimeOptions::default() };
+        (dir, options)
+    }
+
+    fn queue(id: usize, source: &str) -> Queue {
+        Queue {
+            id: id.to_string(),
+            version: 3,
+            selected: Some(id as i64 * 10 + 1),
+            items: vec![
+                QueueItem { id: id as i64 * 10, rating_key: "41".to_string(), added: false, media: None },
+                QueueItem { id: id as i64 * 10 + 1, rating_key: "42".to_string(), added: true, media: None },
+            ],
+            source: source.to_string(),
+            natural: vec!["41".to_string(), "42".to_string()],
+            shuffled: false,
+            last_added: Some(id as i64 * 10 + 1),
+            client: "dummy-client".to_string(),
+            playlist_id: None,
+            playlist_title: None,
+            main_key: None,
+            deselected: false,
+        }
+    }
+
+    /// Every file of the database (its WAL and journal too) that still holds the marker.
+    fn files_with_marker(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("rex.db"))
+            .filter(|entry| fs::read(entry.path()).unwrap().windows(MARKER.len()).any(|window| window == MARKER.as_bytes()))
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn assert_restored(runtime: &Runtime, expected: &[(usize, String)]) {
+        for (id, source) in expected {
+            let queue = runtime.queues.get(&id.to_string()).unwrap_or_else(|| panic!("queue {id} restored"));
+            assert_eq!(&queue.source, source, "queue {id}'s source");
+            assert_eq!(queue.items.iter().map(|item| (item.id, item.rating_key.as_str(), item.added)).collect::<Vec<_>>(),
+                vec![(*id as i64 * 10, "41", false), (*id as i64 * 10 + 1, "42", true)]);
+            assert_eq!((queue.version, queue.selected, queue.last_added, queue.client.as_str()), (3, Some(*id as i64 * 10 + 1), Some(*id as i64 * 10 + 1), "dummy-client"));
+        }
+    }
+
+    #[test]
+    fn a_saved_queue_keeps_its_ordinary_source_and_no_credential() {
+        let (dir, options) = work("queue-source-save");
+        let mut runtime = Runtime::load(options.clone()).expect("a start");
+        let mut expected = Vec::new();
+        for (index, source) in ORDINARY.iter().enumerate() {
+            runtime.queues.insert((index + 1).to_string(), queue(index + 1, source));
+            expected.push((index + 1, source.to_string()));
+        }
+        for (index, (sent, kept)) in carrying().into_iter().enumerate() {
+            let id = 100 + index;
+            runtime.queues.insert(id.to_string(), queue(id, &sent));
+            expected.push((id, kept));
+        }
+        runtime.dirty = true;
+        runtime.save_state().unwrap();
+        drop(runtime);
+        assert_eq!(files_with_marker(&dir), Vec::<String>::new(), "a queue's credential reached the state file");
+        let restored = Runtime::load(options).expect("a restart");
+        assert_restored(&restored, &expected);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_start_drops_the_credential_an_older_build_kept_in_a_queue_source() {
+        let (dir, options) = work("queue-source-legacy");
+        let mut runtime = Runtime::load(options.clone()).expect("a start");
+        let carrying = carrying();
+        let mut expected = Vec::new();
+        for (index, source) in ORDINARY.iter().enumerate() {
+            runtime.queues.insert((index + 1).to_string(), queue(index + 1, source));
+            expected.push((index + 1, source.to_string()));
+        }
+        for index in 0..carrying.len() {
+            let id = 100 + index;
+            runtime.queues.insert(id.to_string(), queue(id, &format!("placeholder-{id}")));
+            expected.push((id, carrying[index].1.clone()));
+        }
+        runtime.dirty = true;
+        runtime.save_state().unwrap();
+        drop(runtime);
+        // What an older build wrote: the queue's source as the client sent it (a queue is a row
+        // of the `state:queues` collection).
+        let connection = rusqlite::Connection::open(dir.join("rex.db")).unwrap();
+        for (index, (sent, _)) in carrying.iter().enumerate() {
+            let placeholder = serde_json::to_string(&format!("placeholder-{}", 100 + index)).unwrap();
+            let changed = connection
+                .execute(
+                    "UPDATE row SET body = replace(body, ?1, ?2) WHERE coll = 'state:queues' AND instr(body, ?1) > 0",
+                    [&placeholder, &serde_json::to_string(sent).unwrap()],
+                )
+                .unwrap();
+            assert_eq!(changed, 1, "the saved queues hold {placeholder} once");
+        }
+        drop(connection);
+        assert!(!files_with_marker(&dir).is_empty(), "the seeded state holds the marker");
+        let restored = Runtime::load(options.clone()).expect("a start over an older build's state");
+        assert_restored(&restored, &expected);
+        drop(restored);
+        assert_eq!(files_with_marker(&dir), Vec::<String>::new(), "a start left a queue's credential in the state file");
+        assert_restored(&Runtime::load(options).expect("a second start"), &expected);
+        let _ = fs::remove_dir_all(&dir);
     }
 }
