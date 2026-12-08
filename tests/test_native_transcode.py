@@ -209,7 +209,7 @@ def frame_lumas(path, crop, count):
     x, y, w, h = crop
     raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-map", "0:v:0",
                           "-vf", "crop=%d:%d:%d:%d,format=gray" % (w, h, x, y),
-                          "-frames:v", str(count), "-vsync", "0", "-f", "rawvideo", "-"],
+                          "-frames:v", str(count), "-fps_mode", "passthrough", "-f", "rawvideo", "-"],
                          capture_output=True, check=True).stdout
     frame_size = w * h
     if len(raw) != count * frame_size:
