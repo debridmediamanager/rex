@@ -478,17 +478,28 @@ and `curl.exe` for `curl`. Four things differ:
   rex.exe 2>> rex.log
   ```
 
-  Then, in PowerShell as administrator and with rex in `$HOME\rex`, have it start at logon with no time limit, on battery too:
+  Then, in PowerShell as administrator and with rex in `$HOME\rex`, have Windows run it in the background
+  from startup, logged in or not, with no time limit, on battery too:
 
   ```powershell
-  $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-  Register-ScheduledTask rex -Action (New-ScheduledTaskAction -Execute "$HOME\rex\run.cmd") -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) -Settings $settings
+  $boot = New-ScheduledTaskTrigger -AtStartup; $boot.Delay = 'PT1M'
+  $watch = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+  $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+  $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U
+  Register-ScheduledTask rex -Action (New-ScheduledTaskAction -Execute "$HOME\rex\run.cmd") -Trigger $boot, $watch -Principal $principal -Settings $settings
   Start-ScheduledTask rex
   ```
 
-  It runs while you are logged in. `Stop-Process -Name rex` stops it (`Stop-ScheduledTask` would end only `run.cmd`),
-  and `Stop-Process -Name rex; Start-Sleep 1; Start-ScheduledTask rex` restarts it. Stop it before unpacking a
-  newer build, as Windows will not replace a running `rex.exe`.
+  rex then has no window to close by mistake: an S4U task runs in session 0, a minute after boot, and
+  the repeating trigger starts rex again within 5 minutes if it stops (`IgnoreNew` leaves a running one
+  alone). A logon task instead runs rex in a console window, and closing that window ends rex with
+  0xC000013A until the next logon (measured on two Windows 11 PCs, 2026-12-09; NVIDIA hardware
+  encoding works the same in session 0). As administrator, `Stop-Process -Name rex` stops it
+  (`Stop-ScheduledTask` would end only `run.cmd`), and `Stop-Process -Name rex; Start-Sleep 1; Start-ScheduledTask rex`
+  restarts it. Before unpacking a newer build, which Windows will not do over a running `rex.exe`, or copying
+  `rex.db`, run `Disable-ScheduledTask rex; Stop-Process -Name rex`, and `Enable-ScheduledTask rex; Start-ScheduledTask rex`
+  after, so the repeating trigger does not start rex in between. A task from an older guide that started
+  rex at logon goes first: `Unregister-ScheduledTask rex -Confirm:$false; Stop-Process -Name rex`.
 
   Started rex by hand in PowerShell instead? Its log is then only in that window, with no `rex.log`,
   and no task starts it after a reboot. rex keeps `rex.db` and its claim in the folder it starts in,
