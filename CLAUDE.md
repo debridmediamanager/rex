@@ -173,7 +173,9 @@ socket alone and never `X-Forwarded-For` or `Host` (`feed::source_peer`, which a
 Tailscale and link-local to `private_address`). Other peers take the normal PMS
 authentication/unknown-route path, not a source-specific refusal. The
 unclaimed gate itself refused zurgs naming rex by host name or over Tailscale, so it is not
-this one. rex-direct forwards rex's port from the internet, and this keeps the feed off it. Registering is the only way a source
+this one. rex-direct forwards rex's port from the internet, and this keeps the feed off it.
+`REX_FEED_TOKEN`, unset by default and in no setup guide, makes it want that token as well (`feed::feed_token`,
+2026-12-11): for a host behind a proxy or Swarm's ingress, where every visitor's address is private. Registering is the only way a source
 exists (`ZURG_URL` is not read): a row keeps its `_source`/`_path`, and a catalog row from
 the old WebDAV scanner reads through the registered source whose `mount` holds its file,
 so either plays again once its source registers. `DELETE /rex/sources/{name}` answers a
@@ -729,6 +731,7 @@ python3 tests/test_feed_source_named_move.py # a file placed by ids moves, on it
 python3 tests/test_feed_retry_placed.py     # an episode its source placed that Plex's agent had not named is named by the ten-minute retry, without a push (Animaniacs), one of several releases placed alike too (Re:ZERO S1E79)
 python3 tests/test_feed_named_on_claim.py   # what a source placed before rex could ask Plex's agent is named the moment it is claimed, and once
                                             # the agent is back on the next push, its show included (a sponsor's 7,035 releases)
+python3 tests/test_feed_token.py            # REX_FEED_TOKEN: every source route refused without it, nothing else asks for it, off by default
 python3 tests/test_metadata_language.py     # a library's language is what Plex's agent is asked in, where a PMS puts it (match headers,
                                             # item GET query), music too; each language its own cache entry (rex#9)
 python3 tests/test_feed_versions_1017.py    # one row per episode whatever its guid, other files of one release apart, a trashed row folded or brought back (SpongeBob S10E64, Freakazoid)

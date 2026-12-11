@@ -11,7 +11,8 @@ does when its file goes away, `tests/fixtures/missing_file_scan_s43.json`; a del
 A source has a name, a byte base URL and optional credentials for it. The source registers
 them itself, over this API, before it pushes (`PUT /rex/sources/{name}`, below), and rex keeps
 them in its state file (`rex.db`), so a source's rows keep their bytes across a restart before
-it registers again. Nothing about a source is set on rex's side: no file, no token.
+it registers again. Nothing about a source is set on rex's side: no file and, at home, no token
+([below](#who-may-call-it)).
 
 What rex needs from a byte server is a GET of a file, nothing more, so a source can be
 nginx, a NAS, object storage, zurg's WebDAV or `python3 -m http.server`
@@ -54,7 +55,15 @@ customers addresses from a shared /64, so there name rex by an address on a priv
 
 rex reads the connection's own peer address, never `X-Forwarded-For` or `Host`, so a header
 cannot open it. A reverse proxy on the same machine therefore reaches it as a local peer:
-block `/rex/` there. Forwarding rex's port for rex-direct, or letting it in over IPv6 ([setup step 7](setup.md#7-reach-it-from-outside-https-and-the-announce)), puts Plex's API on the
+block `/rex/` there, or set a feed token.
+
+`REX_FEED_TOKEN` in rex's environment makes both APIs want `Authorization: Bearer <it>` as well, and
+answer 401 without it. Set it where a private address does not mean one of your own: a host that
+puts rex behind a reverse proxy, or Docker Swarm, where visitors from the internet reach rex from a
+private address. It adds to the rule above and opens nothing: a public peer is refused with it too.
+Each source must then send it: zurg's `rex_feed_token`, rex-addons' own `REX_FEED_TOKEN`.
+
+Forwarding rex's port for rex-direct, or letting it in over IPv6 ([setup step 7](setup.md#7-reach-it-from-outside-https-and-the-announce)), puts Plex's API on the
 internet, which needs a token once rex is claimed, but not the feed.
 
 ## Registering a source

@@ -81,7 +81,7 @@ one of your own. zurg, for one, does both with nothing but `rex_url` in its `con
 Registering and pushing take no token, so a source may name rex by address or host name.
 They answer only this machine, your home network and Tailscale, so forwarding rex's port for
 rex-direct (step 7), or letting it in over IPv6, does not open them to the internet. A reverse proxy on rex's own machine
-looks local to rex, so block `/rex/` in it. A router that gives outside visitors its own
+looks local to rex, so block `/rex/` in it, or set a [feed token](feed-api.md#who-may-call-it). A router that gives outside visitors its own
 address makes them look local too, which opens the feed to the internet.
 
 `DELETE /rex/sources/<name>` removes a source and everything it pushed from rex, after a

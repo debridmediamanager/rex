@@ -185,8 +185,12 @@ fn log_name(path: &str, taken: &[String]) -> String {
 }
 
 fn get_json(url: &str, timeout: Duration) -> Option<Value> {
-    let (status, _, body) =
-        upstream::fetch("GET", url, &[("Accept", "application/json".to_string())], b"", timeout).ok()?;
+    let mut headers = vec![("Accept", "application/json".to_string())];
+    // A rex started with one lists its sources to nobody else; `docker exec` hands it down.
+    if let Some(token) = std::env::var("REX_FEED_TOKEN").ok().filter(|token| !token.trim().is_empty()) {
+        headers.push(("Authorization", format!("Bearer {}", token.trim())));
+    }
+    let (status, _, body) = upstream::fetch("GET", url, &headers, b"", timeout).ok()?;
     (status == 200).then(|| serde_json::from_slice(&body).ok()).flatten()
 }
 

@@ -611,6 +611,29 @@ pub(super) fn lock(shared: &SharedRuntime) -> std::sync::MutexGuard<'_, Runtime>
     shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// `REX_FEED_TOKEN`: what a source must send as `Authorization: Bearer` besides being on a private
+/// network. None needed by default. For a host where the peer's address says nothing: behind a
+/// reverse proxy or Docker Swarm's ingress every visitor from the internet has a private one.
+pub(super) fn feed_token() -> Option<&'static str> {
+    static TOKEN: LazyLock<Option<String>> = LazyLock::new(|| {
+        std::env::var("REX_FEED_TOKEN").ok().map(|token| token.trim().to_string()).filter(|token| !token.is_empty())
+    });
+    TOKEN.as_deref()
+}
+
+/// Whether `request` carries the feed token, when one is set. Compared whole, so how long the
+/// refusal takes says nothing of how much of a guess was right.
+fn feed_token_given(request: &Request) -> bool {
+    let Some(token) = feed_token() else { return true };
+    let given = request
+        .headers
+        .get("authorization")
+        .and_then(|value| value.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map_or("", |(_, given)| given.trim());
+    given.len() == token.len() && given.bytes().zip(token.bytes()).fold(0, |differ, (a, b)| differ | (a ^ b)) == 0
+}
+
 fn listing(listed: Vec<(String, Option<String>, Option<String>, bool)>) -> Value {
     let items: Vec<Value> = listed
         .into_iter()
@@ -631,6 +654,10 @@ pub(super) fn handle(shared: &SharedRuntime, request: &Request, path: &str) -> R
     // Keep direct callers behind the same boundary as the socket dispatcher.
     if CONNECTION.with(std::cell::Cell::get).is_some_and(|(peer, _)| !source_peer(peer)) {
         return lock(shared).route(request);
+    }
+    if !feed_token_given(request) {
+        warning!("{} {} -- without this rex's REX_FEED_TOKEN", request.method, logged_path(path));
+        return answer(401, json!({"error": "this rex wants its REX_FEED_TOKEN as Authorization: Bearer <it>"}));
     }
     if let Some(rest) = path.strip_prefix("/rex/sources") {
         return sources(shared, request, rest.trim_matches('/'));

@@ -24036,6 +24036,9 @@ pub fn serve(options: RuntimeOptions) -> Result<(), String> {
             "OFF -- unclaimed: no client is served until the claim, taken only from this machine and its private networks (allowedNetworks)"
         }
     );
+    if feed::feed_token().is_some() {
+        info!("source API: takes only sources that send REX_FEED_TOKEN");
+    }
     // The LAN address, not the host name: the unclaimed gate refuses a claim addressed by name.
     info!(
         "rex on {}  machine={machine}  items={items}  parts={part_mode}",
