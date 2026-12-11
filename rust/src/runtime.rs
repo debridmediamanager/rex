@@ -8553,7 +8553,9 @@ impl Runtime {
             let response = self.unauthorized_route(&path, request);
             self.refused_for_token = true;
             // An unclaimed claim needs no token: what refused it is where it came from.
-            let why = if path == "/myplex/claim" && !self.gated() {
+            let why = if path == "/myplex/claim" && !self.gated() && !feed::feed_token_given(request) {
+                "with REX_FEED_TOKEN set a claim needs it as Authorization: Bearer <it>; or start rex with the code in REX_CLAIM"
+            } else if path == "/myplex/claim" && !self.gated() {
                 "a claim is taken only from this machine or its home network, addressed by rex's LAN IP (not a host name or a proxy)"
             } else if !self.gated() {
                 "not claimed yet: rex serves the Plex apps once it is claimed (docs/setup.md step 5)"
@@ -9205,13 +9207,16 @@ impl Runtime {
         // rex's own claim state, and a new claim for one plex.tv refuses the token of: what an
         // app on rex's own networks asks with no token, since the refused claim's lists none.
         if path == "/rex/claim" || (path == "/myplex/claim" && self.claim_refused()) {
-            return self.local_request(request);
+            return self.local_request(request) && feed::feed_token_given(request);
         }
         // An unclaimed server serves no client, only its claim (2026-10-19): with no claim it
         // has no token to ask Plex's agent with, so nothing it could show would have a name.
         // `--assert-claimed` is the suites' stand-in and keeps the unclaimed PMS's gate.
         if !self.gated() {
-            return (self.assert_claimed || path == "/myplex/claim") && self.local_request(request);
+            // Where the feed wants a token, a peer's address says nothing here either, and `Host` is
+            // the peer's own word: a stranger could claim it first.
+            let claiming = path == "/myplex/claim";
+            return (self.assert_claimed || claiming) && self.local_request(request) && (!claiming || feed::feed_token_given(request));
         }
         request_token(request, query).is_some_and(|value| self.token_admitted(value))
     }

@@ -35,13 +35,13 @@ def call(port, method, path, body=None, authorization=None):
         conn.close()
 
 
-def serve(token):
+def serve(token, *args):
     """A rex with REX_FEED_TOKEN as given, `None` without it."""
     os.environ.pop("REX_FEED_TOKEN", None)
     if token is not None:
         os.environ["REX_FEED_TOKEN"] = token
     port = free_port()
-    proc, log = start(port, "--assert-claimed")
+    proc, log = start(port, *(args or ("--assert-claimed",)))
     return port, proc, log
 
 
@@ -83,6 +83,17 @@ def main():
         check("rex support lists the sources with it", "sources.txt" in support(port), support(port))
         check("the log says sources need it, and not what it is",
               "REX_FEED_TOKEN" in output(log) and TOKEN not in output(log))
+    finally:
+        stop(proc)
+    # An unclaimed one: Docker Swarm's ingress hides a stranger's address and `Host` is their own word.
+    port, proc, log = serve(TOKEN, "--no-state")
+    try:
+        for label, authorization, wanted in (("without the token", None, 401), ("with a wrong one", "Bearer x", 401),
+                                             ("with it", "Bearer " + TOKEN, 400)):
+            got = call(port, "POST", "/myplex/claim", None, authorization)[0]
+            check("a claim by hand %s is a %d" % (label, wanted), got == wanted, got)
+        check("nor is rex's claim state read without it", call(port, "GET", "/rex/claim")[0] == 401
+              and call(port, "GET", "/rex/claim", None, "Bearer " + TOKEN)[0] == 200)
     finally:
         stop(proc)
     for label, token in (("unset", None), ("blank", "  ")):

@@ -623,7 +623,7 @@ pub(super) fn feed_token() -> Option<&'static str> {
 
 /// Whether `request` carries the feed token, when one is set. Compared whole, so how long the
 /// refusal takes says nothing of how much of a guess was right.
-fn feed_token_given(request: &Request) -> bool {
+pub(super) fn feed_token_given(request: &Request) -> bool {
     let Some(token) = feed_token() else { return true };
     let given = request
         .headers

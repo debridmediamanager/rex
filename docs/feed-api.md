@@ -61,7 +61,8 @@ block `/rex/` there, or set a feed token.
 answer 401 without it. Set it where a private address does not mean one of your own: a host that
 puts rex behind a reverse proxy, or Docker Swarm, where visitors from the internet reach rex from a
 private address. It adds to the rule above and opens nothing: a public peer is refused with it too.
-Each source must then send it: zurg's `rex_feed_token`, rex-addons' own `REX_FEED_TOKEN`.
+With it set, a claim by hand (`POST /myplex/claim`) needs it too; `REX_CLAIM`
+([setup, Docker](setup.md#docker)) does not. Each source must then send it: zurg's `rex_feed_token`, rex-addons' own `REX_FEED_TOKEN`.
 
 Forwarding rex's port for rex-direct, or letting it in over IPv6 ([setup step 7](setup.md#7-reach-it-from-outside-https-and-the-announce)), puts Plex's API on the
 internet, which needs a token once rex is claimed, but not the feed.
