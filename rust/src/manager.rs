@@ -629,9 +629,11 @@ impl Manager {
         argv
     }
 
-    /// The manager's environment without anyone's keys or `REX_STATE`, plus this server's.
+    /// The manager's environment without anyone's keys, `REX_STATE` or `REX_CLAIM`, plus this server's.
     fn environment(command: &mut Command, config: &Map<String, Value>) {
         command.env_remove("REX_STATE");
+        // One code claims one server: each of them would send the manager's to plex.tv.
+        command.env_remove("REX_CLAIM");
         for (field, variable) in SECRET_ENV {
             command.env_remove(variable);
             if let Some(value) = text(config, field) {
@@ -1665,6 +1667,13 @@ fn client(cli: &Cli, root: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_never_inherits_the_managers_claim_code() {
+        let mut command = Command::new("rex");
+        Manager::environment(&mut command, &Map::new());
+        assert!(command.get_envs().any(|(name, value)| name == "REX_CLAIM" && value.is_none()));
+    }
 
     #[test]
     fn the_page_links_the_guides_and_where_to_ask() {

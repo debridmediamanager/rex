@@ -302,6 +302,9 @@ An unclaimed server without `--token` serves no client (Ben, 2026-10-19): with n
 has no token to ask Plex's agent with. It answers the always-open paths (`/identity`, `/web`,
 the source API) and takes `POST /myplex/claim` only from its own networks, as an unclaimed PMS
 gates every request (`local_request`; findings, "The gate an unclaimed server keeps").
+`REX_CLAIM` (`plextv::claim_on_start`, 2026-12-11) is a claim code an unclaimed start redeems itself,
+for a hosted install whose owner only reaches rex through a proxy that gate refuses. Each code
+goes to plex.tv once: its hash is in `claim_state.json` (`tried_claim`) before it is sent.
 `--assert-claimed`, the suites' stand-in for a claim, keeps that gate for every route. rex reads
 no account token: `PLEX_TOKEN` is not read since 2026-10-19. An unclaimed server announces
 nothing: plex.tv applies a device PUT to the device that owns the token, so the 2026-09-11
@@ -597,6 +600,7 @@ python3 tests/test_perf_stream_levels.py    # a track's levels and lyrics found 
 python3 tests/test_manager.py               # rex manager end to end: create, start, crash restart, give-up, restore; starts its own
 python3 tests/test_concurrency.py           # barrier races, 32-thread load, backlog, --state kills, reaper, slow sockets; ~4 min
 python3 tests/test_plextv.py                # claim, announce, account import and restart against a LOCAL stub plex.tv
+python3 tests/test_startup_claim.py         # REX_CLAIM against that stub: claims once, never sends a code twice, never stops rex; ~1 min
 python3 tests/test_session_reaper.py        # Now Playing's 180 s + 30 s-tick reaper; ~3.5 min of wall clock
 python3 tests/test_paused_limit.py          # MinutesAllowedPaused ends a paused session through its timeline; ~70 s
 python3 tests/test_webhooks.py              # a claimed server posts the owner's plex.tv webhooks: play, pause, resume, scrobble, stop

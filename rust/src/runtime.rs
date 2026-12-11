@@ -24095,6 +24095,13 @@ pub fn serve(options: RuntimeOptions) -> Result<(), String> {
         let (runtime, tls_config) = (Arc::clone(&runtime), tls_config.clone());
         let _ = thread::Builder::new().name("accept-ipv6".to_string()).spawn(move || accept(listener6, runtime, tls_config));
     }
+    // Only a start with no claim: a claimed one's variable holds the code that claimed it. Off
+    // this thread, so a slow plex.tv holds up no connection.
+    let code = std::env::var("REX_CLAIM").map(|code| code.trim().to_string()).unwrap_or_default();
+    if !claim.claimed() && !code.is_empty() {
+        let runtime = Arc::clone(&runtime);
+        let _ = thread::Builder::new().name("rex-claim".to_string()).spawn(move || plextv::claim_on_start(&runtime, &code));
+    }
     accept(listener, runtime, tls_config);
     Ok(())
 }

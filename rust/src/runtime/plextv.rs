@@ -415,6 +415,9 @@ pub(crate) struct Claim {
     /// is waiting to. Memory only.
     pub suspected: Option<(std::time::Instant, Duration)>,
     pub suspect_pending: bool,
+    /// The SHA-256 of the last `REX_CLAIM` code sent to plex.tv (`claim_on_start`), which a
+    /// restart still carries and must not send again.
+    pub tried_claim: Option<String>,
 }
 
 pub(crate) type SharedClaim = Arc<Mutex<Claim>>;
@@ -444,6 +447,7 @@ impl Claim {
             refused_since: None,
             suspected: None,
             suspect_pending: false,
+            tried_claim: None,
         };
         if !claim.path.exists() {
             return claim;
@@ -477,6 +481,7 @@ impl Claim {
                 uuids.sort();
                 uuids.dedup();
                 claim.feature_uuids = uuids;
+                claim.tried_claim = optional_string(state.get("tried_claim"));
                 claim.account_id = state.get("account_id").and_then(Value::as_i64);
                 claim.view_state_cursor = optional_string(state.get("view_state_cursor"));
                 let mut tokens = state
@@ -523,15 +528,16 @@ impl Claim {
         self.token.as_deref().is_some_and(|token| !token.is_empty())
     }
 
-    /// `json.dump` of the state, in its key order and separators, then `chmod 0600`.
-    fn save(&self) {
+    /// `json.dump` of the state, in its key order and separators, then `chmod 0600`. Whether it
+    /// was written.
+    fn save(&self) -> bool {
         let string = |value: &Option<String>| {
             value
                 .as_ref()
                 .map_or_else(|| "null".to_string(), |text| python_json_string(text))
         };
         let document = format!(
-            "{{\"machine\": {}, \"version\": {}, \"token\": {}, \"owner\": {}, \"email\": {}, \"feature_uuids\": [{}], \"account_id\": {}, \"view_state_cursor\": {}, \"access_tokens\": [{}]{}}}",
+            "{{\"machine\": {}, \"version\": {}, \"token\": {}, \"owner\": {}, \"email\": {}, \"feature_uuids\": [{}], \"account_id\": {}, \"view_state_cursor\": {}, \"access_tokens\": [{}]{}{}}}",
             python_json_string(&self.machine),
             python_json_string(&self.version),
             string(&self.token),
@@ -561,14 +567,18 @@ impl Claim {
                     )
                 )
             },
+            self.tried_claim
+                .as_ref()
+                .map_or_else(String::new, |tried| format!(", \"tried_claim\": {}", python_json_string(tried))),
         );
         // The claim holds the server's token: owner-only from its first byte, and whole or as
         // it was -- a claim cut short by a crash is a server to claim again, the exchange that
         // reset the account's tokens on 2026-09-11.
         let result = crate::platform::write_atomic(&self.path, document.as_bytes(), true);
-        if let Err(message) = result {
+        if let Err(message) = &result {
             error!("could not persist claim state: {message}");
         }
+        result.is_ok()
     }
 
     /// `Claim._headers`, in its order.
@@ -2879,6 +2889,45 @@ impl super::Runtime {
         }
         true
     }
+}
+
+/// `REX_CLAIM`: the claim code an unclaimed start redeems by itself, for a container whose setup
+/// page takes an environment variable but whose owner cannot reach rex from its own networks
+/// (`local_request` refuses a claim through a reverse proxy).
+///
+/// Each code goes to plex.tv once, ever. The variable outlives the code by months and a container
+/// restarts on its own, and repeated exchanges are what reset the account's tokens on 2026-09-11:
+/// so the attempt is written down before it is made, and a code whose attempt cannot be written
+/// down is not sent. However it ends rex runs on, as an exit would be restarted into this again.
+pub(super) fn claim_on_start(runtime: &SharedRuntime, code: &str) {
+    use sha2::{Digest, Sha256};
+    if !code.starts_with("claim-") {
+        warning!("REX_CLAIM is not a claim code, so rex stays unclaimed: copy one from https://www.plex.tv/claim, it starts with claim-");
+        return;
+    }
+    let (claim, placeholder) = {
+        let guard = runtime.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        (Arc::clone(&guard.plextv.claim), super::placeholder_machine(&guard.machine))
+    };
+    if placeholder {
+        warning!("REX_CLAIM is not used: the catalog's machineIdentifier is a placeholder; seed a new catalog with rex catalog --seed");
+        return;
+    }
+    let digest = format!("{:x}", Sha256::digest(code.as_bytes()));
+    {
+        let mut state = claim.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.tried_claim.as_deref() == Some(&digest) {
+            warning!("REX_CLAIM holds a code rex already used, so rex stays unclaimed: copy a new one from https://www.plex.tv/claim and start rex with it within five minutes");
+            return;
+        }
+        state.tried_claim = Some(digest);
+        if !state.save() {
+            error!("REX_CLAIM is not used: rex could not write claim_state.json, where a claim is kept");
+            return;
+        }
+    }
+    info!("claiming with the code in REX_CLAIM");
+    finish_claim(runtime, code, "");
 }
 
 /// The half of `do_claim` that talks to plex.tv, run by `handle_connection` after the

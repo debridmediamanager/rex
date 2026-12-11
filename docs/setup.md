@@ -540,7 +540,11 @@ The address you give each source (step 6) and the claim (step 5) are unchanged w
 rex knows only the container's address), rename the server in Plex's Settings (it is named
 after the container's ID), and claim from the Docker host with `curl -X POST "http://localhost:32400/myplex/claim?token=claim-xxxxxxxxxxxx"`:
 a claim addressed to the host's LAN IP reaches rex at the container's own address, and rex
-refuses a `Host` that is not the address it reached. Apps then find rex only once it is claimed, and
+refuses a `Host` that is not the address it reached. Where you cannot run that `curl`, such as on a
+host with only a web page for its apps, put a fresh code in the environment instead, as `REX_CLAIM`:
+an unclaimed rex claims itself with it as it starts, so start rex within five minutes of copying it.
+It sends each code to plex.tv once, whatever the answer, and ignores it once claimed; `docker logs rex`
+says how it went, and a new attempt needs a new code and a restart. Apps then find rex only once it is claimed, and
 rex must still reach the address each source registers. The image carries jellyfin-ffmpeg and, on amd64,
 Intel's OpenCL runtime for HDR, and rex finds them on its own; `devices` hands it the GPU (an
 NVIDIA card needs the NVIDIA container toolkit and `gpus: all` instead; untested). rex saves its state on `docker stop`.
