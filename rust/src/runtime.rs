@@ -716,6 +716,9 @@ pub struct Runtime {
     /// (`artwork::agent_urls`): asked of Plex's agent again when the fetch fails
     /// (`artwork::ask_agent_again`).
     pending_image_row: Option<(String, String)>,
+    /// The show whose theme music `pending_image` is, as its agent is asked for the url it signs
+    /// for it now (`PlexMeta::theme`): the agent, the library's language and the show's agent id.
+    pending_theme: Option<(Arc<plexmeta::PlexMeta>, String, String)>,
     /// Rows a Refresh Metadata asks Plex's agent about again (a show's seasons with it), whose
     /// frames wait for the answers (`artwork::ask_agent_again`).
     pending_agent_artwork: Vec<String>,
@@ -1079,6 +1082,7 @@ impl Runtime {
             pending_artifact: None,
             pending_image: None,
             pending_image_row: None,
+            pending_theme: None,
             pending_agent_artwork: Vec::new(),
             agent_artwork_asked: HashMap::new(),
             pending_ultrablur: None,
@@ -20020,7 +20024,11 @@ impl Runtime {
                     // version and bare, ranged and HEAD alike, marked a local asset.
                     None if stored.starts_with("https://") || stored.starts_with("http://") => {
                         self.pending_image = Some(stored.to_string());
-                        self.pending_image_row = Some((key.to_string(), artwork::agent_urls(row)));
+                        let show = artwork::agent_id(row).filter(|(kind, _)| tail[0] == "theme" && *kind == "show");
+                        match (show, self.plex.clone()) {
+                            (Some((_, id)), Some(plex)) => self.pending_theme = Some((plex, self.row_language(row), id.to_string())),
+                            _ => self.pending_image_row = Some((key.to_string(), artwork::agent_urls(row))),
+                        }
                         let mut response = Response::bytes(200, if tail[0] == "theme" { "audio/mpeg3" } else { "image/jpeg" });
                         for (name, value) in [("X-Plex-Local-Asset", "1"), ("Cache-Control", "no-cache"), ("Accept-Ranges", "bytes"), (TYPED_MARK, "1")] {
                             response.headers.push((name.to_string(), value.to_string()));
@@ -24684,6 +24692,7 @@ fn handle_connection<S: Read + Write + PollRead>(
             guard.pending_artifact = None;
             guard.pending_image = None;
             guard.pending_image_row = None;
+            guard.pending_theme = None;
             guard.pending_ultrablur = None;
             guard.pending_claim = None;
             guard.pending_subtitle_read = None;
@@ -24775,6 +24784,7 @@ fn handle_connection<S: Read + Write + PollRead>(
             let claim = guard.pending_claim.take();
             let artifact = guard.pending_artifact.take().map(|(artifact, seek, kind)| (Arc::clone(&guard.analysis_jobs), artifact, seek, kind));
             let image_row = guard.pending_image_row.take();
+            let theme = guard.pending_theme.take();
             let refreshed = std::mem::take(&mut guard.pending_agent_artwork);
             if !refreshed.is_empty() {
                 artwork::spawn_ask_agent_again(&runtime, refreshed, None);
@@ -24854,7 +24864,9 @@ fn handle_connection<S: Read + Write + PollRead>(
             let mut response = match (image, claim) {
                 (_, Some(token)) => plextv::finish_claim(&runtime, &token, &request.target),
                 (Some((url, from_source)), _) if response.status == 200 && response.body.is_empty() && response.doc.is_none() => {
-                    let served = serve_remote_image(response, &url, from_source.as_deref());
+                    let read = |url: &str| Some(serve_remote_image(response.clone(), url, None)).filter(|served| served.status == 200);
+                    let signed = theme.and_then(|(plex, language, id)| plex.theme(&language, &id, read));
+                    let served = signed.unwrap_or_else(|| serve_remote_image(response.clone(), &url, from_source.as_deref()));
                     if let Some((key, urls)) = image_row.filter(|_| served.status == 404) {
                         artwork::spawn_ask_agent_again(&runtime, vec![key], Some(urls));
                     }

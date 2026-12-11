@@ -15,7 +15,9 @@ reference stores the agent's original title for 474 of its 1,541 matched films).
 The first leg pushes the three titles as their source placed them. The second starts on rows an
 older rex described (`fixtures/agent_description_rows.json`, read from its state file after the
 same push), which a start gives what it dropped from the answers it kept. The theme, logo and
-square-art bytes are fetched from Plex's hosts; offline those checks skip.
+square-art bytes are fetched from Plex's hosts; offline those checks skip. The theme's are too no
+longer: since 2026-12-10 its host answers only a url Plex's agent signs for an account that day
+(`test_refresh_artwork.py` drives that), and a rex with no claim has none.
 
     python3 tests/test_agent_description.py
 """
@@ -283,12 +285,7 @@ def described(label, server, bytes_too=True):
     if not online():
         print("SKIP  %s: theme, logo and square-art bytes (Plex's hosts unreachable)" % label)
         return
-    theme = "/library/metadata/%s/theme/%s" % (rex["show"], show.get("theme", "/1").rsplit("/", 1)[1])
     for method, path, headers, ref_path in (
-            ("GET", theme, {"Range": "bytes=0-"}, "/library/metadata/6/theme/" + VERSIONS["show"]),
-            ("GET", theme, {}, "/library/metadata/6/theme/" + VERSIONS["show"]),
-            ("HEAD", theme, {}, "/library/metadata/6/theme/" + VERSIONS["show"]),
-            ("GET", "/library/metadata/%s/theme" % rex["show"], {}, "/library/metadata/6/theme"),
             ("GET", "/library/metadata/%s/clearLogo/1" % rex["show"], {}, "/library/metadata/6/clearLogo/" + VERSIONS["show"]),
             ("GET", "/library/metadata/%s/squareArt/1" % rex["show"], {}, "/library/metadata/6/squareArt/" + VERSIONS["show"]),
             ("GET", "/library/metadata/%s/squareArt" % rex["film"], {}, "/library/metadata/1/squareArt"),

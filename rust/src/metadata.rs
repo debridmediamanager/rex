@@ -411,6 +411,17 @@ pub fn ratings(title: &Value, kind: &str) -> [(&'static str, Option<Value>); 5] 
     [("rating", rating), ("ratingImage", image), ("audienceRating", audience), ("audienceRatingImage", audience_image), ("Rating", list)]
 }
 
+/// A theme's url without its signature. Since 2026-12-10 Plex serves a theme only at the url its
+/// agent signed for the day (`?verify=<a day's second>-<hmac>`), a 403 at any other, the older
+/// `<tvdb id>.mp3` included: kept whole it would be dead within days, and a new artwork, its path
+/// and `updatedAt` moved, at every answer. `PlexMeta::theme` asks for a signed one when it is read.
+pub(crate) fn unsigned(theme: &Value) -> Value {
+    match theme.as_str().and_then(|url| url.split_once("?verify=")) {
+        Some((url, _)) => Value::from(url),
+        None => theme.clone(),
+    }
+}
+
 /// What Plex's agent says of a title beside its name, summary and artwork, which rex dropped until
 /// 2026-11-04: a film's and a show's theme music, clear logo and square art (served at the row's
 /// own `theme`, `clearLogo` and `squareArt` paths) and original title; a film's and an episode's
@@ -421,7 +432,7 @@ pub fn agent_fields(title: &Value, kind: &str) -> Vec<(&'static str, Option<Valu
     let mut fields = Vec::new();
     if kind != "episode" {
         fields.extend([
-            ("_theme_url", said(title, "theme").cloned()),
+            ("_theme_url", said(title, "theme").map(unsigned)),
             ("_clearLogo_url", image(title, "clearLogo")),
             ("_squareArt_url", image(title, "backgroundSquare")),
             ("originalTitle", said(title, "originalTitle").cloned()),

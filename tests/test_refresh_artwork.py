@@ -82,6 +82,11 @@ def stored(instance, key, kind):
     return next((row.get("key") for row in listed if row.get("provider") == "tmdb"), None)
 
 
+def themes(instance, key):
+    status, body = call(instance, "GET", "/library/metadata/%s/themes" % key, token=SERVER_TOKEN)
+    return [row.get("key") for row in ((body or {}).get("MediaContainer") or {}).get("Metadata") or []] if status == 200 else status
+
+
 def detail(instance, key):
     status, body = call(instance, "GET", "/library/metadata/%s" % key, token=SERVER_TOKEN)
     return ((body or {}).get("MediaContainer") or {}).get("Metadata", [{}])[0] if status == 200 else {}
@@ -228,6 +233,29 @@ def main():
               after["season art"] == before["season art"] and after["episode"] == before["episode"], (before, after))
         check("(d) and the show's theme, at a new path", theme and detail(instance, show).get("theme") not in (None, theme),
               (theme, detail(instance, show).get("theme")))
+        # Since 2026-12-10 Plex's agent signs a theme's url anew each day and its host answers no other.
+        signed = DEAD % "theme-signed"
+        stub.items["5d9c08353c3f87001f34a531"]["theme"] = signed + "?verify=1796947200-day1"
+        call(instance, "PUT", "/library/metadata/%s/refresh" % show, token=SERVER_TOKEN)
+        listed = wait_for(lambda: themes(instance, show) == [signed] and [signed], 10)
+        check("(d) a signed theme is kept without its signature", listed, themes(instance, show))
+        time.sleep(1.2)  # the refresh's stamp lands in this second, the next one's would be another
+        held = detail(instance, show)
+        stub.items["5d9c08353c3f87001f34a531"]["theme"] = signed + "?verify=1797033600-day2"
+        asks = asked_for(stub, "5d9c08353c3f87001f34a531")
+        call(instance, "PUT", "/library/metadata/%s/refresh" % show, token=SERVER_TOKEN)
+        wait_for(lambda: asked_for(stub, "5d9c08353c3f87001f34a531") > asks, 10)
+        time.sleep(1.5)
+        moved = {field: (held.get(field), detail(instance, show).get(field)) for field in ("theme", "thumb", "updatedAt")}
+        check("(d) and the next day's signature is no new artwork", all(was == now for was, now in moved.values()), moved)
+        asks = asked_for(stub, "5d9c08353c3f87001f34a531")
+        status = call(instance, "GET", held.get("theme") or "/x", token=SERVER_TOKEN)[0]
+        check("(d) a theme is read at the url the agent signs for it then",
+              "ARTWORK fetch %s?verify=1797033600-day2" % signed in instance.output() and status == 404
+              and asked_for(stub, "5d9c08353c3f87001f34a531") == asks + 1, (status, asked_for(stub, "5d9c08353c3f87001f34a531") - asks))
+        call(instance, "GET", held.get("theme") or "/x", token=SERVER_TOKEN)
+        check("(d) and one that fails is not asked for on every view",
+              asked_for(stub, "5d9c08353c3f87001f34a531") == asks + 1, asked_for(stub, "5d9c08353c3f87001f34a531") - asks)
         # The season's poster as it is, its background another: the copy of the show's it keeps is not its own.
         stub.items["5d9c0996e264b7001fc52f30"]["art"] = DEAD % "season-art-2"
         call(instance, "PUT", "/library/metadata/%s/refresh" % season, token=SERVER_TOKEN)

@@ -92,6 +92,8 @@ pub(crate) struct PlexMeta {
     claim: super::plextv::SharedClaim,
     cache_path: PathBuf,
     cache: DiskCache,
+    /// By a show's agent id, the theme url that last answered, or none and when it failed (`theme`).
+    themes: Mutex<HashMap<String, (Option<String>, i64)>>,
 }
 
 impl std::fmt::Debug for PlexMeta {
@@ -130,7 +132,7 @@ fn python_json(value: &Value) -> String {
 
 impl PlexMeta {
     pub(super) fn new(claim: super::plextv::SharedClaim, cache_path: PathBuf) -> Self {
-        Self { claim, cache: DiskCache::open(&cache_path), cache_path }
+        Self { claim, cache: DiskCache::open(&cache_path), cache_path, themes: Mutex::default() }
     }
 
     /// The agent as a library whose `language` is this asks it.
@@ -230,7 +232,11 @@ impl PlexMeta {
         let held = held.as_ref().and_then(|children| children.get("Metadata")).and_then(Value::as_array).cloned().unwrap_or_default();
         let held = held.into_iter().filter(|row| row.get("type").and_then(Value::as_str) == Some("episode"));
         let mut changed = HashSet::new();
-        for row in std::iter::once(own).chain(held) {
+        for mut row in std::iter::once(own).chain(held) {
+            // Signed anew each day, which is no change of the title's.
+            if let Some(theme) = row.get_mut("theme") {
+                *theme = crate::metadata::unsigned(theme);
+            }
             let Some(guid) = row.get("guid").and_then(Value::as_str).map(str::to_string) else {
                 continue;
             };
@@ -245,6 +251,28 @@ impl PlexMeta {
             }
         }
         Some(Some((title, changed)))
+    }
+
+    /// What `fetch` reads of a show's theme music at the url the agent signs for it now
+    /// (`metadata::unsigned`): the one that last answered, else a new one asked for. One that
+    /// fails is not asked for again for ten minutes, as the agent may be down or have none.
+    pub(super) fn theme<T>(&self, language: &str, id: &str, fetch: impl Fn(&str) -> Option<T>) -> Option<T> {
+        let themes = || self.themes.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept = themes().get(id).cloned();
+        match kept {
+            Some((Some(url), _)) => {
+                if let Some(read) = fetch(&url) {
+                    return Some(read);
+                }
+            }
+            Some((None, failed)) if now() - failed < 600 => return None,
+            _ => {}
+        }
+        let answer = self.call(language, "GET", &format!("/library/metadata/{id}"), None, true, false);
+        let url = answer.as_ref().and_then(|answer| answer.pointer("/MediaContainer/Metadata/0/theme")?.as_str()).filter(|url| !url.is_empty());
+        let read = url.and_then(&fetch);
+        themes().insert(id.to_string(), (url.filter(|_| read.is_some()).map(str::to_string), now()));
+        read
     }
 
     /// `keep`: the answer is kept under its request's key (`title_now` keeps each title it holds itself).
