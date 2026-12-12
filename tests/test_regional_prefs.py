@@ -9,6 +9,7 @@ import sys
 import time
 
 from server_command import server_command
+from test_ports import free_port
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,15 +17,8 @@ ROOT = os.environ.get("REX_TEST_ROOT", os.path.dirname(HERE))
 CATALOGUE = os.environ.get("REX_REGIONAL_PREFS_FIXTURE",
                            os.path.join(ROOT, "data", "regional_server_prefs.json"))
 BASE_PREFS = os.path.join(ROOT, "data", "server_prefs.json")
-VERSION_142_OMITS = {"AllowLegacyAgents", "CLDriver"}
-
-
-def free_port():
-    probe = socket.socket()
-    probe.bind(("127.0.0.1", 0))
-    port = probe.getsockname()[1]
-    probe.close()
-    return port
+RETIRED = {"GenerateBIFKeyframesOnly", "GenerateBIFFrameInterval"}
+OMITTED = {"AllowLegacyAgents", "CLDriver"}
 
 
 def fetch(port, language):
@@ -51,13 +45,15 @@ def main():
     if (set(catalogues) != {"pt-BR", "hu-HU"}
             or aliases != {"pt-PT": "pt-BR"}
             or any(len(rows) != 174 for rows in catalogues.values())
-            or any([row["id"] for row in rows] != base_order
+            or len(base_order) != 172
+            or any({row["id"] for row in rows} - set(base_order) != RETIRED
+                   or [row["id"] for row in rows if row["id"] not in RETIRED] != base_order
                    for rows in catalogues.values())):
         print("FAIL regional fixture is not two complete ordered 174-row catalogues")
         return 1
 
     expected_order = [identity for identity in base_order
-                      if identity not in VERSION_142_OMITS]
+                      if identity not in OMITTED]
     base_by_id = {row["id"]: row for row in base}
     languages = ("pt-BR", "pt-PT", "hu-HU")
     port = free_port()
@@ -92,7 +88,7 @@ def main():
             if status != 200:
                 failures.append((language, "status", status, 200))
                 continue
-            if list(body) != ["size", "Setting"] or body.get("size") != 172:
+            if list(body) != ["size", "Setting"] or body.get("size") != len(expected_order):
                 failures.append((language, "root", list(body), body.get("size")))
             if [row.get("id") for row in rows] != expected_order:
                 failures.append((language, "row-order", len(rows), len(expected_order)))
@@ -111,8 +107,8 @@ def main():
 
         if documents.get("pt-BR") != documents.get("pt-PT"):
             failures.append(("pt-BR/pt-PT", "documents differ"))
-        if cells != 1122:
-            failures.append(("denominator", cells, 1122))
+        if cells != 1110:
+            failures.append(("denominator", cells, 1110))
         if failures:
             print("FAIL %d regional prefs differences across %d exact cells"
                   % (len(failures), cells))
@@ -120,7 +116,7 @@ def main():
                 print("  %r" % (failure,))
             return 1
         print("PASS 3/3 regional prefs documents: 174 captured rows each, "
-              "172 version-1.42 rows served, 1,122 exact localisable cells")
+              "170 current rows served, 1,110 exact localisable cells")
         return 0
     finally:
         proc.kill()
