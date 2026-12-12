@@ -2,7 +2,9 @@
 """Exercise WAN limits through real non-loopback connections and recorded grants."""
 import concurrent.futures
 import http.server
+import io
 import json
+import zipfile
 import os
 import shutil
 import socket
@@ -75,6 +77,18 @@ def main():
         assert part(OWNER, "alpha") == (206, BODY[:8])
         # Neither client location=lan nor a forged forwarding hop can turn a WAN peer into LAN.
         assert part(OWNER, "beta")[0] == 503
+        # Replay against the recorded owner grant while the first stream holds its slot.
+        code, _ = request(OWNER, "beta", "/video/:/transcode/universal/decision",
+                          [("path", "/library/metadata/1"), ("directPlay", "1"),
+                           ("hasMDE", "1"), ("mediaIndex", "0"), ("partIndex", "0"), ("X-Plex-Client-Profile-Name", "Roku")])
+        assert code == 503, code
+        status, archive = local_ask(server, OWNER, "/diagnostics/logs")
+        assert status == 200
+        logs = zipfile.ZipFile(io.BytesIO(archive)).read("Plex Media Server.log").decode()
+        report = json.loads(logs.rsplit("PLAYBACK decision ", 1)[1].splitlines()[0])
+        assert report["decision"] == "playback denied", report
+        assert report["why"] == "rex: WAN per-user stream limit reached", report
+        assert report["otherDirectPlayVersions"] is None
         # Same device and raw session identifier, different account: a separate allowance.
         assert part(SHARED, "alpha") == (206, BODY[:8])
         stop(OWNER, "alpha")

@@ -20,6 +20,14 @@ fn known_codec(value: &str) -> Option<&str> {
                 | "dts"
                 | "truehd"
                 | "opus"
+                | "mp2"
+                | "mpeg1video"
+                | "wmav2"
+                | "wmv2"
+                | "wmv3"
+                | "pcm_bluray"
+                | "eia_608"
+                | "prores"
                 | "mp3"
                 | "flac"
                 | "vorbis"
@@ -120,7 +128,7 @@ fn describe(query: &Params, media: &Value, profile: &decision::Profile) -> Value
         "requestedMedia":query.get("mediaIndex").and_then(|v|v.parse::<i64>().ok()),
         "requestedPart":query.get("partIndex").and_then(|v|v.parse::<i64>().ok()),
         "mediaId":number(media.get("id")),"partId":number(part.get("id")),
-        "container":media["container"].as_str().filter(|c| matches!(*c,"mkv"|"mp4"|"avi"|"mpegts"|"mov"|"webm"|"m4v"|"hls"|"asf"|"mpeg")),
+        "container":media["container"].as_str().filter(|c| matches!(*c,"mkv"|"mp4"|"avi"|"mpegts"|"mov"|"webm"|"m4v"|"hls"|"asf"|"mpeg"|"ogg"|"wtv"|"rm"|"dv")),
         "profileFormatsForContainer":formats(profile, media),
         "video":codec(media.get("videoCodec")),"height":number(media.get("height")),
         "audio":track(decision::evaluated_audio(media)),"subtitle":track(sub),
@@ -142,6 +150,29 @@ fn reason(text: Option<&str>, mde: bool) -> &'static str {
         Some(s) if s.contains("audio enhancement") => "audio processing requested",
         Some(s) if s.contains("WAN bitrate") => "server WAN bitrate limit",
         Some(s) if s.contains("HLS playlist") => "source is a playlist",
+        Some(s) if s.contains("audio.bitrate limitation applies:") && s.contains(" < ") => {
+            "below the profile minimum audio bitrate"
+        }
+        Some(s) if s.contains("audio.channels limitation applies:") => {
+            "profile audio channel restriction"
+        }
+        Some(s) if s.contains("video.width limitation applies:") => {
+            "profile video width restriction"
+        }
+        Some(s) if s.contains("video.height limitation applies:") => {
+            "profile video height restriction"
+        }
+        Some(s) if s.contains("video.level limitation applies:") => "unsupported video level",
+        Some(s) if s.contains("video.profile limitation applies:") => "unsupported video profile",
+        Some(s) if s.contains("video.bitDepth limitation applies:") => {
+            "unsupported video bit depth"
+        }
+        Some(s) if s.contains("part.optimizedForStreaming limitation applies:") => {
+            "profile requires streaming optimization"
+        }
+        Some(s) if s.contains("subtitle codec none") => {
+            "profile cannot play this track combination directly"
+        }
         Some(s) if s.contains("subtitle") => "profile cannot play the selected subtitles directly",
         Some(s) if s.contains("audio stream") => "profile cannot select that audio track directly",
         Some(s) if s.contains("audio codec") => "profile does not support this audio combination",
@@ -188,6 +219,7 @@ impl Runtime {
         refusal: Option<&str>,
         plan: Option<&universal::Plan>,
         capped: bool,
+        denied: Option<super::limits::AdmissionError>,
     ) {
         let Some(base) = decision::resolve(&self.decision_profiles, name) else {
             return;
@@ -220,9 +252,11 @@ impl Runtime {
                 report[k] = Value::Null;
             }
         }
-        report["why"] = json!(reason(refusal, mde));
+        report["why"] = json!(denied.map_or_else(|| reason(refusal, mde), |e| e.reason()));
         report["serverMaxKbps"] = json!(self.stream_bitrate_limit(query));
-        report["decision"] = if capped {
+        report["decision"] = if denied.is_some() {
+            json!("playback denied")
+        } else if capped {
             json!("server conversion limit")
         } else if let Some(plan) = plan {
             plan.playback_summary()
@@ -233,7 +267,7 @@ impl Runtime {
         };
         let disabled =
             query.get("directPlay").is_some_and(|s| s == "0") || self.processing_requested(query);
-        report["otherDirectPlayVersions"] = if mde || disabled {
+        report["otherDirectPlayVersions"] = if denied.is_some() || mde || disabled {
             Value::Null
         } else {
             let matches = versions
@@ -255,6 +289,33 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn measured_refusals_do_not_blame_unselected_subtitles_or_a_video_cap() {
+        let rows: Value =
+            serde_json::from_str(include_str!("../../../tests/fixtures/decisions/rows.json"))
+                .unwrap();
+        let mut seen = [0; 3];
+        for line in include_str!("../../../tests/fixtures/decisions/cells.jsonl").lines() {
+            let cell: Value = serde_json::from_str(line).unwrap();
+            let Some(index) = cell["text"].as_u64() else {
+                continue;
+            };
+            let text = rows["texts"][index as usize].as_str().unwrap();
+            let why = reason(Some(text), false);
+            if text.contains("subtitle codec none") {
+                assert!(!why.contains("subtitle"));
+                seen[0] += 1;
+            } else if text.contains("audio.bitrate limitation applies:") && text.contains(" < ") {
+                assert_eq!(why, "below the profile minimum audio bitrate");
+                seen[1] += 1;
+            } else if text.contains("video.width limitation applies:") {
+                assert_eq!(why, "profile video width restriction");
+                seen[2] += 1;
+            }
+        }
+        assert!(seen.into_iter().all(|n| n > 0));
+    }
+
     #[test]
     fn compatible_copy_must_meet_the_request_limits() {
         let profiles =
