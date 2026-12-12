@@ -89,6 +89,16 @@ def stop(proc):
 def unclaimed(port):
     """A plain unclaimed server: its claim through the measured gate, no client route at all."""
     local = "127.0.0.1"
+    conn = http.client.HTTPConnection(local, port, timeout=15)
+    try:
+        conn.request("GET", "/web/index.html")
+        response = conn.getresponse()
+        page = response.read().decode()
+        check("landing page shows the claim command on the listening port",
+              response.status == 200 and ":%d/myplex/claim?token=" % port in page
+              and "REX_FEED_TOKEN" not in page, port)
+    finally:
+        conn.close()
     for path in ("/library/sections", "/:/prefs", "/status/sessions", "/hubs"):
         check("unclaimed, loopback is refused %s" % path, status(local, port, path) == 401)
     check("unclaimed, a forwarded private client is refused the library",

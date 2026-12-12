@@ -22785,7 +22785,7 @@ impl Runtime {
             // People open :32400/web out of habit; rex has no web app, so say where to go.
             if matches!(segments, [] | ["index.html"]) {
                 let mut response = Response::bytes(200, "text/html; charset=utf-8");
-                response.body = web_landing(self.claimed()).into_bytes();
+                response.body = web_landing(self.claimed(), self.private_port, feed::feed_token().is_some()).into_bytes();
                 return response;
             }
             return Response::error(404, "rex: not found");
@@ -22833,16 +22833,17 @@ impl Runtime {
 }
 
 /// The page `/web` answers when rex has no `--web-root`: rex ships no web app of its own.
-fn web_landing(claimed: bool) -> String {
+fn web_landing(claimed: bool, port: u16, feed_token_required: bool) -> String {
     let next = if claimed {
         "<p>This rex is claimed. Open it in a Plex app signed in to an account it is shared with, or in a \
          browser at <a href=\"https://app.plex.tv\">app.plex.tv</a> once rex has an HTTPS address \
-         (rex-direct, docs/setup.md step 7).</p>"
+         (rex-direct, docs/setup.md step 7).</p>".to_string()
     } else {
-        "<p>This rex is not claimed yet, so no Plex app can use it. Copy a code from \
+        let header = if feed_token_required { r#" -H "Authorization: Bearer $REX_FEED_TOKEN""# } else { "" };
+        format!("<p>This rex is not claimed yet, so no Plex app can use it. Copy a code from \
          <a href=\"https://www.plex.tv/claim\">plex.tv/claim</a> and send it from this network:</p>\
-         <pre>curl -X POST \"http://&lt;rex's LAN IP&gt;:32400/myplex/claim?token=&lt;code&gt;\"</pre>\
-         <p>Step by step: docs/setup.md step 5.</p>"
+         <pre>curl -X POST{header} \"http://&lt;rex's LAN IP&gt;:{port}/myplex/claim?token=&lt;code&gt;\"</pre>\
+         <p>Step by step: docs/setup.md step 5.</p>")
     };
     format!(
         "<!doctype html><html lang=en><head><meta charset=utf-8>\
@@ -30397,7 +30398,7 @@ mod web_landing_tests {
     #[test]
     fn the_landing_page_links_the_guides_and_where_to_ask() {
         for claimed in [false, true] {
-            let page = web_landing(claimed);
+            let page = web_landing(claimed, 32400, false);
             assert!(page.contains("https://notes.debridmediamanager.com/rex/"), "{page}");
             assert!(page.contains("https://discord.com/invite/7u4YjMThXP"), "{page}");
         }

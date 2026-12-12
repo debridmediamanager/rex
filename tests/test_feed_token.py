@@ -88,6 +88,9 @@ def main():
     # An unclaimed one: Docker Swarm's ingress hides a stranger's address and `Host` is their own word.
     port, proc, log = serve(TOKEN, "--no-state")
     try:
+        status, page = call(port, "GET", "/web/index.html")
+        check("claim instructions include the required bearer header without its value",
+              status == 200 and 'Authorization: Bearer $REX_FEED_TOKEN' in page and TOKEN not in page)
         for label, authorization, wanted in (("without the token", None, 401), ("with a wrong one", "Bearer x", 401),
                                              ("with it", "Bearer " + TOKEN, 400)):
             got = call(port, "POST", "/myplex/claim", None, authorization)[0]
