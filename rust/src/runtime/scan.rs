@@ -440,13 +440,14 @@ impl Runtime {
     /// A server setting as `/:/prefs` reports it: a write, else the captured value.
     pub(super) fn server_pref(&self, id: &str) -> Option<Value> {
         self.prefs.get(id).cloned().or_else(|| {
-            load_json_sidecar(&self.catalog_path, "server_prefs.json")
-                .and_then(|rows| rows.as_array().cloned())
-                .and_then(|rows| {
-                    rows.into_iter()
-                        .find(|row| row.get("id").and_then(Value::as_str) == Some(id))
-                })
-                .and_then(|row| row.get("value").cloned())
+            // Even /identity reads LanNetworksBandwidth under the runtime lock.
+            // Copying all 172 settings twice held readers behind concurrent ratings.
+            shared_json_sidecar(&self.catalog_path, "server_prefs.json")?
+                .as_array()?
+                .iter()
+                .find(|&row| row.get("id").and_then(Value::as_str) == Some(id))?
+                .get("value")
+                .cloned()
         })
     }
 
@@ -1667,6 +1668,36 @@ mod tests {
         assert_eq!(field(&runtime, "112196", "guid"), "plex://season/76543210fedcba9876543210");
         assert_eq!(field(&runtime, "112196", "_poster_url"), poster);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_server_preference_costs_less_than_copying_all_the_settings() {
+        // Every /identity reads LanNetworksBandwidth under the same lock as a rating.
+        // Compare with the cost on this machine of copying the recorded settings once.
+        let mut runtime = Runtime::load(RuntimeOptions {
+            catalog: PathBuf::from("../tests/catalog_ui.json"),
+            state: Some(PathBuf::new()),
+            ..RuntimeOptions::default()
+        }).unwrap();
+        let id = "LanNetworksBandwidth";
+        let document = shared_json_sidecar(&runtime.catalog_path, "server_prefs.json").unwrap();
+        let setting = document.as_array().unwrap().iter().find(|row| row["id"] == id).unwrap();
+        assert_eq!(runtime.server_pref(id).as_ref(), setting.get("value"));
+        let fastest = |read: &dyn Fn() -> Value| {
+            (0..3).map(|_| {
+                let start = std::time::Instant::now();
+                for _ in 0..20 {
+                    std::hint::black_box(read());
+                }
+                start.elapsed()
+            }).min().unwrap()
+        };
+        let single = fastest(&|| runtime.server_pref(id).unwrap());
+        let all = fastest(&|| (*document).clone());
+        assert!(single * 2 < all, "one setting {single:?}, whole table {all:?}");
+        runtime.prefs.insert(id.into(), json!("10.0.0.0/8"));
+        assert_eq!(runtime.server_pref(id), Some(json!("10.0.0.0/8")));
+        assert_eq!(runtime.server_pref("missing-setting"), None);
     }
 
     #[test]
