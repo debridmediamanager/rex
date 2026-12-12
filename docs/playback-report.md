@@ -1,6 +1,6 @@
 # Why did rex convert a video?
 
-Open Download Logs in the server's Troubleshooting page. In `Plex Media Server.log`, find `PLAYBACK decision` near the time of the request. Match its short `session` tag to `PLAYBACK start` for the conversion request. The tag is derived from the account, session and item. Clients that supply no session handle can reuse a tag across plays, so check the timestamp too.
+Open Download Logs in the server's Troubleshooting page. In `Plex Media Server.log`, find `PLAYBACK decision` near the time of the request. Match its short `session` tag to `PLAYBACK start` for the conversion request. The tag is derived from the account, session and item. Clients that supply no session handle can reuse a tag across plays, so check the timestamp too. A client can also reuse an earlier decision under a fresh conversion handle. If the tags differ, read the start line on its own. Its pipeline is known, but a specific earlier decision cannot be attributed to it from the report.
 
 - `requestedMedia` and `requestedPart` are the indexes supplied by the app. `mediaIndex`, `mediaId` and `partId` identify the selection rex evaluated. Indexes start at zero. The app chooses a version. Its reason for picking that version is unknown.
 - `audio` and `subtitle` identify the tracks used in the decision. A null value means no selection was available to report. `maxSize`, `maxKbps` and `serverMaxKbps` separate the client's size and bitrate limits from the server limit.
