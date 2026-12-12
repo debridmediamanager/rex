@@ -33,6 +33,7 @@ import tempfile
 import time
 import urllib.parse
 import uuid
+from unittest.mock import patch
 
 from test_persist import Instance, LIBRARY, check, first, results
 
@@ -129,6 +130,8 @@ def one_write_touches_few_rows():
     streams.append(dict(next(s for s in streams if s["streamType"] == 2), id=1007003))
     streams[-1].pop("selected", None)
     work, catalog = workdir(document=document)
+    del document, switched, streams
+    server = None
     try:
         state = os.path.join(work, "rex.db")
         server = Instance(catalog, state=state, wait=180)
@@ -229,7 +232,34 @@ def one_write_touches_few_rows():
               "status %s, selected audio %s" % (status, chosen))
         server.stop()
     finally:
+        if server is not None and server.proc.poll() is None:
+            server.stop()
         shutil.rmtree(work, ignore_errors=True)
+
+
+def interrupted_write_stops_server():
+    # A timeout on the initial scrobble used to strand the server with its
+    # entire database in memory, even after the test directory was removed.
+    started = []
+
+    def timeout(server):
+        started.append(server)
+        raise TimeoutError("interrupted first write")
+
+    try:
+        with patch(__name__ + ".large_catalog", return_value=large_catalog(125)), \
+                patch(__name__ + ".scrobble", timeout):
+            try:
+                one_write_touches_few_rows()
+            except TimeoutError:
+                check("a timeout releases the SQLite test server",
+                      len(started) == 1 and started[0].proc.poll() is not None)
+            else:
+                check("the SQLite test reports an interrupted write", False)
+    finally:
+        for server in started:
+            if server.proc.poll() is None:
+                server.stop()
 
 
 def legacy_migration():
@@ -437,6 +467,7 @@ def list_guid_identity():
 
 if __name__ == "__main__":
     default_database()
+    interrupted_write_stops_server()
     one_write_touches_few_rows()
     legacy_migration()
     database_catalog()
