@@ -2267,6 +2267,9 @@ def main():
         # plexlab's PMS POSTs /servers.xml every 24.0 h (capture/outbound.jsonl). A rex that
         # sent it only at its start was listed with `accessToken: null` eleven days in, and
         # Plex for iOS 2026.22.0 then sent `X-Plex-Token: null` (rex-fun, 2026-11-22).
+        # Keep the old heartbeat on its receiver through the restart. A PUT from
+        # this instance can reach its handler even after the child has exited.
+        stub.clear()
         mark = precise_time()
         daily = Instance(directory, ports[1], ports[2], announce=ANNOUNCE_URLS,
                          env_extra={"REX_SERVERS_REPUBLISH_S": "2"})
@@ -2302,20 +2305,28 @@ def main():
         check("the claim file keeps the enabled access tokens plex.tv listed",
               ACCOUNT_TOKEN in kept and DEVICE_TOKEN in kept and DISABLED_TOKEN not in kept, kept)
         before_refresh = read_json(claim_file)
-        with stub.lock:
-            stub.refuse_access = True
-            stub.user_id = ACCOUNT_ID + 1
-            stub.broken_features = True
-        stub.clear()
+        # Clearing the list raced the previous server's last heartbeat. Keep
+        # the same claim on disk, but listen for the new server separately.
+        stub.shutdown()
+        stub.server_close()
+        stub = Stub(free_port())
+        stub.refuse_access = True
+        stub.user_id = ACCOUNT_ID + 1
+        stub.broken_features = True
+        threading.Thread(target=stub.serve_forever, daemon=True).start()
         # A plain-http connection URI: the reference announced httpsEnabled=1 beside one.
-        third = Instance(directory, ports[0], ports[2], announce="http://10.0.0.1:32400")
+        third = Instance(directory, ports[0], stub.server_address[1], announce="http://10.0.0.1:32400")
         check("a restart whose list read fails still lets listed tokens in",
               wait_for(lambda: stub.taken("plex.tv", access_path, "GET"), 10)
               and third.request("GET", "/library/sections", token=ACCOUNT_TOKEN)[0] == 200
               and third.request("GET", "/library/sections?X-Plex-Token=%s" % DEVICE_TOKEN)[0] == 200
               and third.request("GET", "/library/sections", token=DISABLED_TOKEN)[0] == 401,
               third.output()[-1500:])
-        beats = stub.taken("servers.plex.tv", "/devices/.*", "PUT")
+        beats = wait_for(lambda: stub.taken("servers.plex.tv", "/devices/.*", "PUT"), 10)
+        check("a restart announces only its new URL and current LAN connection",
+              beats and all([pair for pair in beat["query"] if pair[0] == "Connection[][uri]"]
+                            == connections("http://10.0.0.1:32400", ports[0]) for beat in beats),
+              [pair for beat in beats for pair in beat["query"] if pair[0] == "Connection[][uri]"])
         check("httpsEnabled does not follow the connection URI's scheme",
               beats and [pair for pair in beats[0]["query"] if pair[0] != "Connection[][uri]"][:1] == [("httpsEnabled", "1")]
               and beats[0]["query"][0] == ("Connection[][uri]", "http://10.0.0.1:32400"),
@@ -2335,6 +2346,7 @@ def main():
                 instance.proc.kill()
                 instance.proc.wait()
         stub.shutdown()
+        stub.server_close()
         shutil.rmtree(directory, ignore_errors=True)
 
     placeholder_identity()
