@@ -25,12 +25,15 @@ Drives a real server process (`tests/server_command.py`).
 import gzip
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import time
 
 from server_command import server_command
+from test_ports import free_port
+from test_framework_identity import FIXTURE as FRAMEWORK
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -47,14 +50,6 @@ results = []
 def check(name, ok, detail=""):
     results.append(bool(ok))
     print("%s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  -- " + str(detail)[:700]))
-
-
-def free_port():
-    probe = socket.socket()
-    probe.bind(("127.0.0.1", 0))
-    port = probe.getsockname()[1]
-    probe.close()
-    return port
 
 
 def start():
@@ -111,6 +106,15 @@ def names_of(pairs):
 
 
 def lookup(port, fixture):
+    # The 1.43.5 traceback names its own build and runtime.py line. Keep the
+    # older recording for the request matrix, headers and empty error bodies.
+    current = next(r["body"] for r in json.loads(FRAMEWORK.read_text())["records"]
+                   if r["path"] == "/system/services/url/lookup" and r["status"] == 500)
+    # A cached release may be newer than the one in the recording. Only the
+    # plug-in build follows the server's advertised version (test_pms_identity).
+    _, _, identity = raw(port, "GET", "/identity", [("Accept", "application/json")])
+    build = json.loads(identity)["MediaContainer"]["version"].rsplit("-", 1)[1]
+    current = re.sub(r"Plug-ins-[0-9a-f]{9}/", "Plug-ins-" + build + "/", current)
     for row in fixture["exchanges"]:
         status, pairs, body = raw(port, row["method"], row["path"], row["request_headers"])
         want = [pair for pair in row["headers"]]
@@ -126,7 +130,8 @@ def lookup(port, fixture):
             return [[name, value] for name, value in block
                     if name != "X-Plex-Content-Compressed-Length"
                     and not (encoded and name == "Content-Length")]
-        check(label, status == row["status"] and body == row["body"]
+        expected = current if row["body"] else ""
+        check(label, status == row["status"] and body == expected
               and comparable(got) == comparable(want),
               (status, got, body[:120]))
 

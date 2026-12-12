@@ -6,8 +6,8 @@
   order. An empty legacy row is a PAIRED `<Agent ...>\\n</Agent>`; rex self-closed
   it. Driven by the 1.42.2 reference's raw bodies: the JSON ones W2 recorded
   (`tests/fixtures/c87_w2_system_agents_zen.json`) and the XML ones recorded here
-  (`tests/fixtures/c87_w3_system_agents_xml_zen.json`). After the fix every typed body
-  is byte-identical to the 1.42.2 reference's; the bare form is compared with its rows sorted,
+  (`tests/fixtures/c87_w3_system_agents_xml_zen.json`). Typed bodies include the IDs captured
+  on 1.43.5 and otherwise match 1.42.2 exactly; the bare form is compared with its rows sorted,
   because where `lastfm` and `plexthememusic` fall is the 1.42.2 reference's own plug-in load
   order (W2).
 
@@ -42,12 +42,14 @@ import http.client
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 from server_command import server_command
+from test_ports import free_port
+from test_framework_identity import FIXTURE as FRAMEWORK
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -69,14 +71,6 @@ results = []
 def check(name, ok, detail=""):
     results.append(bool(ok))
     print("%s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  -- " + str(detail)[:600]))
-
-
-def free_port():
-    probe = socket.socket()
-    probe.bind(("127.0.0.1", 0))
-    port = probe.getsockname()[1]
-    probe.close()
-    return port
 
 
 def request(port, method, path, headers=None):
@@ -141,6 +135,13 @@ def xml_rows_sorted(text):
 
 
 def legacy_order(port):
+    # 1.43.5 prefixes legacy rows with a numeric id. Add exactly that field to
+    # the older raw bodies, preserving paging, attribute order and whitespace.
+    document = next(r["body"] for r in json.loads(FRAMEWORK.read_text())["records"]
+                    if r["path"] == "/system/agents" and r["status"] == 200)
+    ids = {agent.attrib["identifier"]: int(agent.attrib["id"])
+           for agent in ET.fromstring(document).findall("Agent")}
+
     for fixture, kind in ((JSON_FIXTURE, "JSON"), (XML_FIXTURE, "XML")):
         for exchange in json.load(open(fixture, encoding="utf-8")):
             if not exchange["path"].startswith("/system/agents"):
@@ -150,6 +151,12 @@ def legacy_order(port):
                 headers.pop("Accept", None)
             status, text = request(port, "GET", exchange["path"], headers)
             want = exchange["body"]
+            if kind == "JSON":
+                want = re.sub(r'\{("hasPrefs":(?:true|false),"identifier":"([^"]+)")',
+                              lambda m: '{"id":%d,%s' % (ids[m[2]], m[1]), want)
+            else:
+                want = re.sub(r'<Agent (hasPrefs="[01]" identifier="([^"]+)")',
+                              lambda m: '<Agent id="%d" %s' % (ids[m[2]], m[1]), want)
             if exchange["path"] == "/system/agents" and \
                     exchange["headers"].get("X-Plex-Container-Start") == "0":
                 sort = json_rows_sorted if kind == "JSON" else xml_rows_sorted
@@ -157,13 +164,13 @@ def legacy_order(port):
                     same = sort(text) == sort(want)
                 except (ValueError, IndexError):
                     same = False
-                check("%s %s: the 1.42.2 reference's rows, byte for byte, legacy keys `hasPrefs, identifier, "
+                check("%s %s: the captured rows with current IDs, legacy keys `id, hasPrefs, identifier, "
                       "primary` and empty rows paired (row order aside)" % (kind, label(exchange)),
                       status == 200 and same, (status, text[:300]))
                 continue
             first = next((index for index, (a, b) in enumerate(zip(text, want)) if a != b),
                          min(len(text), len(want)))
-            check("%s %s: byte-identical to the 1.42.2 reference (legacy `hasPrefs, identifier, primary, name`)"
+            check("%s %s: exact legacy body with 1.43.5 IDs"
                   % (kind, label(exchange)), status == 200 and text == want,
                   (status, "first difference at %d: got %r want %r"
                    % (first, text[first - 60:first + 60], want[first - 60:first + 60])))
