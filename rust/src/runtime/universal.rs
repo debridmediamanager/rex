@@ -448,6 +448,23 @@ impl Plan {
         self.subtitle.map(|index| format!("0:{index}")).or_else(|| self.vobsub.as_ref().filter(|vobsub| !vobsub.copy).map(|_| "1:0".to_string()))
     }
 
+    pub(super) fn playback_summary(&self) -> Value {
+        let burn = self.burned_image().is_some() || self.text_burn.is_some() || Sidecar::burned(self);
+        let subs = if burn { "burn" } else if self.soft_subtitle.is_some() { "external" }
+            else if self.text_to_srt { "convert to srt" }
+            else if self.text_subtitle.is_some() || self.sidecar.is_some() || self.vobsub.is_some() { "mux" }
+            else { "none in pipeline" };
+        json!({
+            "pipeline": if self.video.as_ref().is_some_and(|v| !v.copy) { "video transcode" }
+                else if self.audio.as_ref().is_some_and(|a| !a.copy) { "audio conversion" }
+                else { "remux" },
+            "output": self.container(), "subtitles": subs,
+            "videoIndex": self.video.as_ref().map(|v| v.index),
+            "audioIndex": self.audio.as_ref().map(|a| a.index),
+            "audioCopy": self.audio.as_ref().map(|a| a.copy)
+        })
+    }
+
     /// The output's container, as the decision and the session rows name it.
     pub fn container(&self) -> &'static str {
         if self.matroska {
@@ -4311,6 +4328,10 @@ impl Runtime {
                     return Some(Response::error(503, error.reason()));
                 }
                 let id = query.get("session").filter(|id| !id.is_empty()).cloned().unwrap_or_else(|| playback.clone());
+                if segments.first() == Some(&"video") {
+                    info!("PLAYBACK start session={} mediaIndex={index} partIndex={part_index} {}",
+                        playback_report::session_tag(self.viewer.id, &id, &key), plan.playback_summary());
+                }
                 let content_type = match plan.protocol {
                     Protocol::Hls => "application/vnd.apple.mpegurl",
                     Protocol::Dash => "application/dash+xml",
@@ -4592,6 +4613,20 @@ mod tests {
             boost_dialog: false,
             normalize_loudness: false,
         }
+    }
+
+    #[test]
+    fn playback_report_follows_the_conversion_plan() {
+        let mut p = plan(true, 60_000);
+        assert_eq!(p.playback_summary()["pipeline"], "audio conversion");
+        p.audio.as_mut().unwrap().copy = true;
+        assert_eq!(p.playback_summary()["pipeline"], "remux");
+        p.video.as_mut().unwrap().copy = false;
+        p.subtitle = Some(2);
+        let report = p.playback_summary();
+        assert_eq!(report["pipeline"], "video transcode");
+        assert_eq!(report["subtitles"], "burn");
+        assert!(!report.to_string().contains(&p.url));
     }
 
     #[test]

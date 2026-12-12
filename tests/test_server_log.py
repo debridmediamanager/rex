@@ -432,6 +432,16 @@ def main():
         server.request("PUT", "/:/prefs?customCertificateKey=SECRET-KEY-VALUE")
 
         lines = server.log_lines()
+        decisions = [json.loads(line.split("PLAYBACK decision ", 1)[1]) for line in lines
+                     if "INFO - PLAYBACK decision " in line]
+        check("Download Logs separates two sessions on the same client and title",
+              len(decisions) == 2 and decisions[0]["session"] != decisions[1]["session"]
+              and decisions[0]["decision"] == "direct play"
+              and decisions[0]["otherDirectPlayVersions"] is None
+              and decisions[1]["why"] == "client disabled direct play", decisions)
+        check("playback explanations omit raw session handles and paths",
+              decisions and not any(s in json.dumps(decisions)
+                                    for s in ("lp1", "lp3", "logcheck", "/library/", "http:")))
         check("a line break in a request writes no line of its own",
               not any(line.startswith("FORGED-LINE") for line in lines),
               [line for line in lines if "FORGED-LINE" in line])

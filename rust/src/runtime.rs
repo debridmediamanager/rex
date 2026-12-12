@@ -66,6 +66,7 @@ mod rexdirect;
 mod scan;
 mod search;
 mod sessions;
+mod playback_report;
 mod showprefs;
 mod spellfix;
 mod stats;
@@ -11892,6 +11893,10 @@ impl Runtime {
         }
         let capped = converting.as_ref().is_some_and(|plan| self.over_conversion_cap(plan));
         let converting = converting.filter(|_| !capped);
+        if !query.contains_key(downloads::DOWNLOAD_MARK) {
+            self.explain_decision(query, headers, &key, &media_rows, media_index, &selected_for_engine,
+                &profile_name, refusal.as_deref(), converting.as_ref(), capped);
+        }
         if let Some(refusal) = refusal.clone().filter(|_| converting.is_none()) {
             fields.insert("directPlayDecisionCode".to_string(), json!(3000));
             fields.insert("directPlayDecisionText".to_string(), json!(refusal));
