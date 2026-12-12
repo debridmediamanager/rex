@@ -91,6 +91,10 @@ def stop(process):
 
 
 def main():
+    help_text = run("--help")
+    check("help lists provider-guids without advertising a nonexistent guid adapter",
+          help_text is not None and b"|provider-guids|" in help_text.stdout
+          and b"|guid|" not in help_text.stdout)
     # argparse acts on `-h`/`--help` where it is reached: after other options, and
     # before an unknown one it would otherwise refuse at the end.
     for label, args in (
