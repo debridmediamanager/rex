@@ -1002,51 +1002,90 @@ impl Manager {
 
 // -- the API ----------------------------------------------------------------------
 
-const PAGE: &str = r##"<!doctype html><html><head><meta charset="utf-8">
+const PAGE: &str = r##"<!doctype html><html lang=en><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>rex manager</title>
 <style>body{font:14px system-ui,sans-serif;margin:16px;max-width:960px;color:#ddd;background:#111}
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #333;padding:4px 6px;text-align:left}
-input,select,button{margin:2px;color:#ddd;background:#222;border:1px solid #444;border-radius:4px;padding:3px 6px}
+.servers{overflow-x:auto}table{min-width:36em}td{overflow-wrap:anywhere}
+#f{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}
+#f label{display:grid;align-content:start;gap:4px;min-width:0}#f .check{display:flex;align-items:center}
+input,select,button{box-sizing:border-box;max-width:calc(100% - 4px);min-width:0;margin:2px;color:#ddd;background:#222;border:1px solid #444;border-radius:4px;padding:3px 6px}
 button{background:#ff9a62;color:#1a0d05;border-color:#ff9a62;cursor:pointer}a{color:#ff9a62}
 pre{background:#222;padding:8px;max-height:300px;overflow:auto}</style></head><body>
 <h1>rex manager</h1>
-<p>Admin token: <input id=tok type=password size=40> <button onclick="save()">Use</button> (printed at the manager's first start, kept in admin.token under its root)</p>
-<table><thead><tr><th>name<th>port<th>status<th>desired<th>last exit<th></tr></thead><tbody id=rows></tbody></table>
+<p><label>Admin token <input id=tok type=password size=40></label> <button onclick="save()">Use</button>
+(printed at the manager's first start, kept in admin.token under its root)</p>
+<div id=problem role=alert></div>
+<div class=servers><table><thead><tr><th>name<th>port<th>status<th>desired<th>last exit<th>actions</tr></thead><tbody id=rows></tbody></table></div>
 <h2>New server</h2>
 <form id=f onsubmit="create(event)">
-<input name=name placeholder="name" required> <input name=port type=number placeholder="port" required>
-<input name=catalog placeholder="catalog .json/.db (optional: else seed an empty library)" size=48><br>
-<input name=mount placeholder="library folder prefix (default /mnt/rex)"><br>
-<input name=token type=password placeholder="server token (optional)"><br>
-<input name=friendly_name placeholder="friendly name (optional)">
-<select name=part_mode><option>proxy<option>redirect<option>redirect-only</select>
-<select name=gdm><option>auto<option>on<option>off</select>
-<label><input name=assert_claimed type=checkbox> assert claimed</label>
+<label>Name <input name=name required></label>
+<label>Port <input name=port type=number required></label>
+<label>Catalog <input name=catalog placeholder=".json or .db, blank for an empty library"></label>
+<label>Library folder prefix <input name=mount placeholder="/mnt/rex"></label>
+<label>Server token <input name=token type=password placeholder="optional"></label>
+<label>Friendly name <input name=friendly_name placeholder="optional"></label>
+<label>Part mode <select name=part_mode><option>proxy<option>redirect<option>redirect-only</select></label>
+<label>GDM discovery <select name=gdm><option>auto<option>on<option>off</select></label>
+<label class=check><input name=assert_claimed type=checkbox> assert claimed</label>
 <button>Create</button></form>
-<pre id=out></pre>
+<pre id=out role=status></pre>
 <p><a href="https://notes.debridmediamanager.com/rex/">rex guides</a> &middot; questions go to the rex-support forum on <a href="https://discord.com/invite/7u4YjMThXP">Discord</a></p>
 <script>
-const out=document.getElementById('out');
+const out=document.getElementById('out'),problem=document.getElementById('problem');
 function tok(){try{return sessionStorage.getItem('t')||''}catch(e){return ''}}
-function save(){try{sessionStorage.setItem('t',document.getElementById('tok').value)}catch(e){};load()}
+function save(){try{sessionStorage.setItem('t',document.getElementById('tok').value)}catch(e){out.textContent=e.message;return}out.textContent='';load()}
 async function api(method,path,body){const r=await fetch(path,{method,headers:{'Authorization':'Bearer '+tok(),
 'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const j=await r.json();
 if(!r.ok)throw new Error(j.error||r.status);return j}
-function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-async function load(){try{const list=await api('GET','/servers');document.getElementById('rows').innerHTML=list.map(s=>
-`<tr><td>${esc(s.name)}<td>${s.port}<td>${esc(s.status)}<td>${esc(s.desired)}<td>${esc(s.last_exit)}<td>
-${['start','stop','restart'].map(a=>`<button onclick="act('${esc(s.name)}','${a}')">${a}</button>`).join(' ')}
-<button onclick="build('${esc(s.name)}')">build &amp; start</button> <button onclick="logs('${esc(s.name)}')">logs</button> <button onclick="del('${esc(s.name)}')">delete</button>`).join('')}
-catch(e){out.textContent=e.message}}
-async function act(n,a){try{await api('POST','/servers/'+n+'/'+a)}catch(e){out.textContent=e.message};load()}
+const rows=document.getElementById('rows');
+function serverRow(name,index){
+  const row=rows.insertRow(index);
+  row.dataset.name=name;
+  for(let i=0;i<5;i++)row.insertCell();
+  const actions=row.insertCell();
+  function button(label,click){
+    const b=document.createElement('button');
+    b.textContent=label;b.onclick=click;actions.append(b);
+  }
+  for(const a of ['start','stop','restart'])button(a,()=>act(name,a));
+  button('build & start',()=>build(name));
+  button('logs',()=>logs(name));
+  button('delete',()=>del(name));
+  return row;
+}
+let generation=0,loading=false;
+async function load(){
+  loading=true;
+  const request=++generation;
+  try{
+    const list=await api('GET','/servers');
+    if(request!==generation)return;
+    problem.textContent='';
+    // Keep the focused button attached across polls, even when its status changes.
+    const existing=new Map([...rows.rows].map(row=>[row.dataset.name,row]));
+    list.forEach((s,i)=>{
+      const row=existing.get(s.name)||serverRow(s.name,i);
+      existing.delete(s.name);
+      [s.name,s.port,s.status,s.desired,s.last_exit].forEach((value,j)=>{
+        const text=String(value??'');
+        if(row.cells[j].textContent!==text)row.cells[j].textContent=text;
+      });
+    });
+    for(const row of existing.values())row.remove();
+  }
+  catch(e){if(request===generation)problem.textContent=e.message}
+  finally{if(request===generation)loading=false}
+}
+async function act(n,a){try{await api('POST','/servers/'+n+'/'+a);out.textContent=n+': '+a+' requested'}catch(e){out.textContent=e.message};load()}
 async function build(n){try{await api('POST','/servers/'+n+'/build',{start:true});out.textContent='seeding '+n+'...'}catch(e){out.textContent=e.message}}
 async function logs(n){try{out.textContent=(await api('GET','/servers/'+n+'/logs?lines=200')).lines.join('\n')}catch(e){out.textContent=e.message}}
-async function del(n){if(!confirm('Delete '+n+'? Its files are kept.'))return;try{await api('DELETE','/servers/'+n)}catch(e){out.textContent=e.message};load()}
+async function del(n){if(!confirm('Delete '+n+'? Its files are kept.'))return;try{await api('DELETE','/servers/'+n);out.textContent=n+' deleted. Files kept.'}catch(e){out.textContent=e.message};load()}
 async function create(ev){ev.preventDefault();const d=Object.fromEntries(new FormData(ev.target));
 const c={name:d.name,port:+d.port,part_mode:d.part_mode,gdm:d.gdm,assert_claimed:!!d.assert_claimed};
 for(const k of ['catalog','mount','token','friendly_name'])if(d[k])c[k]=d[k];
-try{await api('POST','/servers',c);ev.target.reset()}catch(e){out.textContent=e.message};load()}
-load();setInterval(load,3000);
+try{await api('POST','/servers',c);out.textContent=d.name+' created';ev.target.reset()}catch(e){out.textContent=e.message};load()}
+load();setInterval(()=>{if(!loading)load()},3000);
 </script></body></html>"##;
 
 /// `urllib.parse.parse_qs(query)[key][0]`: the first non-blank value, decoded.
@@ -1398,7 +1437,7 @@ const USAGE: &str = "usage: rex manager [--root ROOT] {serve,create,list,start,s
 
   serve   [--listen HOST:PORT] [--binary PATH] [--admin-token-file FILE]
   create  NAME --port PORT [--catalog PATH] [--friendly-name NAME] [--mount PATH]
-          [--part-mode {proxy}] [--gdm {auto,on,off}] [--host HOST] [--announce-url URL]
+          [--part-mode {proxy,redirect,redirect-only}] [--gdm {auto,on,off}] [--host HOST] [--announce-url URL]
           [--public-url URL] [--web-root DIR] [--assert-claimed] [--verbose]
           [--restart {no,on-failure}] [--extra-arg ARG]... [--<field>-env VAR]...
   list
@@ -1515,7 +1554,7 @@ fn parse(args: &[String]) -> Result<Option<Cli>, String> {
     if cli.name.is_none() && !matches!(cli.command.as_str(), "serve" | "list") {
         return Err(usage_error("the following arguments are required: name"));
     }
-    for (flag, choices) in [("--part-mode", &["proxy"][..]), ("--gdm", &["auto", "on", "off"][..]), ("--restart", &["no", "on-failure"][..])] {
+    for (flag, choices) in [("--part-mode", &["proxy", "redirect", "redirect-only"][..]), ("--gdm", &["auto", "on", "off"][..]), ("--restart", &["no", "on-failure"][..])] {
         if let Some(value) = cli.value(flag).filter(|value| !choices.contains(value)) {
             let listed = choices.iter().map(|choice| format!("'{choice}'")).collect::<Vec<_>>().join(", ");
             return Err(usage_error(&format!("argument {flag}: invalid choice: '{value}' (choose from {listed})")));

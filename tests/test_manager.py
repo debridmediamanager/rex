@@ -428,6 +428,15 @@ def main():
                                   args[0], "--url", url, *args[1:]], capture_output=True, text=True,
                                  env=dict(os.environ, **(env or {})), timeout=120)
             return run.returncode, run.stdout + run.stderr
+
+        for mode in ("proxy", "redirect", "redirect-only"):
+            code, text = cli("create", "mode", "--port", str(d), "--part-mode", mode)
+            check("cli create stores part mode " + mode,
+                  code == 0 and '"part_mode": "%s"' % mode in text, text)
+            if code == 0:
+                cli("delete", "mode", "--purge")
+        code, text = cli("create", "mode", "--port", str(d), "--part-mode", "unknown")
+        check("cli create rejects unknown part modes", code != 0 and "invalid choice" in text, text)
         code, text = cli("create", "cli", "--port", str(d), "--catalog", CATALOG, "--gdm", "off",
                          "--assert-claimed", env={"REX_DIRECT_KEY": "cli-secret", "PLEX_TOKEN": "cli-plex"})
         check("cli create takes REX_DIRECT_KEY from the environment",
