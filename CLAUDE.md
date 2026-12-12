@@ -820,7 +820,7 @@ with `--no-state` — but run it against a test instance, started on the fixture
 checks are written against:
 
 ```bash
-REX_ARTWORK_ANALYSIS=off rust/target/release/rex --port 32500 --catalog tests/catalog_ui.json --assert-claimed --no-state &
+REX_ARTWORK_ANALYSIS=off REX_TRANSCODER=off rust/target/release/rex --port 32500 --catalog tests/catalog_ui.json --assert-claimed --no-state &
 python3 tests/test_ui_surface.py --base http://127.0.0.1:32500
 ```
 

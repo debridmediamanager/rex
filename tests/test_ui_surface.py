@@ -21,7 +21,7 @@ of that is in rex's memory -- catalog.json is never rewritten -- so a
 restart is the undo button. Run it against a test instance and restart that
 instance afterwards:
 
-    rust/target/release/rex --port 32500 --catalog tests/catalog_ui.json --assert-claimed --no-state &
+    REX_ARTWORK_ANALYSIS=off REX_TRANSCODER=off rust/target/release/rex --port 32500 --catalog tests/catalog_ui.json --assert-claimed --no-state &
     python3 tests/test_ui_surface.py --base http://127.0.0.1:32500
 
 `tests/catalog_ui.json` is the fixture the checks are written against: rows
@@ -5643,26 +5643,22 @@ def main():
                               + urllib.parse.urlencode(spec), headers=sent)
         return status, (json.loads(body).get("MediaContainer", {}) if body[:1] == b"{" else {})
 
-    # Cycle 26, re-measured on plexlab and the 1.42.2 reference over nine parameter shapes: this
-    # check asserted more than a real PMS refuses, and is SPLIT rather than deleted. What
-    # refuses is a path that names nothing playable and an OUT-OF-RANGE `mediaIndex`
-    # (`1` on a one-Media row). What does NOT refuse -- 200 on both references, where
-    # rex answered 400 -- is a missing, non-numeric, negative or empty `mediaIndex`
-    # and any `partIndex` at all. python-plexapi's `getStreamURL` and several TV apps
-    # omit `mediaIndex`, so the old behaviour refused them before any profile question.
+    # Cycle 26 allowed an omitted index. Chronicle's measured request in
+    # docs/findings.md distinguishes direct play with hasMDE from other decisions.
     refusals = [decide(params)[0] for params in (
         {"path": "/library/metadata/99999999"},
         {"path": "/library/metadata/%s" % (c5_show or 99999999)},
         {"path": "/library/sections/%s" % movie_lib},
         {"mediaIndex": "1"})]
-    accepted = [decide(params)[0] for params in (
-        {"mediaIndex": None}, {"mediaIndex": "abc"}, {"mediaIndex": "-1"},
-        {"mediaIndex": ""}, {"partIndex": "5"}, {"partIndex": "abc"},
-        {"partIndex": None})]
     check("a decision for nothing playable, or an OUT-OF-RANGE mediaIndex, is a 400",
           refusals == [400] * 4, str(refusals))
-    check("and a missing or unparseable index is accepted, as both references accept it",
-          accepted == [200] * 7, str(accepted))
+    for options, expected in (({}, 400), ({"hasMDE": None}, 200), ({"hasMDE": "0"}, 200),
+                              ({"directPlay": "0"}, 200)):
+        codes = [decide(dict(options, mediaIndex=value))[0] for value in (None, "abc", "-1", "")]
+        check("missing or invalid mediaIndex with direct play and MDE, overrides %s" % options,
+              codes == [expected] * 4, str(codes))
+    parts = [decide({"partIndex": value})[0] for value in ("5", "abc", None)]
+    check("a valid mediaIndex accepts an absent or invalid partIndex", parts == [200] * 3, str(parts))
     profiles = [decide(headers={"X-Plex-Platform": platform})[0]
                 for platform in ("Darwin", None, "chrome", "Microsoft Edge")]
     status_named, _ = decide(headers={"X-Plex-Platform": "Darwin",
@@ -6801,14 +6797,11 @@ def main():
           and shows_trimmed9 and all(r.get("mediaCount") == 0 for r in shows_trimmed9),
           "%d movie row(s), %d show row(s)" % (len(trimmed9), len(shows_trimmed9)))
 
-    # The per-second series grows while these reads run (the 1.42.2 reference: 41 unfiltered, 42
-    # with lan=1), so the set is retaken until the unfiltered read is the same before and after it.
-    for _band_try9 in range(5):
-        band9 = {q: get(base, "/statistics/bandwidth?timespan=6%s" % q)
-                 for q in ("", "&accountID=999", "&deviceID=999", "&lan=0", "&lan=1", "&lan=true", "&deviceID=")}
-        if (get(base, "/statistics/bandwidth?timespan=6")[1].get("StatisticsBandwidth") or []) \
-                == (band9[""][1].get("StatisticsBandwidth") or []):
-            break
+    # Reading these endpoints itself adds bandwidth. Freeze all seven reads at
+    # the last completed second, including when a slow host crosses a second per read.
+    cutoff9 = urllib.parse.urlencode({"at<": int(time.time()) - 1})
+    band9 = {q: get(base, "/statistics/bandwidth?timespan=6&%s%s" % (cutoff9, q))
+             for q in ("", "&accountID=999", "&deviceID=999", "&lan=0", "&lan=1", "&lan=true", "&deviceID=")}
     band_rows9 = {q: len(body.get("StatisticsBandwidth") or []) for q, (_, body, _) in band9.items()}
     band_lan9 = {bool(r.get("lan")) for r in band9[""][1].get("StatisticsBandwidth") or []}
     check("bandwidth statistics filter by account, device and lan, and refuse bad values",
@@ -12540,9 +12533,9 @@ def main():
                                "identifier" in parsed_c14p)
     writes_c14p = (request(base, "PUT", "/library/metadata/%s/banners" % movie)[0],
                    request(base, "POST", "/library/metadata/%s/thumbs" % movie)[0])
-    check("banners and thumbs are empty candidate lists, and squareArts stays a 404",
+    check("banners, thumbs and squareArts are empty candidate lists on this movie",
           art_c14p["banners"] == (200, 0, True) and art_c14p["thumbs"] == (200, 0, True)
-          and art_c14p["squareArts"][0] == 404 and art_c14p["posters"][0] == 200
+          and art_c14p["squareArts"] == (200, 0, True) and art_c14p["posters"][0] == 200
           # Cycle 15: the POST is a **406**, not a 404 -- every artwork candidate
           # list refuses an empty body that way, measured on the copy across seven
           # of them. The PUT stays a 404.

@@ -12,7 +12,7 @@
   2026-10-01.
 - The clearLogo/squareArt artwork panes are gated on a server `shortVersion` of 1.43.0,
   so a 1.42.2 server is never asked; its answers are pinned anyway (the 1.42.2 reference: an
-  empty `clearLogos` container, a 404 `squareArts`).
+  empty `clearLogos` container, `squareArts` added after 1.42.2).
 
 Drives a real server process (`tests/server_command.py`).
 
@@ -22,12 +22,12 @@ import http.client
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 import time
 
 from server_command import server_command
+from test_ports import free_port
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -47,14 +47,6 @@ results = []
 def check(name, ok, detail=""):
     results.append(bool(ok))
     print("%s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  -- " + str(detail)[:600]))
-
-
-def free_port():
-    probe = socket.socket()
-    probe.bind(("127.0.0.1", 0))
-    port = probe.getsockname()[1]
-    probe.close()
-    return port
 
 
 def request(port, method, path, headers=None):
@@ -138,8 +130,12 @@ def artwork_kinds(port):
     check("clearLogos on 1.42.2 is an empty 200 container (the 1.42.2 reference)",
           status == 200 and container.get("size") == 0 and "Metadata" not in container,
           (status, body))
-    status, _ = request(port, "GET", "/library/metadata/1007/squareArts")
-    check("squareArts on 1.42.2 is a 404 (the 1.42.2 reference)", status == 404, status)
+    # 1.43.4 lists square art too (test_agent_description.py, including a selected image).
+    status, body = request(port, "GET", "/library/metadata/1007/squareArts")
+    container = body.get("MediaContainer", {}) if isinstance(body, dict) else {}
+    check("squareArts on a movie with no square artwork is an empty list",
+          status == 200 and container.get("size") == 0 and container.get("identifier")
+          and "Metadata" not in container, (status, body))
 
 
 def main():
