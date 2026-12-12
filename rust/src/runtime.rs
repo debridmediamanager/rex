@@ -66,6 +66,7 @@ mod rexdirect;
 mod scan;
 mod search;
 mod sessions;
+mod playback_report;
 mod showprefs;
 mod spellfix;
 mod stats;
@@ -11892,6 +11893,24 @@ impl Runtime {
         }
         let capped = converting.as_ref().is_some_and(|plan| self.over_conversion_cap(plan));
         let converting = converting.filter(|_| !capped);
+        if !query.contains_key(downloads::DOWNLOAD_MARK) {
+            // Conversion refusals return before admission. For playable decisions
+            // report the same admission result that determines the HTTP status.
+            let denied = if refusal.is_none() || converting.is_some() {
+                let bitrate = converting.as_ref().map_or_else(
+                    || selected_for_engine.get("bitrate").and_then(Value::as_i64).unwrap_or(0),
+                    |plan| plan.bitrate(),
+                );
+                self.check_stream_admission(query, headers, self.playback_lan(headers), bitrate).err()
+            } else {
+                None
+            };
+            self.explain_decision(query, headers, &key, &media_rows, media_index, &selected_for_engine,
+                &profile_name, refusal.as_deref(), converting.as_ref(), capped, denied);
+            if let Some(error) = denied {
+                return Response::error(503, error.reason());
+            }
+        }
         if let Some(refusal) = refusal.clone().filter(|_| converting.is_none()) {
             fields.insert("directPlayDecisionCode".to_string(), json!(3000));
             fields.insert("directPlayDecisionText".to_string(), json!(refusal));
@@ -11928,15 +11947,6 @@ impl Runtime {
                 query.get("path").map_or("", String::as_str)
             );
             return Response::json(200, self.container(fields, false));
-        }
-        if !query.contains_key(downloads::DOWNLOAD_MARK) {
-            let bitrate = converting.as_ref().map_or_else(
-                || selected_for_engine.get("bitrate").and_then(Value::as_i64).unwrap_or(0),
-                |plan| plan.bitrate(),
-            );
-            if let Err(error) = self.check_stream_admission(query, headers, self.playback_lan(headers), bitrate) {
-                return Response::error(503, error.reason());
-            }
         }
         self.decided_sessions.insert((sessions::account_session_id(self.viewer.id, &session), key.clone()));
         fields.insert("resourceSession".to_string(), json!(session));
