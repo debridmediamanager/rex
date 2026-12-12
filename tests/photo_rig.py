@@ -49,9 +49,13 @@ def make_pictures(root):
         file = os.path.join(root, "photos", path)
         os.makedirs(os.path.dirname(file), exist_ok=True)
         subprocess.run([M.tool("ffmpeg"), "-loglevel", "error", "-y", "-f", "lavfi", "-i",
-                        "color=c=0x%02x6040:s=%dx%d" % (index * 20, width, height), "-frames:v", "1", file], check=True)
+                        "color=c=0x%02x6040:s=%dx%d,format=yuv444p" % (index * 20, width, height), "-frames:v", "1", file], check=True)
         probe = json.loads(subprocess.check_output([M.tool("ffprobe"), "-v", "error", "-print_format", "json",
                                                     "-show_format", "-show_streams", file]))
+        # FFmpeg 4.4 defaults to 4:2:0 and rounds odd heights down before encoding.
+        stream = probe["streams"][0]
+        if (stream["width"], stream["height"]) != (width, height):
+            raise AssertionError("incorrect generated dimensions for " + path)
         # plexscratch dated these EXIF-less pictures by their files, the day it was recorded; rex
         # dates one by the day it arrives, so a run on any later day differs unless the source
         # dates it (`display.date`), as the recording's day.
