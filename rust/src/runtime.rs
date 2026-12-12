@@ -23511,6 +23511,20 @@ fn placeholder_machine(machine: &str) -> bool {
     matches!(machine.trim_matches('0'), "" | "1")
 }
 
+/// A public IPv4 on the server itself. In particular plex.tv refuses an entire
+/// device PUT containing a shared (100.64/10) address.
+fn public_v4(address: &str) -> Option<std::net::Ipv4Addr> {
+    let ip = address.parse::<std::net::Ipv4Addr>().ok()?;
+    let [a, b, c, _] = ip.octets();
+    if ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_documentation()
+        || matches!((a, b, c), (0 | 224..=255, _, _) | (100, 64..=127, _) | (192, 0, 0)
+            | (192, 88, 99) | (198, 18..=19, _))
+    {
+        return None;
+    }
+    Some(ip)
+}
+
 /// The LAN connection rex announces of itself: the bound address, or the routeable interface
 /// when it binds every one. None but a private address: not loopback, which no other device
 /// reaches, nor a public or VPN one a default route through a tunnel picks.
@@ -23983,12 +23997,14 @@ pub fn serve(options: RuntimeOptions) -> Result<(), String> {
     // A real PMS announces `http://<ip>:<port>` for its own addresses unasked
     // (`pms_announce_connections_s1422.json`); every setup used to type rex's LAN IP here.
     // Read again at each announce (`plextv::announce`): a start before DHCP has an address.
-    let lan = !placeholder_machine(&announced) && lan_url(&host, "192.168.0.1", port).is_some();
-    if lan {
-        plextv::announce_lan(&host, port);
+    let direct = rexdirect::RexDirect::configured(&announced, &friendly, announce.clone(), port, &catalog_path, Arc::clone(&certificates));
+    let automatic = !placeholder_machine(&announced)
+        && (lan_url(&host, "192.168.0.1", port).is_some() || (direct.is_some() && public_v4(&host).is_some()));
+    if automatic {
+        plextv::announce_interface(&host, port, direct.as_ref().map(|d| d.port));
     }
     let explicit_announce = announce.is_some();
-    if let Some(url) = announce.clone().or_else(|| lan.then(String::new)) {
+    if let Some(url) = announce.clone().or_else(|| automatic.then(String::new)) {
         *plextv
             .beat
             .lock()
@@ -23999,8 +24015,7 @@ pub fn serve(options: RuntimeOptions) -> Result<(), String> {
         });
     }
     // Before the port opens, so its first TLS client already gets the rex-direct certificate.
-    let direct = rexdirect::RexDirect::configured(&announced, &friendly, announce.clone(), port, &catalog_path, Arc::clone(&certificates));
-    let heartbeat = announce.is_some() || lan || direct.is_some();
+    let heartbeat = announce.is_some() || automatic || direct.is_some();
     let tls_config = (certificates.base.is_some() || direct.is_some())
         .then(|| Arc::new(tls_config(Arc::clone(&certificates))));
     if let Some(direct) = direct {

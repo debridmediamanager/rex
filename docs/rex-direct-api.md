@@ -41,6 +41,11 @@ From the environment only, never the command line:
 Each request times out after 10 s. A redirect is not followed: it is answered as any other
 status.
 
+On a server with only a public IPv4 address, plex.tv needs a connection before it lists the
+server for the provider’s ownership check. When no URL is configured, rex announces the IP
+over HTTPS on the external port until the provider returns a name. Clients can connect securely
+once that name and its certificate arrive. The public address never becomes a `lanIp`.
+
 ## The request
 
 ```

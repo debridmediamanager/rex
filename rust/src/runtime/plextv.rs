@@ -1697,24 +1697,64 @@ pub(crate) fn republish(claim: SharedClaim, local_address: String, sections: Vec
 
 // -- heartbeat.py ------------------------------------------------------------------
 
-/// Where rex listens, set once by `serve` when it announces its LAN connection of itself.
-static LAN: std::sync::OnceLock<(String, u16)> = std::sync::OnceLock::new();
-
-pub(crate) fn announce_lan(host: &str, port: u16) {
-    let _ = LAN.set((host.to_string(), port));
+struct Interface {
+    host: String,
+    port: u16,
+    direct_port: Option<u16>,
 }
 
-/// An announce list with rex's LAN connection after it, its address read now.
-pub(crate) fn with_lan(url: &str) -> String {
-    let lan = LAN.get().and_then(|(host, port)| {
-        super::lan_url(host, &super::lan_interface_address().unwrap_or_default(), *port)
-    });
-    super::with_lan_url(Some(url), lan.as_deref()).unwrap_or_default()
+static INTERFACE: std::sync::OnceLock<Interface> = std::sync::OnceLock::new();
+
+pub(crate) fn announce_interface(host: &str, port: u16, direct_port: Option<u16>) {
+    let _ = INTERFACE.set(Interface { host: host.to_string(), port, direct_port });
 }
 
-/// The address of that LAN connection, read now, when it is RFC 1918 IPv4.
+impl Interface {
+    fn connections(&self, url: &str, address: &str) -> String {
+        let lan = super::lan_url(&self.host, address, self.port);
+        if let Some(list) = super::with_lan_url(Some(url), lan.as_deref()) {
+            return list;
+        }
+        // On a VPS, the provider needs a device in plex.tv's resources before
+        // issuing a name, and resources needs a connection. Use HTTPS while
+        // waiting so clients never send a token over public HTTP. The provider's
+        // answer replaces this address as soon as the certificate arrives.
+        if let Some(port) = self.direct_port {
+            let bound = if self.host == "0.0.0.0" { address } else { &self.host };
+            if let Some(ip) = super::public_v4(bound) {
+                return format!("https://{ip}:{port}");
+            }
+        }
+        String::new()
+    }
+}
+
+fn connections(url: &str) -> String {
+    match INTERFACE.get() {
+        Some(interface) => interface.connections(url, &super::lan_interface_address().unwrap_or_default()),
+        None => url.to_string(),
+    }
+}
+
+/// The address of the LAN connection, read now, when it is RFC 1918 IPv4.
 pub(crate) fn lan_ipv4() -> Option<std::net::Ipv4Addr> {
-    LAN.get().and_then(|(host, _)| super::lan_ipv4(host, &super::lan_interface_address().unwrap_or_default()))
+    INTERFACE.get().and_then(|i| super::lan_ipv4(&i.host, &super::lan_interface_address().unwrap_or_default()))
+}
+
+#[test]
+fn a_public_only_server_can_register_before_rex_direct_issues_its_name() {
+    let route: Value = serde_json::from_str(include_str!("../../../tests/fixtures/vps_route.json")).unwrap();
+    let ip = route[0]["prefsrc"].as_str().unwrap();
+    let mut interface = Interface { host: "0.0.0.0".into(), port: 32400, direct_port: Some(32401) };
+    assert_eq!(interface.connections("", ip), format!("https://{ip}:32401"));
+    assert_eq!(interface.connections("https://server.example:443", ip), "https://server.example:443");
+    assert_eq!(interface.connections("", "192.168.1.3"), "http://192.168.1.3:32400");
+    for address in ["", "0.0.0.0", "127.0.0.1", "100.64.1.1", "169.254.1.1", "192.0.2.1",
+                    "198.18.1.1", "224.1.1.1", "255.255.255.255"] {
+        assert_eq!(interface.connections("", address), "", "{address}");
+    }
+    interface.direct_port = None;
+    assert_eq!(interface.connections("", ip), "");
 }
 
 /// `heartbeat.announce`: one registration PUT, byte-shaped like a real PMS's
@@ -1722,9 +1762,9 @@ pub(crate) fn lan_ipv4() -> Option<std::net::Ipv4Addr> {
 /// with several connections sends one `Connection[][uri]` pair each, in a row
 /// (`tests/fixtures/pms_announce_connections_s1422.json`).
 fn announce(claim: &SharedClaim, token: &str, machine: &str, url: &str, name: &str, version: &str) -> Result<(), String> {
-    let url = with_lan(url);
+    let url = connections(url);
     if url.is_empty() {
-        return Err("no address to announce yet: no private network address".to_string());
+        return Err("no address to announce yet".to_string());
     }
     let mut pairs = url
         .split(',')
@@ -1826,7 +1866,7 @@ pub(crate) fn settle_after_provider(plextv: Arc<PlexTv>) {
             };
             // Only a list read that leaves rex out: a refused token, plex.tv down or no address to
             // announce is the heartbeat's to report, not three more failures per provider call.
-            if with_lan(&beat.url).is_empty() || is_visible(&plextv.claim, &token, &beat.machine) != Ok(false) {
+            if connections(&beat.url).is_empty() || is_visible(&plextv.claim, &token, &beat.machine) != Ok(false) {
                 return;
             }
             match beat.beat(&plextv.claim) {
@@ -1842,7 +1882,7 @@ pub(crate) fn settle_after_provider(plextv: Arc<PlexTv>) {
 /// and anew if the provider ever names the server differently.
 pub(crate) fn start_heartbeat(plextv: Arc<PlexTv>, interval: u64) {
     if let Some(beat) = plextv.beat.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
-        info!("heartbeat every {interval}s for machine {} -> {}", beat.machine, with_lan(&beat.url));
+        info!("heartbeat every {interval}s for machine {} -> {}", beat.machine, connections(&beat.url));
     }
     let claim = Arc::clone(&plextv.claim);
     let _ = thread::Builder::new()
@@ -1852,8 +1892,8 @@ pub(crate) fn start_heartbeat(plextv: Arc<PlexTv>, interval: u64) {
             let mut waiting = false;
             loop {
                 let beat = plextv.beat.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-                // Nothing yet: no --announce-url, rex-direct not answered, no private address.
-                let Some(beat) = beat.filter(|beat| !with_lan(&beat.url).is_empty()) else {
+                // Nothing yet: no configured or usable interface address.
+                let Some(beat) = beat.filter(|beat| !connections(&beat.url).is_empty()) else {
                     thread::sleep(Duration::from_secs(interval));
                     continue;
                 };
@@ -1863,7 +1903,7 @@ pub(crate) fn start_heartbeat(plextv: Arc<PlexTv>, interval: u64) {
                 // 2026-09-11 claim answer the account token from ever being written.
                 let Some(token) = claim_token(&claim) else {
                     if !std::mem::replace(&mut waiting, true) {
-                        info!("waiting for a claim before announcing {}: copy a code from https://www.plex.tv/claim and POST it to /myplex/claim?token=<code> at rex's LAN IP", with_lan(&beat.url));
+                        info!("waiting for a claim before announcing {}: copy a code from https://www.plex.tv/claim and POST it to /myplex/claim?token=<code> at rex's LAN IP", connections(&beat.url));
                     }
                     thread::sleep(Duration::from_secs(interval));
                     continue;

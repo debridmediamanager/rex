@@ -248,6 +248,10 @@ only an RFC 1918 or ULA one, never loopback, a tunnel's, a public one or 100.64/
 flag, as a real PMS announces its interfaces (`pms_announce_connections_s1422.json`), after
 `--announce-url`'s comma-separated list of extra addresses, each its own connection; a setup
 names only an HTTPS address of its own there (2026-10-24: every guide used to type the LAN IP).
+A claimed VPS with only a public IPv4 and no configured connection temporarily announces
+`https://<ip>:<direct port>` so rex-direct can verify ownership through plex.tv. Its certified
+name replaces the IP. With rex-direct off, a public address still needs an explicit URL.
+`tests/test_vps_announce.py` reproduces this in an isolated Linux namespace.
 A start refuses an entry plex.tv would keep no
 connection from: one that is not `http(s)://` and a host (a pasted Markdown link is answered 200
 and lists nothing) or a 100.64.0.0/10 address (plex.tv's firewall 403s the whole announce;

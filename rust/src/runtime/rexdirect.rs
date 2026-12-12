@@ -285,7 +285,7 @@ pub(crate) struct RexDirect {
     machine: String,
     name: String,
     announce: Option<String>,
-    port: u16,
+    pub(super) port: u16,
     /// `--port`, which the LAN name is announced on: a client at home reaches rex directly,
     /// not through the router's forward that `REX_DIRECT_PORT` names.
     lan_port: u16,

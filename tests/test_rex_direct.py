@@ -152,7 +152,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Instance:
-    def __init__(self, directory, port, stub_port, register_url, extra=(), env_extra=None, heartbeat=2):
+    def __init__(self, directory, port, stub_port, register_url, extra=(), env_extra=None, heartbeat=2,
+                 connect_host="127.0.0.1"):
         self.port = port
         command = server_command("--port", port, "--catalog", os.path.join(directory, "catalog.json"),
                                  "--gdm", "off", "--heartbeat-interval", heartbeat, *extra, root=ROOT)
@@ -166,7 +167,7 @@ class Instance:
         self.proc = subprocess.Popen(command, cwd=ROOT, env=env, stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(200):
             try:
-                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                socket.create_connection((connect_host, port), timeout=1).close()
                 return
             except OSError:
                 if self.proc.poll() is not None:
@@ -265,10 +266,17 @@ def local_address():
 
 
 def lan(port):
-    """The LAN connection rex announces of itself unasked, as a real PMS does: the address it
-    reaches the world from, on its port; none without a route."""
+    """Only private addresses accompany a configured URL or a rex-direct name."""
+    address = lan_ip()
+    return ["http://%s:%d" % (address, port)] if address else []
+
+
+def before_certificate(port):
+    """The temporary device connection on a VPS lets the provider check ownership."""
     address = local_address()
-    return [] if not address or address.startswith("127.") or address == "0.0.0.0" else ["http://%s:%d" % (address, port)]
+    if address and ipaddress.ip_address(address).is_global:
+        return ["https://%s:%d" % (address, port)]
+    return lan(port)
 
 
 def lan_ip():
@@ -425,7 +433,7 @@ def main():
         check("...answering plain HTTP", plain(instance.port) == b"HTTP/1.1 200 OK")
         check("...with no certificate to serve", served(instance.port, HOSTNAME) is None)
         time.sleep(3)
-        check("...announcing its LAN address alone", all(uris == lan(instance.port) for uris in announced(stub)),
+        check("...announcing only its interface address", all(uris == before_certificate(instance.port) for uris in announced(stub)),
               announced(stub))
         check("...and keeping nothing", not os.path.exists(os.path.join(refused, "rex-direct.json")))
         instance.stop()
@@ -467,7 +475,7 @@ def main():
         check("an answer whose lanHostname is no DNS name serves no certificate",
               served(instance.port, HOSTNAME) is None)
         time.sleep(3)
-        check("...announces no rex-direct URL", all(uris == lan(instance.port) for uris in announced(stub)),
+        check("...announces no rex-direct URL", all(uris == before_certificate(instance.port) for uris in announced(stub)),
               announced(stub))
         check("...and keeps nothing", not os.path.exists(os.path.join(bad, "rex-direct.json")))
         instance.stop()
@@ -530,6 +538,10 @@ def main():
             stub.queue = [(403, NOT_OWNED)]
         check("a claim whose first registration gets a 403 is answered", instance.claim() == 200)
         claimed = time.time()
+        initial = before_certificate(instance.port)
+        if initial:
+            check("...the provider can find a device connection before its retry",
+                  wait_for(lambda: initial in announced(stub), 10), announced(stub))
         posts = wait_for(lambda: len(stub.taken("/api/rex-direct/register")) >= 2 and stub.taken("/api/rex-direct/register"), 80)
         check("...and registers again a minute on, not 10", posts and 55 <= time.time() - claimed <= 75,
               (len(stub.taken("/api/rex-direct/register")), time.time() - claimed))
