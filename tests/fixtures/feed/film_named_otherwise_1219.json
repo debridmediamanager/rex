@@ -1,0 +1,1142 @@
+{
+ "_about": "fun's rex (production library), 2026-12-19, read-only: row 233009 as fun's rex.db held it, holding GJ.Y's \"[GJ.Y] Demon Slayer (Kimetsu no Yaiba) - Sibling's Bond Arc\" from the release \"Demon Slayer (Kimetsu no Yaiba) - Recap Specials\", its `_ids` Sibling's Bond's (tt14888860, TMDB 820232), as zurg stores DMM's placement of it, and its `_identify` and title Mt. Natagumo Arc's (tt14888874, TMDB 802401), named by an earlier push's ids. `items` is the file as zurg pushes it, by the probe digest rex holds; `plex` the Plex agent's answers for both TMDB ids from fun's plex_cache.db. Media and Part `_source` were rd; the test serves them as one source.",
+ "rows": {
+  "233009": {
+   "ratingKey": "233009",
+   "key": "/library/metadata/233009",
+   "guid": "plex://movie/60435db11166c9002cb3f3ca",
+   "type": "movie",
+   "title": "Demon Slayer: Kimetsu no Yaiba Mt. Natagumo Arc",
+   "summary": "Tanjiro teams up with Zenitsu and Inosuke to investigate missing person cases on the mountain Natagumo. They slowly begin to realize the entire mountain is being controlled by a family of Demon spider creatures.",
+   "duration": 6591978,
+   "addedAt": 1797583470,
+   "updatedAt": 1797669892,
+   "thumb": "/library/metadata/233009/thumb/1797669893",
+   "art": "/library/metadata/233009/art/1797669893",
+   "Media": [
+    {
+     "id": 23300900,
+     "duration": 6591978,
+     "bitrate": 1476,
+     "width": 1920,
+     "height": 1080,
+     "aspectRatio": 1.78,
+     "audioChannels": 2,
+     "audioCodec": "aac",
+     "videoCodec": "hevc",
+     "videoResolution": "1080",
+     "container": "mkv",
+     "videoFrameRate": "24p",
+     "videoProfile": "main",
+     "audioProfile": "lc",
+     "Part": [
+      {
+       "id": 2330090,
+       "key": "/library/parts/2330090/1797583470/file.mkv",
+       "duration": 6591978,
+       "file": "/mnt/zurg/anime/Demon Slayer (Kimetsu no Yaiba) - Recap Specials (1080p HEVC AAC) [MultiSubs]/[GJ.Y] Demon Slayer (Kimetsu no Yaiba) - Sibling's Bond Arc (B-Global 1920x1080 HEVC AAC MKV) [7554EE5C].mkv",
+       "size": 1216294267,
+       "container": "mkv",
+       "videoProfile": "main",
+       "audioProfile": "lc",
+       "Stream": [
+        {
+         "id": 233009001,
+         "streamType": 1,
+         "codec": "hevc",
+         "index": 0,
+         "streamIdentifier": null,
+         "width": 1920,
+         "height": 1080,
+         "profile": "main",
+         "level": 150,
+         "refFrames": null,
+         "bitDepth": 8,
+         "chromaSubsampling": "4:2:0",
+         "chromaLocation": null,
+         "codedHeight": null,
+         "codedWidth": null,
+         "codecID": null,
+         "colorPrimaries": null,
+         "colorTrc": null,
+         "colorSpace": "bt709",
+         "colorRange": "tv",
+         "frameRate": 23.976,
+         "scanType": null,
+         "default": true,
+         "displayTitle": "1080p",
+         "extendedDisplayTitle": "1080p (HEVC Main)"
+        },
+        {
+         "id": 233009002,
+         "streamType": 2,
+         "codec": "aac",
+         "index": 1,
+         "streamIdentifier": null,
+         "channels": 2,
+         "audioChannelLayout": "stereo",
+         "samplingRate": 48000,
+         "bitDepth": null,
+         "profile": "lc",
+         "selected": true,
+         "default": true,
+         "displayTitle": "Unknown (AAC Stereo)",
+         "extendedDisplayTitle": "Unknown (AAC Stereo)"
+        },
+        {
+         "id": 233009003,
+         "streamType": 3,
+         "canAutoSync": false,
+         "codec": "ass",
+         "index": 2,
+         "streamIdentifier": null,
+         "default": true,
+         "language": "中文",
+         "languageCode": "zho",
+         "languageTag": "zh",
+         "title": "中文（简体）",
+         "displayTitle": "中文",
+         "extendedDisplayTitle": "中文（简体） (中文 ASS)"
+        },
+        {
+         "id": 233009004,
+         "streamType": 3,
+         "canAutoSync": false,
+         "codec": "ass",
+         "index": 3,
+         "streamIdentifier": null,
+         "default": true,
+         "language": "中文",
+         "languageCode": "zho",
+         "languageTag": "zh",
+         "title": "中文（繁體）| 繁化姬",
+         "displayTitle": "中文",
+         "extendedDisplayTitle": "中文（繁體）| 繁化姬 (中文 ASS)"
+        },
+        {
+         "id": 233009005,
+         "streamType": 3,
+         "canAutoSync": false,
+         "codec": "ass",
+         "index": 4,
+         "streamIdentifier": null,
+         "default": true,
+         "language": "English",
+         "languageCode": "eng",
+         "languageTag": "en",
+         "title": "English",
+         "displayTitle": "English",
+         "extendedDisplayTitle": "English (ASS)",
+         "selected": true
+        },
+        {
+         "id": 233009006,
+         "streamType": 3,
+         "canAutoSync": false,
+         "codec": "ass",
+         "index": 5,
+         "streamIdentifier": null,
+         "default": true,
+         "language": "ไทย",
+         "languageCode": "tha",
+         "languageTag": "th",
+         "title": "ภาษาไทย",
+         "displayTitle": "ไทย",
+         "extendedDisplayTitle": "ภาษาไทย (ไทย ASS)"
+        },
+        {
+         "id": 233009007,
+         "streamType": 3,
+         "canAutoSync": false,
+         "codec": "ass",
+         "index": 6,
+         "streamIdentifier": null,
+         "default": true,
+         "language": "Tiếng Việt",
+         "languageCode": "vie",
+         "languageTag": "vi",
+         "title": "Tiếng Việt",
+         "displayTitle": "Tiếng Việt",
+         "extendedDisplayTitle": "Tiếng Việt (Tiếng Việt ASS)"
+        },
+        {
+         "id": 233009008,
+         "streamType": 3,
+         "canAutoSync": false,
+         "codec": "ass",
+         "index": 7,
+         "streamIdentifier": null,
+         "default": true,
+         "language": "Indonesia",
+         "languageCode": "ind",
+         "languageTag": "id",
+         "title": "Bahasa Indonesia",
+         "displayTitle": "Indonesia",
+         "extendedDisplayTitle": "Bahasa Indonesia (ASS)"
+        }
+       ]
+      }
+     ],
+     "hasVoiceActivity": false,
+     "_chapters": [],
+     "_hash": "99437d184a9cc668e4d11da1a0aba6d83865bc42",
+     "_probe": "1a0b6d1a273e6170215c3865b7641b22"
+    }
+   ],
+   "_identity": "tmdb:802401",
+   "_release": "Demon Slayer (Kimetsu no Yaiba) - Recap Specials (1080p HEVC AAC) [MultiSubs]",
+   "_hash": "99437d184a9cc668e4d11da1a0aba6d83865bc42",
+   "_source": "rd",
+   "_sid": "anime/Demon Slayer (Kimetsu no Yaiba) - Recap Specials (1080p HEVC AAC) [MultiSubs]/[GJ.Y] Demon Slayer (Kimetsu no Yaiba) - Sibling's Bond Arc (B-Global 1920x1080 HEVC AAC MKV) [7554EE5C].mkv",
+   "_path": "anime/Demon Slayer (Kimetsu no Yaiba) - Recap Specials (1080p HEVC AAC) [MultiSubs]/[GJ.Y] Demon Slayer (Kimetsu no Yaiba) - Sibling's Bond Arc (B-Global 1920x1080 HEVC AAC MKV) [7554EE5C].mkv",
+   "_ids": {
+    "imdb": "tt14888860",
+    "tmdb": "820232"
+   },
+   "_group": "anime/Demon Slayer (Kimetsu no Yaiba) - Recap Specials (1080p HEVC AAC) [MultiSubs]",
+   "_folder": "",
+   "_placed": {
+    "kind": "movie"
+   },
+   "year": 2020,
+   "originallyAvailableAt": "2020-10-17",
+   "contentRating": "PG-13",
+   "studio": "ufotable",
+   "Genre": [
+    {
+     "tag": "Anime",
+     "id": 883813,
+     "filter": "genre=883813"
+    },
+    {
+     "tag": "Animation",
+     "id": 16771,
+     "filter": "genre=16771"
+    },
+    {
+     "tag": "Fantasy",
+     "id": 728821,
+     "filter": "genre=728821"
+    },
+    {
+     "tag": "Action",
+     "id": 764102,
+     "filter": "genre=764102"
+    },
+    {
+     "tag": "Adventure",
+     "id": 163376,
+     "filter": "genre=163376"
+    },
+    {
+     "tag": "Suspense",
+     "id": 274975,
+     "filter": "genre=274975"
+    }
+   ],
+   "Country": [
+    {
+     "tag": "Japan",
+     "id": 814196,
+     "filter": "country=814196"
+    }
+   ],
+   "_poster_url": "https://image.tmdb.org/t/p/original/wq1UG5lPCKpOJgmgpKJszKvoMUe.jpg",
+   "_art_url": "https://image.tmdb.org/t/p/original/mUpc1eEJxIs4oDaNgKvErCV1EZO.jpg",
+   "_described": 4,
+   "_collections": [
+    {
+     "guid": "plex://collection/68f5601bd5b9f0568e86e197",
+     "tag": "Demon Slayer: Kimetsu no Yaiba (Compilation) Collection",
+     "summary": "A compilation film series of Demon Slayer: Kimetsu no Yaiba"
+    }
+   ],
+   "originalTitle": "鬼滅の刃 那田蜘蛛山編",
+   "slug": "demon-slayer-kimetsu-no-yaiba-mt-natagumo-arc",
+   "Role": [
+    {
+     "tag": "Natsuki Hanae",
+     "tagKey": "5d776aa79ab5440021501ac8",
+     "role": "Tanjiro Kamado (voice)",
+     "thumb": "https://metadata-static.plex.tv/1/people/1389be21fb6aa62e8cd0bef6f3bc460d.jpg",
+     "id": 840249,
+     "filter": "actor=840249"
+    },
+    {
+     "tag": "Akari Kito",
+     "tagKey": "5d776cbe9ab544002151a373",
+     "role": "Nezuko Kamado (voice)",
+     "thumb": "https://metadata-static.plex.tv/5/people/5d25993f8b47b92cb58549542de020e8.jpg",
+     "id": 464392,
+     "filter": "actor=464392"
+    },
+    {
+     "tag": "Hiro Shimono",
+     "tagKey": "5d7768402ec6b5001f6bda99",
+     "role": "Zenitsu Agatsuma (voice)",
+     "thumb": "https://metadata-static.plex.tv/5/people/5835357b8c90fb8d5d4d148cadb729a7.jpg",
+     "id": 426299,
+     "filter": "actor=426299"
+    },
+    {
+     "tag": "Yoshitsugu Matsuoka",
+     "tagKey": "5d7768a133f255001e85b5f5",
+     "role": "Inosuke Hashibira (voice)",
+     "thumb": "https://metadata-static.plex.tv/2/people/299e9612ada944c02af9132ac3ee2b02.jpg",
+     "id": 161331,
+     "filter": "actor=161331"
+    },
+    {
+     "tag": "Koki Uchiyama",
+     "tagKey": "5d7768f096b655001fdc599c",
+     "role": "Rui (voice)",
+     "thumb": "https://metadata-static.plex.tv/a/people/a4468b3d645754727b5f2de795031152.jpg",
+     "id": 748429,
+     "filter": "actor=748429"
+    },
+    {
+     "tag": "Saori Hayami",
+     "tagKey": "5d7768662e80df001ebe3145",
+     "role": "Shinobu Kocho (voice)",
+     "thumb": "https://metadata-static.plex.tv/3/people/334a5e66363118d765be289eecce1410.jpg",
+     "id": 407665,
+     "filter": "actor=407665"
+    },
+    {
+     "tag": "Takahiro Sakurai",
+     "tagKey": "5d776827961905001eb9143c",
+     "role": "Giyu Tomioka (voice)",
+     "thumb": "https://metadata-static.plex.tv/0/people/0375562f7451679cbedf13fcf98b999f.jpg",
+     "id": 183684,
+     "filter": "actor=183684"
+    },
+    {
+     "tag": "Reina Ueda",
+     "tagKey": "5d776aa77a53e9001e70b783",
+     "role": "Kanao Tsuyuri (voice)",
+     "thumb": "https://metadata-static.plex.tv/6/people/6adea53623455e7ba867badb5b6ed586.jpg",
+     "id": 393485,
+     "filter": "actor=393485"
+    },
+    {
+     "tag": "Ami Koshimizu",
+     "tagKey": "5d7768582e80df001ebe1f42",
+     "role": "Spider demon (Mother) (voice)",
+     "thumb": "https://metadata-static.plex.tv/4/people/4190be214499d01a193358c86889b259.jpg",
+     "id": 455510,
+     "filter": "actor=455510"
+    },
+    {
+     "tag": "Showtaro Morikubo",
+     "tagKey": "5d776827961905001eb91453",
+     "role": "Spider demon (Brother) (voice)",
+     "thumb": "https://metadata-static.plex.tv/5/people/5bf1c6acdbcadfe5d2e53c3bfb7d0065.jpg",
+     "id": 766122,
+     "filter": "actor=766122"
+    },
+    {
+     "tag": "Tetsu Inada",
+     "tagKey": "5d77684feb5d26001f1e59c8",
+     "role": "Spider demon (Father) (voice)",
+     "thumb": "https://metadata-static.plex.tv/9/people/9c5ae63c5bad31558babd02c5ef66caf.jpg",
+     "id": 666680,
+     "filter": "actor=666680"
+    },
+    {
+     "tag": "Ryoko Shiraishi",
+     "tagKey": "5d776897decfcd001f2ed42a",
+     "role": "Spider demon (Elder sister) (voice)",
+     "thumb": "https://metadata-static.plex.tv/4/people/41c9549eada22f677a6c5ba82c41050b.jpg",
+     "id": 257477,
+     "filter": "actor=257477"
+    },
+    {
+     "tag": "Kouki Miyata",
+     "tagKey": "5d77696ead5437001f75cb3e",
+     "role": "Murata (voice)",
+     "thumb": "https://metadata-static.plex.tv/5/people/5bc3e30ae5c9935038c13b67a04d7be7.jpg",
+     "id": 536966,
+     "filter": "actor=536966"
+    }
+   ],
+   "Director": [
+    {
+     "tag": "Haruo Sotozaki",
+     "tagKey": "5d776b5f96b655001fe0e9a0",
+     "role": "Director",
+     "thumb": "https://metadata-static.plex.tv/5/people/545060392c58c34b91025cdb48d9a7a8.jpg",
+     "id": 471721,
+     "filter": "director=471721"
+    }
+   ],
+   "Writer": [
+    {
+     "tag": "Koyoharu Gotouge",
+     "tagKey": "5e1659f4188587003d05b7c2",
+     "role": "Original Story",
+     "thumb": "https://image.tmdb.org/t/p/original/5lrPjppKICkpDkxXdIOhSe2M7nq.jpg",
+     "id": 28486,
+     "filter": "writer=28486"
+    }
+   ],
+   "audienceRating": 8.7,
+   "audienceRatingImage": "imdb://image.rating",
+   "Rating": [
+    {
+     "image": "imdb://image.rating",
+     "type": "audience",
+     "value": 8.7
+    },
+    {
+     "image": "themoviedb://image.rating",
+     "type": "audience",
+     "value": 7.7
+    }
+   ],
+   "Guid": [
+    {
+     "id": "imdb://tt14888874"
+    },
+    {
+     "id": "tmdb://802401"
+    },
+    {
+     "id": "tvdb://374512"
+    }
+   ],
+   "_titleGuid": "plex://movie/60435db11166c9002cb3f3ca",
+   "_identify": {
+    "source": "placed",
+    "imdb": "tt14888874",
+    "tmdb": 802401,
+    "plex": "plex://movie/60435db11166c9002cb3f3ca"
+   },
+   "librarySectionID": 1,
+   "librarySectionTitle": "Movies",
+   "librarySectionKey": "/library/sections/1",
+   "UltraBlurColors": {
+    "topLeft": "1a1a1e",
+    "topRight": "24242a",
+    "bottomRight": "15151a",
+    "bottomLeft": "1f1f26"
+   },
+   "_scanned": true,
+   "_thumbFor": "https://image.tmdb.org/t/p/original/wq1UG5lPCKpOJgmgpKJszKvoMUe.jpg",
+   "_artFor": "https://image.tmdb.org/t/p/original/mUpc1eEJxIs4oDaNgKvErCV1EZO.jpg"
+  }
+ },
+ "items": [
+  {
+   "row": "233009",
+   "id": "anime/Demon Slayer (Kimetsu no Yaiba) - Recap Specials (1080p HEVC AAC) [MultiSubs]/[GJ.Y] Demon Slayer (Kimetsu no Yaiba) - Sibling's Bond Arc (B-Global 1920x1080 HEVC AAC MKV) [7554EE5C].mkv",
+   "path": "anime/Demon Slayer (Kimetsu no Yaiba) - Recap Specials (1080p HEVC AAC) [MultiSubs]/[GJ.Y] Demon Slayer (Kimetsu no Yaiba) - Sibling's Bond Arc (B-Global 1920x1080 HEVC AAC MKV) [7554EE5C].mkv",
+   "name": "Demon Slayer (Kimetsu no Yaiba) - Recap Specials (1080p HEVC AAC) [MultiSubs]",
+   "release": "anime/Demon Slayer (Kimetsu no Yaiba) - Recap Specials (1080p HEVC AAC) [MultiSubs]",
+   "folder": "",
+   "size": 1216294267,
+   "ids": {
+    "imdb": "tt14888860",
+    "tmdb": 820232
+   },
+   "probe": "1a0b6d1a273e6170215c3865b7641b22",
+   "kind": "movie",
+   "subtitles": []
+  }
+ ],
+ "plex": {
+  "POST /library/metadata/matches {\"guid\": \"tmdb://802401\", \"type\": 1}": {
+   "MediaContainer": {
+    "librarySectionID": "home",
+    "librarySectionTitle": "Metadata",
+    "offset": 0,
+    "totalSize": 1,
+    "identifier": "tv.plex.provider.metadata",
+    "size": 1,
+    "Metadata": [
+     {
+      "art": "https://image.tmdb.org/t/p/original/mUpc1eEJxIs4oDaNgKvErCV1EZO.jpg",
+      "guid": "plex://movie/60435db11166c9002cb3f3ca",
+      "key": "/library/metadata/60435db11166c9002cb3f3ca",
+      "ratingKey": "60435db11166c9002cb3f3ca",
+      "studio": "ufotable",
+      "summary": "Tanjiro teams up with Zenitsu and Inosuke to investigate missing person cases on the mountain Natagumo. They slowly begin to realize the entire mountain is being controlled by a family of Demon spider creatures.",
+      "type": "movie",
+      "addedAt": 1602892800,
+      "audienceRating": 8.7,
+      "audienceRatingImage": "imdb://image.rating",
+      "contentRating": "PG-13",
+      "duration": 8280000,
+      "imdbRatingCount": 19036,
+      "originalTitle": "鬼滅の刃 那田蜘蛛山編",
+      "originallyAvailableAt": "2020-10-17",
+      "publicPagesURL": "https://watch.plex.tv/movie/demon-slayer-kimetsu-no-yaiba-mt-natagumo-arc",
+      "revenue": 301723,
+      "slug": "demon-slayer-kimetsu-no-yaiba-mt-natagumo-arc",
+      "thumb": "https://image.tmdb.org/t/p/original/wq1UG5lPCKpOJgmgpKJszKvoMUe.jpg",
+      "title": "Demon Slayer: Kimetsu no Yaiba Mt. Natagumo Arc",
+      "userState": false,
+      "year": 2020,
+      "Image": [
+       {
+        "alt": "Demon Slayer: Kimetsu no Yaiba - Mt. Natagumo Arc",
+        "type": "background",
+        "url": "https://image.tmdb.org/t/p/original/mUpc1eEJxIs4oDaNgKvErCV1EZO.jpg"
+       },
+       {
+        "alt": "Demon Slayer: Kimetsu no Yaiba - Mt. Natagumo Arc",
+        "type": "coverPoster",
+        "url": "https://image.tmdb.org/t/p/original/wq1UG5lPCKpOJgmgpKJszKvoMUe.jpg"
+       }
+      ],
+      "Genre": [
+       {
+        "filter": "genre=5d9c07f0ba2e21001f18c7f8",
+        "id": "5d9c07f0ba2e21001f18c7f8",
+        "key": "/library/sections/home/all?genre=5d9c07f0ba2e21001f18c7f8",
+        "ratingKey": "genre_5d9c07f0ba2e21001f18c7f8",
+        "slug": "anime",
+        "tag": "Anime",
+        "type": "directory",
+        "context": "tag.genre"
+       },
+       {
+        "filter": "genre=5d9c046c3c3f87001f33fbfc",
+        "id": "5d9c046c3c3f87001f33fbfc",
+        "key": "/library/sections/home/all?genre=5d9c046c3c3f87001f33fbfc",
+        "ratingKey": "genre_5d9c046c3c3f87001f33fbfc",
+        "slug": "animation",
+        "tag": "Animation",
+        "type": "directory",
+        "context": "tag.genre"
+       },
+       {
+        "filter": "genre=5d9c046c705e7a001e6c8daa",
+        "id": "5d9c046c705e7a001e6c8daa",
+        "key": "/library/sections/home/all?genre=5d9c046c705e7a001e6c8daa",
+        "ratingKey": "genre_5d9c046c705e7a001e6c8daa",
+        "slug": "fantasy",
+        "tag": "Fantasy",
+        "type": "directory",
+        "context": "tag.genre"
+       },
+       {
+        "filter": "genre=5d9c046c2192ba001f2ff6c2",
+        "id": "5d9c046c2192ba001f2ff6c2",
+        "key": "/library/sections/home/all?genre=5d9c046c2192ba001f2ff6c2",
+        "ratingKey": "genre_5d9c046c2192ba001f2ff6c2",
+        "slug": "action",
+        "tag": "Action",
+        "type": "directory",
+        "context": "tag.genre"
+       },
+       {
+        "filter": "genre=5d9c046c2192ba001f2ff6c3",
+        "id": "5d9c046c2192ba001f2ff6c3",
+        "key": "/library/sections/home/all?genre=5d9c046c2192ba001f2ff6c3",
+        "ratingKey": "genre_5d9c046c2192ba001f2ff6c3",
+        "slug": "adventure",
+        "tag": "Adventure",
+        "type": "directory",
+        "context": "tag.genre"
+       },
+       {
+        "filter": "genre=5d9c07f308fddd001f28ee5f",
+        "id": "5d9c07f308fddd001f28ee5f",
+        "key": "/library/sections/home/all?genre=5d9c07f308fddd001f28ee5f",
+        "ratingKey": "genre_5d9c07f308fddd001f28ee5f",
+        "slug": "suspense",
+        "tag": "Suspense",
+        "type": "directory",
+        "context": "tag.genre"
+       }
+      ],
+      "Guid": [
+       {
+        "id": "imdb://tt14888874"
+       },
+       {
+        "id": "tmdb://802401"
+       },
+       {
+        "id": "tvdb://374512"
+       }
+      ],
+      "Rating": [
+       {
+        "image": "imdb://image.rating",
+        "type": "audience",
+        "value": 8.7
+       },
+       {
+        "image": "themoviedb://image.rating",
+        "type": "audience",
+        "value": 7.7
+       }
+      ],
+      "Collection": [
+       {
+        "art": "https://image.tmdb.org/t/p/original/7cavixA9yyIkKL1IU5qghvQyEHu.jpg",
+        "guid": "plex://collection/68f5601bd5b9f0568e86e197",
+        "key": "/library/collections/68f5601bd5b9f0568e86e197/children",
+        "summary": "A compilation film series of Demon Slayer: Kimetsu no Yaiba",
+        "thumb": "https://image.tmdb.org/t/p/original/paxBZlZ7LS6ZoNfRR7lkpBTSeQK.jpg",
+        "tag": "Demon Slayer: Kimetsu no Yaiba (Compilation) Collection"
+       }
+      ],
+      "Country": [
+       {
+        "tag": "Japan"
+       }
+      ],
+      "Role": [
+       {
+        "id": "5d776aa79ab5440021501ac8",
+        "order": 1,
+        "slug": "natsuki-hanae",
+        "tag": "Natsuki Hanae",
+        "thumb": "https://metadata-static.plex.tv/1/people/1389be21fb6aa62e8cd0bef6f3bc460d.jpg",
+        "role": "Tanjiro Kamado (voice)",
+        "key": "/library/people/5d776aa79ab5440021501ac8",
+        "type": "person"
+       },
+       {
+        "id": "5d776cbe9ab544002151a373",
+        "order": 2,
+        "slug": "akari-kito",
+        "tag": "Akari Kito",
+        "thumb": "https://metadata-static.plex.tv/5/people/5d25993f8b47b92cb58549542de020e8.jpg",
+        "role": "Nezuko Kamado (voice)",
+        "key": "/library/people/5d776cbe9ab544002151a373",
+        "type": "person"
+       },
+       {
+        "id": "5d7768402ec6b5001f6bda99",
+        "order": 3,
+        "slug": "hiro-shimono",
+        "tag": "Hiro Shimono",
+        "thumb": "https://metadata-static.plex.tv/5/people/5835357b8c90fb8d5d4d148cadb729a7.jpg",
+        "role": "Zenitsu Agatsuma (voice)",
+        "key": "/library/people/5d7768402ec6b5001f6bda99",
+        "type": "person"
+       },
+       {
+        "id": "5d7768a133f255001e85b5f5",
+        "order": 4,
+        "slug": "yoshitsugu-matsuoka",
+        "tag": "Yoshitsugu Matsuoka",
+        "thumb": "https://metadata-static.plex.tv/2/people/299e9612ada944c02af9132ac3ee2b02.jpg",
+        "role": "Inosuke Hashibira (voice)",
+        "key": "/library/people/5d7768a133f255001e85b5f5",
+        "type": "person"
+       },
+       {
+        "id": "5d7768f096b655001fdc599c",
+        "order": 5,
+        "slug": "koki-uchiyama",
+        "tag": "Koki Uchiyama",
+        "thumb": "https://metadata-static.plex.tv/a/people/a4468b3d645754727b5f2de795031152.jpg",
+        "role": "Rui (voice)",
+        "key": "/library/people/5d7768f096b655001fdc599c",
+        "type": "person"
+       },
+       {
+        "id": "5d7768662e80df001ebe3145",
+        "order": 6,
+        "slug": "saori-hayami",
+        "tag": "Saori Hayami",
+        "thumb": "https://metadata-static.plex.tv/3/people/334a5e66363118d765be289eecce1410.jpg",
+        "role": "Shinobu Kocho (voice)",
+        "key": "/library/people/5d7768662e80df001ebe3145",
+        "type": "person"
+       },
+       {
+        "id": "5d776827961905001eb9143c",
+        "order": 7,
+        "slug": "takahiro-sakurai",
+        "tag": "Takahiro Sakurai",
+        "thumb": "https://metadata-static.plex.tv/0/people/0375562f7451679cbedf13fcf98b999f.jpg",
+        "role": "Giyu Tomioka (voice)",
+        "key": "/library/people/5d776827961905001eb9143c",
+        "type": "person"
+       },
+       {
+        "id": "5d776aa77a53e9001e70b783",
+        "order": 8,
+        "slug": "reina-ueda",
+        "tag": "Reina Ueda",
+        "thumb": "https://metadata-static.plex.tv/6/people/6adea53623455e7ba867badb5b6ed586.jpg",
+        "role": "Kanao Tsuyuri (voice)",
+        "key": "/library/people/5d776aa77a53e9001e70b783",
+        "type": "person"
+       },
+       {
+        "id": "5d7768582e80df001ebe1f42",
+        "order": 9,
+        "slug": "ami-koshimizu",
+        "tag": "Ami Koshimizu",
+        "thumb": "https://metadata-static.plex.tv/4/people/4190be214499d01a193358c86889b259.jpg",
+        "role": "Spider demon (Mother) (voice)",
+        "key": "/library/people/5d7768582e80df001ebe1f42",
+        "type": "person"
+       },
+       {
+        "id": "5d776827961905001eb91453",
+        "order": 10,
+        "slug": "showtaro-morikubo",
+        "tag": "Showtaro Morikubo",
+        "thumb": "https://metadata-static.plex.tv/5/people/5bf1c6acdbcadfe5d2e53c3bfb7d0065.jpg",
+        "role": "Spider demon (Brother) (voice)",
+        "key": "/library/people/5d776827961905001eb91453",
+        "type": "person"
+       },
+       {
+        "id": "5d77684feb5d26001f1e59c8",
+        "order": 11,
+        "slug": "tetsu-inada",
+        "tag": "Tetsu Inada",
+        "thumb": "https://metadata-static.plex.tv/9/people/9c5ae63c5bad31558babd02c5ef66caf.jpg",
+        "role": "Spider demon (Father) (voice)",
+        "key": "/library/people/5d77684feb5d26001f1e59c8",
+        "type": "person"
+       },
+       {
+        "id": "5d776897decfcd001f2ed42a",
+        "order": 12,
+        "slug": "ryoko-shiraishi",
+        "tag": "Ryoko Shiraishi",
+        "thumb": "https://metadata-static.plex.tv/4/people/41c9549eada22f677a6c5ba82c41050b.jpg",
+        "role": "Spider demon (Elder sister) (voice)",
+        "key": "/library/people/5d776897decfcd001f2ed42a",
+        "type": "person"
+       },
+       {
+        "id": "5d77696ead5437001f75cb3e",
+        "order": 13,
+        "slug": "kouki-miyata",
+        "tag": "Kouki Miyata",
+        "thumb": "https://metadata-static.plex.tv/5/people/5bc3e30ae5c9935038c13b67a04d7be7.jpg",
+        "role": "Murata (voice)",
+        "key": "/library/people/5d77696ead5437001f75cb3e",
+        "type": "person"
+       }
+      ],
+      "Director": [
+       {
+        "id": "5d776b5f96b655001fe0e9a0",
+        "slug": "haruo-sotozaki-1",
+        "tag": "Haruo Sotozaki",
+        "thumb": "https://metadata-static.plex.tv/5/people/545060392c58c34b91025cdb48d9a7a8.jpg",
+        "role": "Director",
+        "key": "/library/people/5d776b5f96b655001fe0e9a0",
+        "type": "person"
+       }
+      ],
+      "Writer": [
+       {
+        "id": "5e1659f4188587003d05b7c2",
+        "slug": "koyoharu-gotouge",
+        "tag": "Koyoharu Gotouge",
+        "thumb": "https://image.tmdb.org/t/p/original/5lrPjppKICkpDkxXdIOhSe2M7nq.jpg",
+        "role": "Original Story",
+        "key": "/library/people/5e1659f4188587003d05b7c2",
+        "type": "person"
+       }
+      ],
+      "Similar": [
+       {
+        "guid": "plex://movie/63a72f71b210880a2f75621b",
+        "tag": "The Seven Deadly Sins: Grudge of Edinburgh Part 2"
+       },
+       {
+        "guid": "plex://movie/6682ee1264dd0e0228c6b5c9",
+        "tag": "Demon Slayer: Kimetsu no Yaiba ‐ Infinity Castle"
+       },
+       {
+        "guid": "plex://movie/668739d943bd1cb8bef1befd",
+        "tag": "Demon Slayer: Kimetsu No Yaiba Infinity Castle"
+       },
+       {
+        "guid": "plex://movie/68c15138619963ecfd472324",
+        "tag": "JUJUTSU KAISEN: Execution ‐Shibuya Incident x The Culling Game Begins‐"
+       },
+       {
+        "guid": "plex://movie/68c604a1e3c0c6463a503a9c",
+        "tag": "Jujutsu Kaisen: Execution"
+       },
+       {
+        "guid": "plex://movie/5d776b8423d5a3001f5114ff",
+        "tag": "Attack on Titan: The Wings of Freedom"
+       },
+       {
+        "guid": "plex://movie/5d776c10594b2b001e6ea304",
+        "tag": "Attack on Titan: Crimson Bow and Arrow"
+       },
+       {
+        "guid": "plex://movie/5d9f357906d220001feb59cb",
+        "tag": "Inuyasha the Movie: Affections Touching Across Time"
+       },
+       {
+        "guid": "plex://movie/5d77687d33f255001e857faa",
+        "tag": "Demon City Shinjuku"
+       },
+       {
+        "guid": "plex://movie/5d776d9e96b655001fe4dc88",
+        "tag": "Attack on Titan: The Roar of Awakening"
+       },
+       {
+        "guid": "plex://movie/5e1622cf5abc9c003f1ce556",
+        "tag": "Demon Slayer: Kimetsu no Yaiba ‐ The Movie: Mugen Train"
+       },
+       {
+        "guid": "plex://movie/61c5c4f9f68586cb12e1eed9",
+        "tag": "Demon Slayer: Kimetsu no Yaiba ‐ Asakusa Arc"
+       }
+      ],
+      "Studio": [
+       {
+        "tag": "ufotable"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "POST /library/metadata/matches {\"guid\": \"tmdb://820232\", \"type\": 1}": {
+   "MediaContainer": {
+    "librarySectionID": "home",
+    "librarySectionTitle": "Metadata",
+    "offset": 0,
+    "totalSize": 1,
+    "identifier": "tv.plex.provider.metadata",
+    "size": 1,
+    "Metadata": [
+     {
+      "art": "https://metadata-static.plex.tv/f/gracenote/f774ab0f6eb2e1b6ada428e402d7d00b.jpg",
+      "guid": "plex://movie/607daa5192112d00351a1bc7",
+      "key": "/library/metadata/607daa5192112d00351a1bc7",
+      "ratingKey": "607daa5192112d00351a1bc7",
+      "studio": "ufotable",
+      "summary": "Tanjiro finds his family slaughtered and the lone survivor, his sister Nezuko Kamado, turned into a Demon. To his surprise, however, Nezuko still shows signs of human emotion and thought. Thus begins Tanjiro's journey to seek out the Demon who killed their family and turn his sister human again. A recap film of Kimetsu no Yaiba, covering episodes 1-5 with extra footage.",
+      "type": "movie",
+      "addedAt": 1553817600,
+      "audienceRating": 8.4,
+      "audienceRatingImage": "imdb://image.rating",
+      "contentRating": "PG-13",
+      "duration": 6300000,
+      "imdbRatingCount": 5300,
+      "originalTitle": "鬼滅の刃 兄妹の絆",
+      "originallyAvailableAt": "2019-03-29",
+      "publicPagesURL": "https://watch.plex.tv/movie/demon-slayer-kimetsu-no-yaiba-siblings-bond",
+      "revenue": 480522,
+      "slug": "demon-slayer-kimetsu-no-yaiba-siblings-bond",
+      "thumb": "https://image.tmdb.org/t/p/original/vJUDoYNNKvBqbEPUskgvzPXGEFz.jpg",
+      "title": "Demon Slayer: Kimetsu no Yaiba - Sibling's Bond",
+      "userState": false,
+      "year": 2019,
+      "Image": [
+       {
+        "alt": "Demon Slayer: Kimetsu no Yaiba - Sibling's Bond",
+        "type": "background",
+        "url": "https://metadata-static.plex.tv/f/gracenote/f774ab0f6eb2e1b6ada428e402d7d00b.jpg"
+       },
+       {
+        "alt": "Demon Slayer: Kimetsu no Yaiba - Sibling's Bond",
+        "type": "backgroundSquare",
+        "url": "https://metadata-static.plex.tv/2/gracenote/219ac65b1d90494da510ce49745fdf5d.jpg"
+       },
+       {
+        "alt": "Demon Slayer: Kimetsu no Yaiba - Sibling's Bond",
+        "type": "coverArt",
+        "url": "https://metadata-static.plex.tv/e/gracenote/e20f561515874f107f47682c85f0f741.jpg"
+       },
+       {
+        "alt": "Demon Slayer: Kimetsu no Yaiba - Sibling's Bond",
+        "type": "coverPoster",
+        "url": "https://image.tmdb.org/t/p/original/vJUDoYNNKvBqbEPUskgvzPXGEFz.jpg"
+       },
+       {
+        "alt": "Demon Slayer: Kimetsu no Yaiba - Sibling's Bond",
+        "type": "coverSquare",
+        "url": "https://metadata-static.plex.tv/b/gracenote/b3761e12a3ca2981a2b9498ec5ef6453.jpg"
+       },
+       {
+        "alt": "Demon Slayer: Kimetsu no Yaiba - Sibling's Bond",
+        "type": "snapshot",
+        "url": "https://metadata-static.plex.tv/9/gracenote/9111fcd773aabdf3846d356d74ec4d39.jpg"
+       }
+      ],
+      "Genre": [
+       {
+        "filter": "genre=5d9c07f0ba2e21001f18c7f8",
+        "id": "5d9c07f0ba2e21001f18c7f8",
+        "key": "/library/sections/home/all?genre=5d9c07f0ba2e21001f18c7f8",
+        "ratingKey": "genre_5d9c07f0ba2e21001f18c7f8",
+        "slug": "anime",
+        "tag": "Anime",
+        "type": "directory",
+        "context": "tag.genre"
+       },
+       {
+        "filter": "genre=5d9c046c3c3f87001f33fbfc",
+        "id": "5d9c046c3c3f87001f33fbfc",
+        "key": "/library/sections/home/all?genre=5d9c046c3c3f87001f33fbfc",
+        "ratingKey": "genre_5d9c046c3c3f87001f33fbfc",
+        "slug": "animation",
+        "tag": "Animation",
+        "type": "directory",
+        "context": "tag.genre"
+       },
+       {
+        "filter": "genre=5d9c046c705e7a001e6c8daa",
+        "id": "5d9c046c705e7a001e6c8daa",
+        "key": "/library/sections/home/all?genre=5d9c046c705e7a001e6c8daa",
+        "ratingKey": "genre_5d9c046c705e7a001e6c8daa",
+        "slug": "fantasy",
+        "tag": "Fantasy",
+        "type": "directory",
+        "context": "tag.genre"
+       },
+       {
+        "filter": "genre=5d9c046c2192ba001f2ff6c2",
+        "id": "5d9c046c2192ba001f2ff6c2",
+        "key": "/library/sections/home/all?genre=5d9c046c2192ba001f2ff6c2",
+        "ratingKey": "genre_5d9c046c2192ba001f2ff6c2",
+        "slug": "action",
+        "tag": "Action",
+        "type": "directory",
+        "context": "tag.genre"
+       },
+       {
+        "filter": "genre=5d9c046c2192ba001f2ff6c3",
+        "id": "5d9c046c2192ba001f2ff6c3",
+        "key": "/library/sections/home/all?genre=5d9c046c2192ba001f2ff6c3",
+        "ratingKey": "genre_5d9c046c2192ba001f2ff6c3",
+        "slug": "adventure",
+        "tag": "Adventure",
+        "type": "directory",
+        "context": "tag.genre"
+       },
+       {
+        "filter": "genre=5d9c07f308fddd001f28ee5f",
+        "id": "5d9c07f308fddd001f28ee5f",
+        "key": "/library/sections/home/all?genre=5d9c07f308fddd001f28ee5f",
+        "ratingKey": "genre_5d9c07f308fddd001f28ee5f",
+        "slug": "suspense",
+        "tag": "Suspense",
+        "type": "directory",
+        "context": "tag.genre"
+       }
+      ],
+      "Guid": [
+       {
+        "id": "imdb://tt14888860"
+       },
+       {
+        "id": "tmdb://820232"
+       },
+       {
+        "id": "tvdb://374513"
+       }
+      ],
+      "Rating": [
+       {
+        "image": "imdb://image.rating",
+        "type": "audience",
+        "value": 8.4
+       },
+       {
+        "image": "themoviedb://image.rating",
+        "type": "audience",
+        "value": 7.9
+       }
+      ],
+      "Collection": [
+       {
+        "art": "https://image.tmdb.org/t/p/original/7cavixA9yyIkKL1IU5qghvQyEHu.jpg",
+        "guid": "plex://collection/68f5601bd5b9f0568e86e197",
+        "key": "/library/collections/68f5601bd5b9f0568e86e197/children",
+        "summary": "A compilation film series of Demon Slayer: Kimetsu no Yaiba",
+        "thumb": "https://image.tmdb.org/t/p/original/paxBZlZ7LS6ZoNfRR7lkpBTSeQK.jpg",
+        "tag": "Demon Slayer: Kimetsu no Yaiba (Compilation) Collection"
+       }
+      ],
+      "Country": [
+       {
+        "tag": "Japan"
+       }
+      ],
+      "Role": [
+       {
+        "id": "5d776aa79ab5440021501ac8",
+        "order": 1,
+        "slug": "natsuki-hanae",
+        "tag": "Natsuki Hanae",
+        "thumb": "https://metadata-static.plex.tv/1/people/1389be21fb6aa62e8cd0bef6f3bc460d.jpg",
+        "role": "Tanjiro Kamado (voice)",
+        "key": "/library/people/5d776aa79ab5440021501ac8",
+        "type": "person"
+       },
+       {
+        "id": "5d776cbe9ab544002151a373",
+        "order": 2,
+        "slug": "akari-kito",
+        "tag": "Akari Kito",
+        "thumb": "https://metadata-static.plex.tv/5/people/5d25993f8b47b92cb58549542de020e8.jpg",
+        "role": "Nezuko Kamado (voice)",
+        "key": "/library/people/5d776cbe9ab544002151a373",
+        "type": "person"
+       },
+       {
+        "id": "5d776827961905001eb9143c",
+        "order": 3,
+        "slug": "takahiro-sakurai",
+        "tag": "Takahiro Sakurai",
+        "thumb": "https://metadata-static.plex.tv/0/people/0375562f7451679cbedf13fcf98b999f.jpg",
+        "role": "Giyu Tomioka (voice)",
+        "key": "/library/people/5d776827961905001eb9143c",
+        "type": "person"
+       },
+       {
+        "id": "5d7768267e9a3c0020c6a9e3",
+        "order": 4,
+        "slug": "hochu-otsuka",
+        "tag": "Hochu Otsuka",
+        "thumb": "https://metadata-static.plex.tv/8/people/876161c30cd09fa954ba2d3bdb446285.jpg",
+        "role": "Sakonji Urokodaki (voice)",
+        "key": "/library/people/5d7768267e9a3c0020c6a9e3",
+        "type": "person"
+       },
+       {
+        "id": "5d77695f594b2b001e69f378",
+        "order": 5,
+        "slug": "yuki-kaji",
+        "tag": "Yuki Kaji",
+        "thumb": "https://metadata-static.plex.tv/people/5d77695f594b2b001e69f378.jpg",
+        "role": "Sabito (voice)",
+        "key": "/library/people/5d77695f594b2b001e69f378",
+        "type": "person"
+       },
+       {
+        "id": "5d776a7c47dd6e001f6d338d",
+        "order": 6,
+        "slug": "ai-kakuma",
+        "tag": "Ai Kakuma",
+        "thumb": "https://metadata-static.plex.tv/a/people/aa4da79589ca74e243dfe6092e33ca17.jpg",
+        "role": "Makomo (voice)",
+        "key": "/library/people/5d776a7c47dd6e001f6d338d",
+        "type": "person"
+       },
+       {
+        "id": "5d776844880197001ec96227",
+        "order": 7,
+        "slug": "daisuke-namikawa",
+        "tag": "Daisuke Namikawa",
+        "thumb": "https://metadata-static.plex.tv/5/people/56355587f16e5f241dda830dfcd1a8a1.jpg",
+        "role": "Hotaru Haganezuka (voice)",
+        "key": "/library/people/5d776844880197001ec96227",
+        "type": "person"
+       },
+       {
+        "id": "5d776835999c64001ec2f4b8",
+        "order": 8,
+        "slug": "toshihiko-seki",
+        "tag": "Toshihiko Seki",
+        "thumb": "https://metadata-static.plex.tv/7/people/72cf6a4d6b631b576a31469bc22ac460.jpg",
+        "role": "Muzan Kibutsuji (voice)",
+        "key": "/library/people/5d776835999c64001ec2f4b8",
+        "type": "person"
+       },
+       {
+        "id": "5d776837f59e580021898dc7",
+        "order": 9,
+        "slug": "takehito-koyasu",
+        "tag": "Takehito Koyasu",
+        "thumb": "https://metadata-static.plex.tv/d/people/d6cb46553967a303f017788501295de5.jpg",
+        "role": "Hand demon (voice)",
+        "key": "/library/people/5d776837f59e580021898dc7",
+        "type": "person"
+       }
+      ],
+      "Director": [
+       {
+        "id": "5d776b5f96b655001fe0e9a0",
+        "slug": "haruo-sotozaki-1",
+        "tag": "Haruo Sotozaki",
+        "thumb": "https://metadata-static.plex.tv/5/people/545060392c58c34b91025cdb48d9a7a8.jpg",
+        "role": "Director",
+        "key": "/library/people/5d776b5f96b655001fe0e9a0",
+        "type": "person"
+       }
+      ],
+      "Writer": [
+       {
+        "id": "5e1659f4188587003d05b7c2",
+        "slug": "koyoharu-gotouge",
+        "tag": "Koyoharu Gotouge",
+        "thumb": "https://image.tmdb.org/t/p/original/5lrPjppKICkpDkxXdIOhSe2M7nq.jpg",
+        "role": "Original Story",
+        "key": "/library/people/5e1659f4188587003d05b7c2",
+        "type": "person"
+       }
+      ],
+      "Similar": [
+       {
+        "guid": "plex://movie/6682ee1264dd0e0228c6b5c9",
+        "tag": "Demon Slayer: Kimetsu no Yaiba ‐ Infinity Castle"
+       },
+       {
+        "guid": "plex://movie/668739d943bd1cb8bef1befd",
+        "tag": "Demon Slayer: Kimetsu No Yaiba Infinity Castle"
+       },
+       {
+        "guid": "plex://movie/68c15138619963ecfd472324",
+        "tag": "JUJUTSU KAISEN: Execution ‐Shibuya Incident x The Culling Game Begins‐"
+       },
+       {
+        "guid": "plex://movie/68c604a1e3c0c6463a503a9c",
+        "tag": "Jujutsu Kaisen: Execution"
+       },
+       {
+        "guid": "plex://movie/5d776b8423d5a3001f5114ff",
+        "tag": "Attack on Titan: The Wings of Freedom"
+       },
+       {
+        "guid": "plex://movie/5d9f3ccfd5fd3f001ee1ee73",
+        "tag": "Kizumonogatari Part 1: Tekketsu"
+       },
+       {
+        "guid": "plex://movie/5d776be451dd69001fe35450",
+        "tag": "Kizumonogatari Part 3: Reiketsu"
+       },
+       {
+        "guid": "plex://movie/5d776c10594b2b001e6ea304",
+        "tag": "Attack on Titan: Crimson Bow and Arrow"
+       },
+       {
+        "guid": "plex://movie/5d77688751dd69001fe0da66",
+        "tag": "Urotsukidoji: Legend of the Overfiend"
+       },
+       {
+        "guid": "plex://movie/5d776d9e96b655001fe4dc88",
+        "tag": "Attack on Titan: The Roar of Awakening"
+       },
+       {
+        "guid": "plex://movie/5e1622cf5abc9c003f1ce556",
+        "tag": "Demon Slayer: Kimetsu no Yaiba ‐ The Movie: Mugen Train"
+       },
+       {
+        "guid": "plex://movie/61c5c4f9f68586cb12e1eed9",
+        "tag": "Demon Slayer: Kimetsu no Yaiba ‐ Asakusa Arc"
+       }
+      ],
+      "Studio": [
+       {
+        "tag": "ufotable"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

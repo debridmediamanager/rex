@@ -1305,6 +1305,22 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
                     let unnamed = row
                         .and_then(|row| row.get("_identify"))
                         .is_some_and(|report| report.get("plex").is_none_or(Value::is_null));
+                    // A film named by its source's placement under other ids than the push brings: a
+                    // push once wrote the new ids on the row while the title stayed the old answer's,
+                    // and every push after compared the new ids with themselves. fun's GJ.Y "Sibling's
+                    // Bond Arc", placed as Sibling's Bond (tt14888860), stayed titled Mt. Natagumo Arc
+                    // (tt14888874), as Heroes Rising stayed Two Heroes (2026-12-19).
+                    let named_otherwise = row.is_some_and(|row| {
+                        row.get("type").and_then(Value::as_str) == Some("movie")
+                            && row.get("_identify").is_some_and(|report| {
+                                report.get("source").and_then(Value::as_str) == Some("placed")
+                                    && [("imdb", &item.imdb), ("tmdb", &item.tmdb)].into_iter().any(|(field, id)| {
+                                        id.as_ref().is_some_and(|id| {
+                                            report.get(field).filter(|named| !named.is_null()).is_some_and(|named| string_value(named) != *id)
+                                        })
+                                    })
+                            })
+                    });
                     // A file whose library changed is placed again in the one it belongs to now.
                     let moved = row.is_some_and(|row| {
                         row.get("librarySectionID").map(string_value).as_deref() != Some(library.key.as_str())
@@ -1368,6 +1384,7 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
                                     // Evangelion, still The Dark Horse, 2026-12-17).
                                     || (item.imdb.is_some() || item.tmdb.is_some())
                                         && (unnamed
+                                            || named_otherwise
                                             || [("imdb", &item.imdb), ("tmdb", &item.tmdb)].into_iter().any(|(field, id)| {
                                                 id.as_ref().is_some_and(|id| had.get(field).map(string_value).as_deref() != Some(id.as_str()))
                                             }))));
