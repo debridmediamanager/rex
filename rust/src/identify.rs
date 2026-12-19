@@ -208,18 +208,39 @@ pub fn plex_episode_by(
         let (row, numbers) = at(season, &rows_of(&found), episode)?;
         return Some((found, row, numbers));
     }
-    let lists = |row: &Value| {
-        row.get("Guid").and_then(Value::as_array).is_some_and(|ids| {
-            ids.iter().any(|entry| entry.get("id").and_then(Value::as_str).is_some_and(|id| wanted.iter().any(|want| want == id)))
-        })
-    };
+    // Plex's episode that lists the most of the ids its source placed the file by and contradicts
+    // the fewest (`placed_fit`), the pushed numbers breaking a tie. Plex's agent can carry another
+    // episode's id of one kind: its QI S10E15 "VG Part One" lists TMDB's 79896 with TVDB's
+    // 4459921, TVDB's VG Part Two, and its S10E17 "Jolly" TVDB's 4459923, VG Part One, the three
+    // TVDB ids turned by one place (rex-fun, 2026-12-19). DMM placed the VG Part One file on TMDB's
+    // S10E15, 79896, and TVDB's 4459923, which agree; taken by the first row listing any id, the
+    // file sat on Jolly.
     let mut order: Vec<(i64, &Value)> = seasons.iter().filter_map(|(index, season)| Some((index.parse().ok()?, season))).collect();
     order.sort_by_key(|(index, _)| (Some(*index) != numbers.map(|n| n.0), *index));
+    let mut best: Option<(i32, Value, Value, (i64, i64))> = None;
     for (index, season) in order {
-        for (episode, row) in rows_of(season) {
-            if lists(&row) {
-                return Some((season.clone(), row.clone(), (index, episode.parse().ok()?)));
+        let mut rows: Vec<(i64, Value)> = rows_of(season).into_iter().filter_map(|(episode, row)| Some((episode.parse().ok()?, row))).collect();
+        rows.sort_by_key(|(episode, _)| *episode);
+        for (episode, row) in rows {
+            if !placed_lists(&row, wanted) {
+                continue;
             }
+            let fit = placed_fit(&row, wanted, numbers == Some((index, episode)));
+            if best.as_ref().is_none_or(|(top, ..)| fit > *top) {
+                best = Some((fit, season.clone(), row, (index, episode)));
+            }
+        }
+        // a season holding an episode its ids say is the file's ends the search, the pushed one
+        // first, as the first episode listing any id once did: a long show's other seasons are
+        // read only when this one holds none (One Piece's, Mister Rogers')
+        if best.as_ref().is_some_and(|(fit, ..)| *fit > 0) {
+            break;
+        }
+    }
+    // one whose ids say as much against the file as for it is not its episode
+    if let Some((fit, season, row, numbers)) = best {
+        if fit > 0 {
+            return Some((season, row, numbers));
         }
     }
     // Plex lists the id under no episode: Animaniacs' episodes from S1E2 on carry only imdb:// and
@@ -236,6 +257,35 @@ pub fn plex_episode_by(
         })
     });
     (!listed).then_some((found, row, numbers))
+}
+
+/// Plex's own ids for an episode, as its `Guid` entries name them.
+fn row_guids(row: &Value) -> Vec<&str> {
+    row.get("Guid").and_then(Value::as_array).into_iter().flatten().filter_map(|entry| entry.get("id").and_then(Value::as_str)).collect()
+}
+
+/// Whether `row`, Plex's episode, lists any id in `wanted` (`tmdb://`, `tvdb://`, `imdb://`).
+pub fn placed_lists(row: &Value, wanted: &[String]) -> bool {
+    let own = row_guids(row);
+    wanted.iter().any(|want| own.contains(&want.as_str()))
+}
+
+/// How well `row`, Plex's episode, is the one its source placed a file on: one for each id in
+/// `wanted` it lists, less one for each kind of id it lists another of (Plex's agent can carry the
+/// next episode's TVDB id, QI S10's), and one more where it sits at the pushed numbers. Above zero
+/// it is that episode; at zero or below its ids say as much against it as for it.
+pub fn placed_fit(row: &Value, wanted: &[String], at_numbers: bool) -> i32 {
+    let own = row_guids(row);
+    let mut fit = i32::from(at_numbers);
+    for want in wanted {
+        let scheme = want.split("://").next().unwrap_or_default();
+        if own.contains(&want.as_str()) {
+            fit += 1;
+        } else if own.iter().any(|id| id.split("://").next() == Some(scheme)) {
+            fit -= 1;
+        }
+    }
+    fit
 }
 
 /// The title a release is, as its source named it, and what Plex's agent adds to that.

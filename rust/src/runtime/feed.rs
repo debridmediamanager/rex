@@ -5639,7 +5639,12 @@ fn elsewhere_than_placed(row: &Value, item: &Item) -> bool {
         .collect();
     // Judged only by a scheme the row's Guids name at all: one Plex lists no id of says nothing.
     let judged = wanted.iter().any(|id| own.iter().any(|own| own.split("://").next() == id.split("://").next()));
-    alike && judged && !wanted.iter().any(|id| own.contains(&id.as_str()))
+    // Nor is it the episode where its ids say as much against it as for it: Plex's agent gives QI's
+    // "Jolly" the TVDB id of VG Part One, so a VG Part One file placed by both ids, its TMDB one
+    // another of Plex's episodes', sat on Jolly (rex-fun, 2026-12-19; `identify::placed_fit`).
+    let here = row.get("parentIndex").and_then(Value::as_i64).zip(row.get("index").and_then(Value::as_i64));
+    let at_numbers = here.is_some() && super::scan::placed_numbers(item.placed.as_ref()) == here;
+    alike && judged && crate::identify::placed_fit(row, &wanted, at_numbers) <= 0
 }
 
 /// Whether `item`, a version of `row` holding several, leaves it to be placed on its own: its
@@ -5679,10 +5684,9 @@ fn version_leaves(row: &Value, source: &str, item: &Item, library: &str) -> bool
 /// Whether `row`'s Guids, Plex's for the episode it is, list an id its source placed `item` by.
 fn lists_placed_episode(row: &Value, item: &Item) -> bool {
     let wanted = super::scan::placed_episode_guids(item.placed.as_ref());
-    !wanted.is_empty()
-        && row.get("Guid").and_then(Value::as_array).into_iter().flatten().any(|guid| {
-            guid.get("id").and_then(Value::as_str).is_some_and(|id| wanted.iter().any(|want| want == id))
-        })
+    // and contradicts fewer than it lists: QI's "Jolly" lists VG Part One's TVDB id beside its own
+    // TMDB one, and is not VG Part One (`identify::placed_fit`)
+    !wanted.is_empty() && crate::identify::placed_lists(row, &wanted) && crate::identify::placed_fit(row, &wanted, false) > 0
 }
 
 /// Whether `item` places its file on a show its source names itself (`scan::source_named`) that
