@@ -3818,9 +3818,14 @@ impl Runtime {
         }
         let row = self.catalog.get(key)?;
         let part = media.get("Part").and_then(Value::as_array).and_then(|parts| parts.first())?;
-        let file = part.get("file").and_then(Value::as_str).filter(|file| !file.is_empty())?;
-        let (source, path) = self.part_source(row, file)?;
-        let (url, auth) = source.ffmpeg_input(&path);
+        let (part_source, url, auth) = if let Some(external) = super::agent_extras::part_external_url(part) {
+            (None, external.to_string(), None)
+        } else {
+            let file = part.get("file").and_then(Value::as_str).filter(|file| !file.is_empty())?;
+            let (src, path) = self.part_source(row, file)?;
+            let (url, auth) = src.ffmpeg_input(&path);
+            (Some(src), url, auth)
+        };
         if auth.as_ref().is_some_and(|auth| auth.contains(['\r', '\n'])) { return None; }
         let target = profile
             .get("targets")
@@ -3957,7 +3962,7 @@ impl Runtime {
             .filter(|_| burn && subtitle.is_none() && text_subtitle.is_none() && text_burn.is_none() && sidecar.is_none())
             .find(|stream| kind(stream) == Some(3) && stream.get("selected").is_some_and(truthy) && stream.get("_sourceSub").is_some())
             .and_then(|stream| {
-                let (sub_url, _) = source.ffmpeg_input(stream.get("_sourceSub")?.as_str()?);
+                let (sub_url, _) = part_source.as_ref()?.ffmpeg_input(stream.get("_sourceSub")?.as_str()?);
                 (muxes_vobsub || video_stream.is_some()).then_some(VobSub {
                     id: stream.get("id").map(string_value)?,
                     idx: stream.get("_content")?.as_str()?.to_string(),

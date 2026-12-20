@@ -552,6 +552,7 @@ impl Item {
             ]))),
             meta: None,
             numbers: super::scan::placed_numbers(self.placed.as_ref()).or(self.kept),
+            agent_extras: None,
         }
     }
 
@@ -4281,11 +4282,28 @@ impl Runtime {
             old.get("parentRatingKey").map(string_value),
             old.get("grandparentRatingKey").map(string_value),
         );
+        let old_parent_key = if library.kind == "show" { show.clone() } else { Some(key.to_string()) };
+        let old_parent_guid = old_parent_key.as_deref().and_then(|k| self.catalog.get(k)).and_then(|r| r.get("guid")).cloned();
         if let Some(show) = show.as_deref() {
             self.reidentify_show(library, show, &leaf, moving);
         }
         self.catalog.remove(key);
+        let agent_extras = arrival.agent_extras;
         self.place_leaves(library, vec![leaf], &HashSet::from([key.to_string()]), true);
+        let parent_key = if library.kind == "show" {
+            self.catalog.get(key).and_then(|row| row.get("grandparentRatingKey")).map(string_value)
+        } else {
+            Some(key.to_string())
+        };
+        if let Some(parent_key) = parent_key.filter(|k| !k.is_empty()) {
+            if let Some(extras) = agent_extras {
+                self.sync_agent_extras(&parent_key, &extras);
+            } else if old_parent_key.as_deref() == Some(parent_key.as_str())
+                && old_parent_guid.as_ref() != self.catalog.get(&parent_key).and_then(|row| row.get("guid"))
+            {
+                self.remove_clips(&parent_key, true);
+            }
+        }
         if let Some(row) = self.catalog.get_mut(key).and_then(Value::as_object_mut) {
             for (field, value) in old.as_object().into_iter().flatten() {
                 let placed = field.starts_with("parent") || field.starts_with("grandparent") || field.starts_with("librarySection");
@@ -4660,6 +4678,7 @@ impl Runtime {
         if !self.catalog.children(key).is_empty() {
             return;
         }
+        self.remove_clips(key, false);
         self.catalog.remove(key);
         self.deleted.insert(key);
         if let Ok(number) = key.parse::<i64>() {

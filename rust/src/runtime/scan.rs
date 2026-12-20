@@ -49,6 +49,7 @@ pub(super) struct Arrival {
     pub meta: Option<Map<String, Value>>,
     /// The season and episode the file sits on: its source's placement, else the release's file order.
     pub numbers: Option<(i64, i64)>,
+    pub agent_extras: Option<Arc<Vec<Value>>>,
 }
 
 /// A Part key's extension: the file's own, as PMS keeps it -- `.dvr-ms`'s six letters too
@@ -265,6 +266,15 @@ pub(super) fn name_release(plan: &Library, arrivals: &mut [Arrival]) {
         _ => HashMap::new(),
     };
     seasons.values_mut().for_each(newer);
+    let agent_extras = match (plan.plex.as_deref(), identity.row.is_some(), identity.plex.as_deref()) {
+        (Some(agent), true, Some(guid)) => guid
+            .strip_prefix("plex://")
+            .and_then(|rest| rest.split_once('/'))
+            .filter(|(k, id)| matches!(*k, "movie" | "show") && !id.is_empty())
+            .and_then(|(_, id)| agent.extras(&plan.language, id, false, std::time::Duration::from_secs(25)))
+            .map(Arc::new),
+        _ => None,
+    };
     let title = identity.title.clone().unwrap_or_else(|| release.clone());
     let mut episodes: HashMap<String, HashMap<String, Value>> = HashMap::new();
     for arrival in arrivals.iter_mut() {
@@ -316,6 +326,7 @@ pub(super) fn name_release(plan: &Library, arrivals: &mut [Arrival]) {
         }
         meta.insert("_identify".to_string(), report.clone());
         arrival.meta = Some(meta);
+        arrival.agent_extras = agent_extras.clone();
     }
 }
 
@@ -526,17 +537,36 @@ impl Runtime {
     /// Answers the keys of every row created, parents first.
     pub(super) fn place_arrivals(&mut self, plan: &Library, arrivals: Vec<Arrival>) -> Vec<String> {
         let mut leaves = Vec::new();
-        for arrival in arrivals {
+        let mut pending_extras: Vec<(String, Arc<Vec<Value>>)> = Vec::new();
+        for mut arrival in arrivals {
             if self.file_held(&arrival) {
                 continue;
             }
+            let extras = arrival.agent_extras.take();
             match self.leaf_for(plan, &arrival, None) {
-                Some(leaf) => leaves.push(leaf),
+                Some(leaf) => {
+                    if let (Some(extras), Some(leaf_key)) = (extras, key_of(&leaf)) {
+                        pending_extras.push((leaf_key, extras));
+                    }
+                    leaves.push(leaf);
+                }
                 None => warning!("FEED {} has no episode number; not placed", arrival.found.file),
             }
         }
         // Announced by the caller once versions are folded (`push_created_frames`).
-        self.place_leaves(plan, leaves, &HashSet::new(), false)
+        let placed = self.place_leaves(plan, leaves, &HashSet::new(), false);
+        let mut synced_parents = HashSet::new();
+        for (leaf_key, extras) in pending_extras {
+            let parent_key = if plan.kind == "show" {
+                self.catalog.get(&leaf_key).and_then(|row| row.get("grandparentRatingKey")).map(string_value)
+            } else {
+                Some(leaf_key)
+            };
+            if let Some(parent_key) = parent_key.filter(|k| !k.is_empty() && synced_parents.insert(k.clone())) {
+                self.sync_agent_extras(&parent_key, &extras);
+            }
+        }
+        placed
     }
 
     /// Leaf rows into the library: a show's episode under the show of its identity and the
@@ -929,15 +959,7 @@ impl Runtime {
         object.insert("_librarySectionID".to_string(), parent.get("librarySectionID").cloned().unwrap_or(Value::Null));
         let key = key_of(&clip)?;
         self.catalog.add(clip);
-        // The parent's `primaryExtraKey` is its lowest-index trailer's key (`clip_extras`).
-        let trailer = self
-            .extras_of(parent_key)
-            .into_iter()
-            .find(|row| row.get("extraType").and_then(Field::as_i64) == Some(1))
-            .and_then(|row| row.get("key").cloned());
-        if let (Some(trailer), Some(row)) = (trailer, self.catalog.get_mut(parent_key).and_then(Value::as_object_mut)) {
-            row.insert("primaryExtraKey".to_string(), trailer);
-        }
+        self.refresh_primary_extra(parent_key);
         self.dirty = true;
         info!("FEED {file} is an extra of {parent_key}: clip {key}, extraType {extra_type}");
         Some(key)
@@ -1572,6 +1594,7 @@ mod tests {
                 extra: Map::from_iter([("_ids".to_string(), ids)].into_iter().chain(placed.map(|placed| ("_placed".to_string(), placed)))),
                 meta: None,
                 numbers,
+                agent_extras: None,
             }
         };
         let film = || arrival("movie", Some(json!({"kind": "movie"})), json!({"imdb": "tt0103827", "tmdb": "31639"}));

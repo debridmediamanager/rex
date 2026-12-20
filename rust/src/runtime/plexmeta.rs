@@ -253,6 +253,36 @@ impl PlexMeta {
         Some(Some((title, changed)))
     }
 
+    /// Agent extras (`GET /library/metadata/{id}/extras`); `fresh` uses plexlab's refresh query.
+    pub(super) fn extras(&self, language: &str, id: &str, fresh: bool, timeout: Duration) -> Option<Vec<Value>> {
+        let base = format!("/library/metadata/{id}/extras");
+        let answer = if fresh {
+            // shortcut: refresh reads one page of 50 extras (ceiling: >50 on one title; upgrade: page Start).
+            let answer = self.call_within(
+                language,
+                "GET",
+                &format!("{base}?updating=1&X-Plex-Container-Size=50&X-Plex-Container-Start=0"),
+                None,
+                true,
+                false,
+                timeout,
+            )?;
+            let key = keyed(language, cache_key("GET", &base, None));
+            let kept = stamped(incomplete("GET", &answer), answer.clone());
+            self.cache.put(&key, &kept);
+            answer
+        } else {
+            self.call_within(language, "GET", &base, None, false, true, timeout)?
+        };
+        Some(
+            answer
+                .pointer("/MediaContainer/Metadata")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        )
+    }
+
     /// What `fetch` reads of a show's theme music at the url the agent signs for it now
     /// (`metadata::unsigned`): the one that last answered, else a new one asked for. One that
     /// fails is not asked for again for ten minutes, as the agent may be down or have none.
@@ -277,6 +307,10 @@ impl PlexMeta {
 
     /// `keep`: the answer is kept under its request's key (`title_now` keeps each title it holds itself).
     fn call(&self, language: &str, method: &str, path: &str, body: Option<&Value>, fresh: bool, keep: bool) -> Option<Value> {
+        self.call_within(language, method, path, body, fresh, keep, Duration::from_secs(25))
+    }
+
+    fn call_within(&self, language: &str, method: &str, path: &str, body: Option<&Value>, fresh: bool, keep: bool, timeout: Duration) -> Option<Value> {
         let key = keyed(language, cache_key(method, path, body));
         let (asked, localised_headers) = localised(method, path, language);
         let incomplete = |answer: &Value| incomplete(method, answer);
@@ -320,7 +354,7 @@ impl PlexMeta {
                 &super::plextv::plextv_url(&format!("{PROVIDER}{asked}")),
                 &headers,
                 payload.as_bytes(),
-                Duration::from_secs(25),
+                timeout,
             )
             .ok()
             .filter(|(status, _, _)| (200..300).contains(status))

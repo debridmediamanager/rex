@@ -29,6 +29,7 @@ use crate::catalog::RowRef;
 use crate::hotrow::{AnyRow, Field, Lazy, Row};
 
 mod accounts;
+mod agent_extras;
 mod analysis;
 mod timed;
 mod artwork;
@@ -741,6 +742,7 @@ pub struct Runtime {
     /// Rows a Refresh Metadata asks Plex's agent about again (a show's seasons with it), whose
     /// frames wait for the answers (`artwork::ask_agent_again`).
     pending_agent_artwork: Vec<String>,
+    extras_retry_after: HashMap<String, i64>,
     /// Rows asked again for a failed fetch since the start, with the urls they held, and when a
     /// failed fetch may ask again: never once the agent answered, ten minutes on when it did not.
     agent_artwork_asked: HashMap<String, i64>,
@@ -1105,6 +1107,7 @@ impl Runtime {
             pending_image_row: None,
             pending_theme: None,
             pending_agent_artwork: Vec::new(),
+            extras_retry_after: HashMap::new(),
             agent_artwork_asked: HashMap::new(),
             pending_ultrablur: None,
             pending_claim: None,
@@ -5729,6 +5732,7 @@ impl Runtime {
                 }
             }
         }
+        self.remove_clips(key, true);
         if kind == "show" {
             // A SHOW unmatch cascades the whole way down: every season and
             // episode becomes `local://`, their parent/grandparent guids follow
@@ -15075,6 +15079,9 @@ impl Runtime {
             // `claimed="1"`). Never ported: this server answered the ordinary 404.
             return Response::error(403, "rex: forbidden");
         }
+        if path.starts_with("/services/iva/assets/") {
+            return self.route_iva_asset(&path, &query, request);
+        }
         if path == "/hubs/continueWatching/items" {
             return self.route_continue_watching_items(query);
         }
@@ -19159,6 +19166,16 @@ impl Runtime {
                     return Response::error(400, "rex: bad request");
                 }
             }
+            let updated_row = if request.method == "GET" && query.get("includeExtras").is_some_and(|value| is_true_option(value)) {
+                match self.ensure_agent_extras(key) {
+                    None => return Response::empty(200),
+                    Some(true) => self.catalog.get(key).cloned(),
+                    Some(false) => None,
+                }
+            } else {
+                None
+            };
+            let row = updated_row.as_ref().unwrap_or(row);
             // The requesting account's subtitle, found before its playback picks the tracks.
             if request.method == "GET" {
                 self.subtitles_wanted(key, row, false, None);
@@ -19901,6 +19918,9 @@ impl Runtime {
                 if request.method == "POST" {
                     return Response::error(400, "rex: bad request");
                 }
+                if request.method == "GET" && self.ensure_agent_extras(key).is_none() {
+                    return Response::empty(200);
+                }
                 // The oracle's `tag_container(allowSync=False)`: the identifier and
                 // media-tag pair ride along with an explicit `allowSync`. Cycle 19: the
                 // item path has the `/all` form the section path does, and both answer
@@ -20614,29 +20634,55 @@ impl Runtime {
         Some((row(0), row(1)))
     }
 
-    /// The seasons and episodes of the show a person picked for a SHOW, `{season index: {"season":
-    /// row, "episodes": {index: row}}}`, which `identify_show_children` describes the show's
-    /// rows from: None while Plex's agent is still to be asked, Null when there is nothing to ask.
-    fn picked_tree(&mut self, row: &Value, guid: &str) -> Option<Value> {
+    /// Seasons, episodes and agent extras for a Fix Matched show.
+    /// Combined into one `agent_answer` round because the retry loop drops each answer after dispatch.
+    fn picked_tree(&mut self, row: &Value, guid: &str) -> Option<(Value, Option<Vec<Value>>)> {
         let show = self.match_candidates.get(guid).is_some_and(|(kind, _)| kind == "show");
         let (Some(plex), true) = (self.plex.clone(), show && row.get("type").and_then(Value::as_str) == Some("show")) else {
-            return Some(Value::Null);
+            return Some((Value::Null, None));
         };
         let guid = guid.to_string();
         let language = self.row_language(row);
-        self.agent_answer(format!("tree\u{1f}{guid}"), move || {
-            let plex = plex.in_language(&language);
+        let answer = self.agent_answer(format!("tree\u{1f}{guid}"), move || {
+            let in_lang = plex.in_language(&language);
             let mut tree = Map::new();
-            for (index, season) in crate::identify::plex_children_rows(&plex, &guid) {
+            for (index, season) in crate::identify::plex_children_rows(&in_lang, &guid) {
                 let episodes: Map<String, Value> = season
                     .get("guid")
                     .and_then(Value::as_str)
-                    .map(|season| crate::identify::plex_children_rows(&plex, season).into_iter().collect())
+                    .map(|season| crate::identify::plex_children_rows(&in_lang, season).into_iter().collect())
                     .unwrap_or_default();
                 tree.insert(index, json!({"season": season, "episodes": episodes}));
             }
-            Value::Object(tree)
-        })
+            let extras = guid
+                .strip_prefix("plex://show/")
+                .filter(|id| !id.is_empty())
+                .and_then(|id| plex.extras(&language, id, false, std::time::Duration::from_secs(25)));
+            json!({"tree": tree, "extras": extras})
+        })?;
+        let tree = answer.get("tree").cloned().unwrap_or(Value::Null);
+        let extras = answer.get("extras").and_then(Value::as_array).cloned();
+        Some((tree, extras))
+    }
+
+    /// Agent extras for a Fix Matched movie (shows fetch theirs inside `picked_tree`).
+    fn picked_extras(&mut self, row: &Value, guid: &str) -> Option<Option<Vec<Value>>> {
+        if row.get("type").and_then(Value::as_str) != Some("movie") {
+            return Some(None);
+        }
+        let id = guid.strip_prefix("plex://movie/").filter(|id| !id.is_empty());
+        let (Some(plex), Some(id)) = (self.plex.clone(), id) else {
+            return Some(None);
+        };
+        let id = id.to_string();
+        let language = self.row_language(row);
+        let answer = self.agent_answer(format!("extras\u{1f}{guid}"), move || {
+            match plex.extras(&language, &id, false, std::time::Duration::from_secs(25)) {
+                Some(rows) => Value::Array(rows),
+                None => Value::Null,
+            }
+        })?;
+        Some(answer.as_array().cloned())
     }
 
     /// A show matched by hand takes the picked show's seasons and episodes, as its rows had taken an
@@ -20823,19 +20869,19 @@ impl Runtime {
             })
             .flatten()
             .cloned();
-        let (season, episode) = match (&existing, guid.is_empty()) {
-            (None, false) => match self.picked_children(row, &guid) {
-                Some(children) => children,
-                None => return Response::empty(200),
-            },
-            _ => (None, None),
-        };
-        let tree = match (&existing, guid.is_empty()) {
-            (None, false) => match self.picked_tree(row, &guid) {
-                Some(tree) => tree,
-                None => return Response::empty(200),
-            },
-            _ => Value::Null,
+        let (season, episode, tree, extras) = if existing.is_none() && !guid.is_empty() {
+            let Some((season, episode)) = self.picked_children(row, &guid) else {
+                return Response::empty(200);
+            };
+            let Some((tree, show_extras)) = self.picked_tree(row, &guid) else {
+                return Response::empty(200);
+            };
+            let Some(movie_extras) = self.picked_extras(row, &guid) else {
+                return Response::empty(200);
+            };
+            (season, episode, tree, show_extras.or(movie_extras))
+        } else {
+            (None, None, Value::Null, None)
         };
         self.push_timeline_entry(row, 3, None, None, None, None);
         // A show holds no Media of its own: merged as a film's row is, it absorbed nothing and was
@@ -20930,6 +20976,11 @@ impl Runtime {
             // After the show takes its guid: the children read it from the show (`inherit_parents`).
             if !guid.is_empty() {
                 self.identify_show_children(key, &guid, &tree);
+            }
+            if let Some(extras) = extras {
+                self.sync_agent_extras(key, &extras);
+            } else if !guid.is_empty() && row.get("guid").and_then(Value::as_str) != Some(guid.as_str()) {
+                self.remove_clips(key, true);
             }
             // Cycle 59: a rename here reaches the children as an edit's does.
             if let Some(updated) = self.catalog.get(key).cloned() {
@@ -29654,9 +29705,8 @@ fn http_date() -> String {
 }
 
 /// An RFC 1123 date for a unix time: `time.strftime("%a, %d %b %Y %H:%M:%S GMT", gmtime())`.
-fn http_date_at(seconds: i64) -> String {
+fn utc_ymd(seconds: i64) -> (i64, i64, i64) {
     let days = seconds.div_euclid(86_400);
-    let rest = seconds.rem_euclid(86_400);
     // Howard Hinnant's civil-from-days.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -29667,6 +29717,13 @@ fn http_date_at(seconds: i64) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
+fn http_date_at(seconds: i64) -> String {
+    let days = seconds.div_euclid(86_400);
+    let rest = seconds.rem_euclid(86_400);
+    let (year, month, day) = utc_ymd(seconds);
     let weekday = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][days.rem_euclid(7) as usize];
     let month_name = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",

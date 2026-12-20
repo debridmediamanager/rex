@@ -38,6 +38,7 @@ impl Runtime {
         for child in children {
             self.retire_row(&child);
         }
+        self.remove_clips(key, false);
         self.catalog.remove(key);
         self.forget_row(key);
     }

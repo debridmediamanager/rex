@@ -116,7 +116,8 @@ impl Runtime {
         row.get("deletedAt").is_none() && row.get("Media").and_then(Value::as_array)
             .into_iter().flatten().any(|media| media.get("deletedAt").is_none()
                 && media.get("Part").and_then(Value::as_array).into_iter().flatten().any(|part| {
-                    part.get("file").and_then(Value::as_str).is_some_and(|file| self.part_source(row, file).is_some())
+                    super::agent_extras::part_external_url(part).is_some()
+                        || part.get("file").and_then(Value::as_str).is_some_and(|file| self.part_source(row, file).is_some())
                 }))
     }
 }

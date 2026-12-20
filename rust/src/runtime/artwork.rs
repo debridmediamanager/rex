@@ -949,7 +949,15 @@ fn ask_agent_again(shared: &SharedRuntime, keys: Vec<String>, dead: Option<Strin
     let (mut found, mut unanswered) = (Vec::new(), Vec::new());
     for (key, mark, kind, id, language) in asked {
         match plex.title_now(&language, &id, refresh_query(&kind)) {
-            Some(Some((title, changed))) => found.push((key, format!("plex://{kind}/{id}"), title, changed)),
+            Some(Some((title, changed))) => {
+                // Measured (`refresh_s1434.json`): refresh asks `/extras` for movies and shows only.
+                let extras = if refresh && matches!(kind.as_str(), "movie" | "show") {
+                    plex.extras(&language, &id, true, std::time::Duration::from_secs(25))
+                } else {
+                    None
+                };
+                found.push((key, format!("plex://{kind}/{id}"), title, changed, extras));
+            }
             // A season the agent names nothing for: a show's next is asked still.
             Some(None) if refresh => {}
             // A refresh asks nothing more of an agent that gave no answer (a show's next season).
@@ -967,9 +975,9 @@ fn ask_agent_again(shared: &SharedRuntime, keys: Vec<String>, dead: Option<Strin
         guard.agent_artwork_asked.insert(mark, again);
     }
     let (mut given, mut stamped) = (false, Vec::new());
-    for (key, guid, title, changed) in found {
+    for (key, guid, title, changed, extras) in found {
         // The row, and a season's episodes from the answer's own (`includeChildren=1`).
-        let mut rows = vec![(key.clone(), guid, title.clone())];
+        let mut rows = vec![(key.clone(), guid.clone(), title.clone())];
         if guid_kind(&rows[0].1) == "season" {
             let held: HashMap<String, String> = guard.children(&key).iter().filter_map(|episode| Some((episode.get("guid")?.as_str()?.to_string(), key_of(episode)?))).collect();
             let children = title.pointer("/Children/Metadata").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -989,6 +997,11 @@ fn ask_agent_again(shared: &SharedRuntime, keys: Vec<String>, dead: Option<Strin
             if refresh && changed.contains(&guid) {
                 stamp_refreshed(object, &key, at);
                 stamped.push(key);
+            }
+        }
+        if let Some(extras) = extras {
+            if guard.catalog.get(&key).and_then(|row| row.get("guid")).and_then(Value::as_str) == Some(guid.as_str()) {
+                given |= guard.sync_agent_extras(&key, &extras);
             }
         }
     }
