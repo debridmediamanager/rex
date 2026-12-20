@@ -1555,7 +1555,7 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
         let last = arrivals.last().map(|arrival| arrival.release.clone()).unwrap_or_default();
         guard.scan_progress(&mut activity, &section, &last, 99);
         // Measured (4a): a folder scan announces its new rows after the step at 99.
-        let keys = guard.place_arrivals(&library, arrivals);
+        let (keys, pending_extras) = guard.place_arrivals(&library, arrivals);
         // A new release of a title already here becomes another version of it before any
         // client hears of it. Announced and then folded, it reached Plex for Mac as a row
         // created and deleted, which it kept drawing in Recently Added with the trash icon
@@ -1563,11 +1563,18 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
         // adds the file to the item it already has.
         let new: HashSet<String> = keys.iter().cloned().collect();
         let absorbed = guard.fold_versions(Some(&new), &new);
-        let keys: Vec<String> = keys.into_iter().filter(|key| !absorbed.contains(key)).collect();
+        let mut synced_parents = HashSet::new();
+        for (parent_key, extras) in pending_extras {
+            let target = absorbed.get(&parent_key).map(String::as_str).unwrap_or(&parent_key);
+            if synced_parents.insert(target.to_string()) {
+                guard.sync_agent_extras(target, &extras);
+            }
+        }
+        let keys: Vec<String> = keys.into_iter().filter(|key| !absorbed.contains_key(key)).collect();
         for key in &keys {
             guard.push_created_frames(key);
         }
-        folded_new.extend(absorbed);
+        folded_new.extend(absorbed.into_keys());
         activity.insert("subtitle".to_string(), json!(last));
         guard.scan_finished(&mut activity, &section);
         created.extend(keys);
@@ -1607,7 +1614,7 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
     }
     let filled = guard.fill_probes(probed);
     touched.extend(created.iter().cloned());
-    let mut folded = guard.fold_versions(Some(&touched), &HashSet::new());
+    let mut folded: HashSet<String> = guard.fold_versions(Some(&touched), &HashSet::new()).into_keys().collect();
     folded.extend(folded_new);
     created.retain(|key| !folded.contains(key));
     counts.created += created
@@ -4282,7 +4289,8 @@ impl Runtime {
             old.get("parentRatingKey").map(string_value),
             old.get("grandparentRatingKey").map(string_value),
         );
-        let old_parent_key = if library.kind == "show" { show.clone() } else { Some(key.to_string()) };
+        let old_was_movie = old.get("type").and_then(Value::as_str) == Some("movie");
+        let old_parent_key = if old_was_movie { Some(key.to_string()) } else { show.clone() };
         let old_parent_guid = old_parent_key.as_deref().and_then(|k| self.catalog.get(k)).and_then(|r| r.get("guid")).cloned();
         if let Some(show) = show.as_deref() {
             self.reidentify_show(library, show, &leaf, moving);
@@ -4290,20 +4298,6 @@ impl Runtime {
         self.catalog.remove(key);
         let agent_extras = arrival.agent_extras;
         self.place_leaves(library, vec![leaf], &HashSet::from([key.to_string()]), true);
-        let parent_key = if library.kind == "show" {
-            self.catalog.get(key).and_then(|row| row.get("grandparentRatingKey")).map(string_value)
-        } else {
-            Some(key.to_string())
-        };
-        if let Some(parent_key) = parent_key.filter(|k| !k.is_empty()) {
-            if let Some(extras) = agent_extras {
-                self.sync_agent_extras(&parent_key, &extras);
-            } else if old_parent_key.as_deref() == Some(parent_key.as_str())
-                && old_parent_guid.as_ref() != self.catalog.get(&parent_key).and_then(|row| row.get("guid"))
-            {
-                self.remove_clips(&parent_key, true);
-            }
-        }
         if let Some(row) = self.catalog.get_mut(key).and_then(Value::as_object_mut) {
             for (field, value) in old.as_object().into_iter().flatten() {
                 let placed = field.starts_with("parent") || field.starts_with("grandparent") || field.starts_with("librarySection");
@@ -4320,6 +4314,23 @@ impl Runtime {
                         None => row.shift_remove(field),
                     };
                 }
+            }
+        }
+        if old_was_movie && library.kind == "show" {
+            self.remove_clips(key, true);
+        }
+        let parent_key = if library.kind == "show" {
+            self.catalog.get(key).and_then(|row| row.get("grandparentRatingKey")).map(string_value)
+        } else {
+            Some(key.to_string())
+        };
+        if let Some(parent_key) = parent_key.filter(|k| !k.is_empty()) {
+            if let Some(extras) = agent_extras {
+                self.sync_agent_extras(&parent_key, &extras);
+            } else if old_parent_key.as_deref() == Some(parent_key.as_str())
+                && old_parent_guid.as_ref() != self.catalog.get(&parent_key).and_then(|row| row.get("guid"))
+            {
+                self.remove_clips(&parent_key, true);
             }
         }
         for parent in [season, show].into_iter().flatten() {
@@ -4394,11 +4405,11 @@ impl Runtime {
     /// a row in the trash brings no Media, its files being gone. `only` limits it to slots
     /// holding one of those keys. Answers the keys folded away.
     /// `unannounced`: rows no client has heard of, folded without a `deleted` frame.
-    pub(super) fn fold_versions(&mut self, only: Option<&HashSet<String>>, unannounced: &HashSet<String>) -> HashSet<String> {
+    pub(super) fn fold_versions(&mut self, only: Option<&HashSet<String>>, unannounced: &HashSet<String>) -> HashMap<String, String> {
         // (unwatched, trashed, key): the row someone watched survives, else one not in the trash.
         let mut slots: BTreeMap<String, Vec<(bool, bool, i64, String)>> = BTreeMap::new();
         if only.is_some_and(HashSet::is_empty) {
-            return HashSet::new();
+            return HashMap::new();
         }
         let hot = self.catalog.hot();
         let mut visit = |row: crate::hotrow::Lazy<'_, '_>| {
@@ -4461,7 +4472,7 @@ impl Runtime {
         } else {
             hot.lazy().for_each(visit);
         }
-        let mut folded = HashSet::new();
+        let mut folded = HashMap::new();
         let mut gone = Vec::new();
         let mut untrash = Vec::new();
         for (_, pending) in slots {
@@ -4514,7 +4525,7 @@ impl Runtime {
                         info!("FEED folded {other} into {survivor} as another version");
                     }
                     releases.extend(theirs);
-                    folded.insert(other.clone());
+                    folded.insert(other.clone(), survivor.clone());
                     gone.push(row);
                 }
                 // A row in the trash that another release of its episode joins leaves it with that
@@ -4561,7 +4572,28 @@ impl Runtime {
         }
         // Movies and episodes have no rows beneath them: retired the way `retire_row`
         // retires one, with one reindex for them all rather than one each.
-        self.catalog.remove_many(&folded);
+        for (key, survivor) in &folded {
+            self.remove_clips(key, true);
+            let source_clips: Vec<String> = self.extras_of(key).into_iter().filter_map(key_of).collect();
+            if !source_clips.is_empty() {
+                let parent_art = self.catalog.get(survivor).and_then(|row| row.get("art")).cloned();
+                let parent_section = self.catalog.get(survivor).and_then(|row| row.get("librarySectionID")).cloned();
+                for clip_key in source_clips {
+                    if let Some(clip) = self.catalog.get_mut(&clip_key).and_then(Value::as_object_mut) {
+                        clip.insert("_parentRatingKey".to_string(), json!(survivor));
+                        if let Some(art) = &parent_art {
+                            clip.insert("art".to_string(), art.clone());
+                        }
+                        if let Some(section) = &parent_section {
+                            clip.insert("_librarySectionID".to_string(), section.clone());
+                        }
+                    }
+                }
+                self.refresh_primary_extra(survivor);
+            }
+        }
+        let folded_keys: HashSet<String> = folded.keys().cloned().collect();
+        self.catalog.remove_many(&folded_keys);
         // Once the trashed rows are gone, their season and show leave the trash with them.
         for key in &untrash {
             self.untrash_row(key);
@@ -4574,7 +4606,7 @@ impl Runtime {
                 self.push_timeline_entry(row, 9, Some("deleted"), None, None, None);
             }
         }
-        self.drop_from_queues(&folded.iter().cloned().collect::<Vec<_>>());
+        self.drop_from_queues(&folded_keys.into_iter().collect::<Vec<_>>());
         self.dirty = true;
         folded
     }

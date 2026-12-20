@@ -54,8 +54,23 @@ class Agent(http.server.ThreadingHTTPServer):
     asked = []
     film_extras = FILM_EXTRAS
     show_extras = SHOW_EXTRAS
+    other_extras = None
     show_extras_503 = False
     other_extras_503 = True
+    fail_page_two = False
+
+
+def make_iva_extra(idx, parent_guid="plex://movie/" + FILM):
+    row = json.loads(json.dumps(FILM_EXTRAS["MediaContainer"]["Metadata"][0]))
+    asset = 700000 + idx
+    row["ratingKey"] = "iva-%d" % asset
+    row["title"] = "Extra %d" % idx
+    row["primaryGuid"] = parent_guid
+    row["Media"][0]["url"] = (
+        "https://video.internetvideoarchive.net/video.mp4?customerid=112548&cmd=6&e=253370764800"
+        "&fmt=4&publishedid=%d&videokbrate=750&h=page%028d" % (asset, idx)
+    )
+    return row
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -81,10 +96,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif url.path == "/metadata.provider.plex.tv/library/metadata/" + FILM:
             found = FILM_META
         elif url.path == "/metadata.provider.plex.tv/library/metadata/" + FILM + "/extras":
-            found = self.server.film_extras
+            params = urllib.parse.parse_qs(url.query)
+            start = int((params.get("X-Plex-Container-Start") or [self.headers.get("X-Plex-Container-Start") or "0"])[0])
+            size = int((params.get("X-Plex-Container-Size") or [self.headers.get("X-Plex-Container-Size") or "50"])[0])
+            if self.server.fail_page_two and start > 0:
+                status = 503
+            else:
+                all_rows = (self.server.film_extras.get("MediaContainer") or {}).get("Metadata") or []
+                if len(all_rows) > size:
+                    page_rows = all_rows[start:start + size]
+                    found = {"MediaContainer": {"size": len(page_rows), "totalSize": len(all_rows), "offset": start, "Metadata": page_rows}}
+                else:
+                    found = self.server.film_extras
         elif url.path == "/metadata.provider.plex.tv/library/metadata/" + FILM_OTHER + "/extras":
             if self.server.other_extras_503:
                 status = 503
+            elif self.server.other_extras is not None:
+                found = self.server.other_extras
         elif url.path == "/metadata.provider.plex.tv/library/metadata/" + SHOW:
             found = SHOW_META
         elif url.path == "/metadata.provider.plex.tv/library/metadata/" + SHOW + "/children":
@@ -263,10 +291,34 @@ def main():
               re_key and len(server.rows("/library/metadata/%s/extras" % re_key)) == 1, re_key)
         re_film_other = dict(re_film, ids={"tmdb": "45745", "imdb": "tt1727587"})
         server.feed("POST", "items", {"items": [re_film_other]})
-        check("feed re-identification to a title whose /extras fails clears the old title's trailer",
-              (server.rows("/library/metadata/%s" % re_key) or [{}])[0].get("guid") == "plex://movie/" + FILM_OTHER
+        re_row = (server.rows("/library/metadata/%s" % re_key) or [{}])[0]
+        check("feed re-identification to a title whose /extras fails clears the old title's trailer and primaryExtraKey",
+              re_row.get("guid") == "plex://movie/" + FILM_OTHER
+              and not re_row.get("primaryExtraKey")
               and server.rows("/library/metadata/%s/extras" % re_key) == [],
-              (server.rows("/library/metadata/%s" % re_key), server.rows("/library/metadata/%s/extras" % re_key)))
+              (re_row, server.rows("/library/metadata/%s/extras" % re_key)))
+
+        other_extra = make_iva_extra(1, "plex://movie/" + FILM_OTHER)
+        agent.other_extras = {"MediaContainer": {"size": 1, "totalSize": 1, "Metadata": [other_extra]}}
+        agent.other_extras_503 = False
+        re_film_v2 = dict(re_film_other)
+        re_film_v2["id"] = "movies/Reidentify.2008.2160p/Reidentify.2160p.mkv"
+        re_film_v2["path"] = "movies/Reidentify.2008.2160p/Reidentify.2160p.mkv"
+        re_film_v2["file"] = MOUNT + "/movies/Reidentify.2008.2160p/Reidentify.2160p.mkv"
+        re_film_v2["name"] = "Reidentify.2008.2160p"
+        re_film_v2["release"] = "movies/Reidentify.2008.2160p"
+        server.feed("POST", "items", {"items": [re_film_v2]})
+        re_after_fold = (server.rows("/library/metadata/%s" % re_key) or [{}])[0]
+        re_fold_extras = server.rows("/library/metadata/%s/extras" % re_key)
+        all_other_clips = [c for c in server.rows("/library/sections/1/extras/all") if c.get("primaryGuid") == "plex://movie/" + FILM_OTHER]
+        check("folding a second movie version reconciles fetched extras onto the survivor with no orphan clips",
+              len(re_after_fold.get("Media") or []) == 2
+              and len(re_fold_extras) == 1
+              and bool(re_after_fold.get("primaryExtraKey"))
+              and len(all_other_clips) == 1,
+              (len(re_after_fold.get("Media") or []), re_fold_extras, re_after_fold.get("primaryExtraKey"), all_other_clips))
+        agent.other_extras = None
+        agent.other_extras_503 = True
 
         ep = episode_item()
         ep["ids"] = {}
@@ -339,6 +391,23 @@ def main():
               st_sec_ref == 200 and st_open == 200 and len(open_clips) == 2
               and raw_request(server.port, "GET", part_key + "&X-Plex-Token=" + server.token)[1].get("location") == sec_url2,
               (st_sec_ref, st_open, len(open_clips), raw_request(server.port, "GET", part_key + "&X-Plex-Token=" + server.token)[:2]))
+
+        # Multi-page (>50) refresh advances X-Plex-Container-Start and preserves all clips if page 2 fails.
+        fifty_one = [make_iva_extra(i) for i in range(51)]
+        agent.film_extras = {"MediaContainer": {"size": 51, "totalSize": 51, "Metadata": fifty_one}}
+        server.request("/library/metadata/%s/refresh" % film_key, "PUT")
+        check("refresh paginates past 50 agent extras by advancing X-Plex-Container-Start",
+              wait(lambda: len(server.rows("/library/metadata/%s/extras" % film_key)) == 52),
+              len(server.rows("/library/metadata/%s/extras" % film_key)))
+        asked_partial = len(agent.asked)
+        agent.fail_page_two = True
+        server.request("/library/metadata/%s/refresh" % film_key, "PUT")
+        wait(lambda: any("X-Plex-Container-Start=50" in q for _, _, q in agent.asked[asked_partial:]))
+        time.sleep(0.3)
+        agent.fail_page_two = False
+        check("partial refresh when page 2 fails rejects the incomplete answer and keeps all 51 clips",
+              len(server.rows("/library/metadata/%s/extras" % film_key)) == 52,
+              len(server.rows("/library/metadata/%s/extras" % film_key)))
         agent.film_extras = FILM_EXTRAS
     finally:
         server.stop()

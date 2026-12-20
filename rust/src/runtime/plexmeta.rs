@@ -49,6 +49,17 @@ fn stamped(incomplete: bool, mut answer: Value) -> Value {
     answer
 }
 
+/// Extract an `/extras` list only when every page reported by `totalSize` arrived.
+fn complete_extras(answer: &Value) -> Option<Vec<Value>> {
+    let total = answer.pointer("/MediaContainer/totalSize").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let rows = answer
+        .pointer("/MediaContainer/Metadata")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    (total == 0 || rows.len() >= total).then_some(rows)
+}
+
 /// A library's language as a PMS hands it to Plex's agent: the tag and the country its region names
 /// (de-DE DE, pt-BR BR, as en-US is US in both captures). A library with none is en-US, as its
 /// section answers it; a bare tag (`de`, set by hand: Add Library offers only regional ones,
@@ -256,31 +267,23 @@ impl PlexMeta {
     /// Agent extras (`GET /library/metadata/{id}/extras`); `fresh` uses plexlab's refresh query.
     pub(super) fn extras(&self, language: &str, id: &str, fresh: bool, timeout: Duration) -> Option<Vec<Value>> {
         let base = format!("/library/metadata/{id}/extras");
-        let answer = if fresh {
-            // shortcut: refresh reads one page of 50 extras (ceiling: >50 on one title; upgrade: page Start).
-            let answer = self.call_within(
-                language,
-                "GET",
-                &format!("{base}?updating=1&X-Plex-Container-Size=50&X-Plex-Container-Start=0"),
-                None,
-                true,
-                false,
-                timeout,
-            )?;
-            let key = keyed(language, cache_key("GET", &base, None));
-            let kept = stamped(incomplete("GET", &answer), answer.clone());
-            self.cache.put(&key, &kept);
-            answer
+        let key = keyed(language, cache_key("GET", &base, None));
+        if !fresh {
+            if let Some(hit) = self.cache.get(&key).filter(|hit| !expired(incomplete("GET", hit), hit)) {
+                return complete_extras(&hit);
+            }
+        }
+        let path = if fresh {
+            format!("{base}?updating=1&X-Plex-Container-Size=50&X-Plex-Container-Start=0")
         } else {
-            self.call_within(language, "GET", &base, None, false, true, timeout)?
+            base
         };
-        Some(
-            answer
-                .pointer("/MediaContainer/Metadata")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default(),
-        )
+        let answer = self.call_within(language, "GET", &path, None, fresh, false, timeout)?;
+        let rows = complete_extras(&answer)?;
+        if fresh || !expired(incomplete("GET", &answer), &answer) {
+            self.cache.put(&key, &answer);
+        }
+        Some(rows)
     }
 
     /// What `fetch` reads of a show's theme music at the url the agent signs for it now
@@ -340,8 +343,14 @@ impl PlexMeta {
             headers
         };
         let payload = body.map(Value::to_string).unwrap_or_default();
+        let paged_query = asked.contains("X-Plex-Container-Start=0");
         let page = |start: usize| {
             let mut headers = headers.clone();
+            let page_path = if paged_query && start > 0 {
+                asked.replacen("X-Plex-Container-Start=0", &format!("X-Plex-Container-Start={start}"), 1)
+            } else {
+                asked.clone()
+            };
             // A path naming its own query (a music match, an album with its children) is asked as
             // plexav's PMS asked it, unpaged (its outbound capture, 2026-10-31).
             if method == "GET" && !path.contains('?') {
@@ -351,7 +360,7 @@ impl PlexMeta {
             }
             upstream::fetch(
                 method,
-                &super::plextv::plextv_url(&format!("{PROVIDER}{asked}")),
+                &super::plextv::plextv_url(&format!("{PROVIDER}{page_path}")),
                 &headers,
                 payload.as_bytes(),
                 timeout,
@@ -365,7 +374,7 @@ impl PlexMeta {
         // episodes in pages of 50, Animaniacs' 160, 2026-10-23, `tests/fixtures/provider/feed_episodes_1023.json`):
         // one page left every episode past the 50th unmatched. A page that cannot be read leaves
         // the answer as the earlier ones made it.
-        if method == "GET" {
+        if method == "GET" && (!path.contains('?') || paged_query) {
             while let Some(container) = fetched.as_mut().and_then(|answer| answer.get_mut("MediaContainer")) {
                 let total = container.get("totalSize").and_then(Value::as_u64).unwrap_or(0) as usize;
                 let have = container.get("Metadata").and_then(Value::as_array).map_or(0, Vec::len);

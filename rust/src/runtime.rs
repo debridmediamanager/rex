@@ -26192,10 +26192,7 @@ fn clip_extras(items: &mut [Value]) {
             }
         }
         let trailer = owned.iter().find_map(|&position| {
-            let extra_type = items[position].get("extraType").and_then(|value| {
-                value.as_i64().or_else(|| string_value(value).trim().parse().ok())
-            });
-            (extra_type == Some(1))
+            agent_extras::is_trailer(&items[position])
                 .then(|| items[position].get("key").cloned())
                 .flatten()
         });

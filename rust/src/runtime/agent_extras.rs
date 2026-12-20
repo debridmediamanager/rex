@@ -9,6 +9,12 @@ struct ParentInfo {
     section: Value,
 }
 
+pub(super) fn is_trailer(row: &Value) -> bool {
+    row.get("extraType")
+        .and_then(|value| value.as_i64().or_else(|| string_value(value).trim().parse().ok()))
+        == Some(1)
+}
+
 pub(super) fn part_external_url(part: &Value) -> Option<&str> {
     part.get("_url")
         .and_then(Value::as_str)
@@ -319,22 +325,28 @@ impl Runtime {
                 continue;
             }
             let prev = existing.remove(&agent_id);
-            let (key, added_at, prev_thumb) = match &prev {
+            let (key, added_at) = match &prev {
                 Some(old) => (
                     key_of(old).unwrap_or_else(|| self.mint_key()),
                     old.get("addedAt").and_then(Value::as_i64).unwrap_or(stamp),
-                    old.get("thumb").and_then(Value::as_str).map(str::to_string),
                 ),
-                None => (self.mint_key(), stamp, None),
+                None => (self.mint_key(), stamp),
             };
             next_index += 1;
             let Some(mut built) = build_clip_row(&key, stamp, added_at, next_index, &parent, parent_key, &agent_id, agent_row) else {
                 next_index -= 1;
                 continue;
             };
-            if let (Some(old), Some(thumb), Some(built_obj)) = (&prev, prev_thumb, built.as_object_mut()) {
+            if let (Some(old), Some(built_obj)) = (&prev, built.as_object_mut()) {
                 if old.get("_poster_url") == built_obj.get("_poster_url") {
-                    built_obj.insert("thumb".to_string(), json!(thumb));
+                    if let Some(thumb) = old.get("thumb").and_then(Value::as_str) {
+                        built_obj.insert("thumb".to_string(), json!(thumb));
+                    }
+                }
+                for field in accounts::VIEW_FIELDS.iter().copied().chain(std::iter::once("skipCount")) {
+                    if let Some(value) = old.get(field) {
+                        built_obj.insert(field.to_string(), value.clone());
+                    }
                 }
             }
             match prev {
@@ -471,9 +483,13 @@ impl Runtime {
             changed |= self.catalog.remove(&key).is_some();
         }
         if agent_only {
-            if self.catalog.get(parent_key).and_then(|row| row.get("_extrasFetched")).is_some() {
+            let has_flags = self.catalog.get(parent_key).is_some_and(|row| {
+                row.get("_extrasFetched").is_some() || row.get("_extrasFresh").is_some()
+            });
+            if has_flags {
                 if let Some(row) = self.catalog.get_mut(parent_key).and_then(Value::as_object_mut) {
                     row.shift_remove("_extrasFetched");
+                    row.shift_remove("_extrasFresh");
                     changed = true;
                 }
             }
@@ -490,7 +506,7 @@ impl Runtime {
         let trailer = self
             .extras_of(parent_key)
             .into_iter()
-            .find(|row| row.get("extraType").and_then(Field::as_i64) == Some(1))
+            .find(|row| is_trailer(row))
             .and_then(|row| row.get("key").cloned());
         if self.catalog.get(parent_key).and_then(|row| row.get("primaryExtraKey")) == trailer.as_ref() {
             return false;
@@ -664,10 +680,9 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn reconciles_and_redirects_recorded_iva_extra() {
+    fn recorded_film_extras() -> Vec<Value> {
         let fixture: Value = serde_json::from_str(include_str!("../../../tests/fixtures/refresh_s1434.json")).unwrap();
-        let agent_extras = fixture["refreshes"][0]["outbound"]
+        fixture["refreshes"][0]["outbound"]
             .as_array()
             .unwrap()
             .iter()
@@ -675,7 +690,12 @@ mod tests {
             .unwrap()["response"]["MediaContainer"]["Metadata"]
             .as_array()
             .unwrap()
-            .clone();
+            .clone()
+    }
+
+    #[test]
+    fn reconciles_and_redirects_recorded_iva_extra() {
+        let agent_extras = recorded_film_extras();
 
         let (mut runtime, dir) = test_runtime("reconcile");
         assert!(runtime.sync_agent_extras("1", &agent_extras));
@@ -720,6 +740,112 @@ mod tests {
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0]["ratingKey"], "999");
         assert!(runtime.catalog.get("1").unwrap().get("primaryExtraKey").is_none());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preserves_local_view_state_and_string_extra_type() {
+        let mut agent_extras = recorded_film_extras();
+
+        let (mut runtime, dir) = test_runtime("view-state");
+        assert!(runtime.sync_agent_extras("1", &agent_extras));
+        let clip_key = key_of(runtime.extras_of("1")[0]).unwrap();
+        if let Some(obj) = runtime.catalog.get_mut(&clip_key).and_then(Value::as_object_mut) {
+            obj.insert("viewCount".to_string(), json!(1));
+            obj.insert("viewOffset".to_string(), json!(12_000));
+            obj.insert("lastViewedAt".to_string(), json!(1_700_000_100));
+            obj.insert("userRating".to_string(), json!(8.0));
+        }
+
+        // Identical agent response does not dirty or wipe local playback state.
+        assert!(!runtime.sync_agent_extras("1", &agent_extras));
+        let clip = runtime.catalog.get(&clip_key).unwrap();
+        assert_eq!(clip["viewCount"], json!(1));
+        assert_eq!(clip["viewOffset"], json!(12_000));
+        assert_eq!(clip["lastViewedAt"], json!(1_700_000_100));
+        assert_eq!(clip["userRating"], json!(8.0));
+
+        // Updated signed IVA URL updates the clip while preserving local state.
+        agent_extras[0]["Media"][0]["url"] = json!("https://video.internetvideoarchive.net/video.mp4?publishedid=481939&fmt=4&videokbrate=750&h=updated");
+        assert!(runtime.sync_agent_extras("1", &agent_extras));
+        let clip = runtime.catalog.get(&clip_key).unwrap();
+        assert_eq!(clip["viewCount"], json!(1));
+        assert_eq!(clip["viewOffset"], json!(12_000));
+        assert_eq!(clip["lastViewedAt"], json!(1_700_000_100));
+        assert_eq!(clip["userRating"], json!(8.0));
+
+        // A source trailer with string-valued extraType "1" at lower index wins primaryExtraKey
+        // and survives agent-only removal.
+        runtime.catalog.add(json!({
+            "ratingKey": "998",
+            "key": "/library/metadata/998",
+            "guid": "local://998",
+            "type": "clip",
+            "title": "Source Trailer",
+            "index": 0,
+            "extraType": "1",
+            "subtype": "trailer",
+            "_parentRatingKey": "1",
+            "_librarySectionID": 1
+        }));
+        assert!(runtime.refresh_primary_extra("1"));
+        assert_eq!(runtime.catalog.get("1").unwrap()["primaryExtraKey"], json!("/library/metadata/998"));
+        assert!(runtime.remove_clips("1", true));
+        assert_eq!(runtime.catalog.get("1").unwrap()["primaryExtraKey"], json!("/library/metadata/998"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hidden_parent_blocks_shared_account_clip_conversion() {
+        let agent_extras = recorded_film_extras();
+
+        let (mut runtime, dir) = test_runtime("share-clip");
+        runtime.catalog.get_mut("1").unwrap()["contentRating"] = json!("R");
+        runtime.catalog.add(json!({
+            "ratingKey": "2",
+            "key": "/library/metadata/2",
+            "guid": "plex://movie/5d7768352e80df001ebde4ca",
+            "type": "movie",
+            "title": "Family Film",
+            "contentRating": "G",
+            "librarySectionID": 1,
+            "art": "/library/metadata/2/art/1700000000"
+        }));
+        assert!(runtime.sync_agent_extras("1", &agent_extras));
+        assert!(runtime.sync_agent_extras("2", &agent_extras));
+        let hidden_clip_key = key_of(runtime.extras_of("1")[0]).unwrap();
+        let visible_clip_key = key_of(runtime.extras_of("2")[0]).unwrap();
+
+        runtime.viewer = accounts::Grant {
+            id: 42,
+            title: "Kid".to_string(),
+            thumb: String::new(),
+            prefs: None,
+            sections: Some(HashSet::from(["1".to_string()])),
+            filter_movies: "contentRating=G".to_string(),
+            filter_television: String::new(),
+            allow_sync: false,
+            allow_camera_upload: false,
+            allow_channels: false,
+            allow_tuners: false,
+        };
+
+        assert!(!runtime.visible(runtime.catalog.get(&hidden_clip_key).unwrap()));
+        assert!(runtime.visible(runtime.catalog.get(&visible_clip_key).unwrap()));
+
+        let decision_req = |clip_key: &str| Request {
+            method: "GET".to_string(),
+            target: format!("/video/:/transcode/universal/decision?path=/library/metadata/{clip_key}&directPlay=0"),
+            version: "HTTP/1.1".to_string(),
+            headers: HashMap::new(),
+            body: Vec::new(),
+            body_complete: true,
+        };
+        let refused = runtime.share_refusal(&decision_req(&hidden_clip_key), "/video/:/transcode/universal/decision");
+        assert_eq!(refused.map(|r| r.status), Some(404));
+        assert!(runtime.share_refusal(&decision_req(&visible_clip_key), "/video/:/transcode/universal/decision").is_none());
 
         let _ = fs::remove_dir_all(&dir);
     }

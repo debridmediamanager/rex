@@ -534,10 +534,15 @@ impl Runtime {
 
     /// New files become rows: keys minted, Media built from the source's probe, episodes
     /// placed under the show and season they belong to (existing ones kept, by identity).
-    /// Answers the keys of every row created, parents first.
-    pub(super) fn place_arrivals(&mut self, plan: &Library, arrivals: Vec<Arrival>) -> Vec<String> {
+    /// Answers the keys of every row created (parents first) and any fetched agent extras
+    /// keyed by their parent row so the caller can reconcile them after version folding.
+    pub(super) fn place_arrivals(
+        &mut self,
+        plan: &Library,
+        arrivals: Vec<Arrival>,
+    ) -> (Vec<String>, Vec<(String, Arc<Vec<Value>>)>) {
         let mut leaves = Vec::new();
-        let mut pending_extras: Vec<(String, Arc<Vec<Value>>)> = Vec::new();
+        let mut leaf_extras: Vec<(String, Arc<Vec<Value>>)> = Vec::new();
         for mut arrival in arrivals {
             if self.file_held(&arrival) {
                 continue;
@@ -546,7 +551,7 @@ impl Runtime {
             match self.leaf_for(plan, &arrival, None) {
                 Some(leaf) => {
                     if let (Some(extras), Some(leaf_key)) = (extras, key_of(&leaf)) {
-                        pending_extras.push((leaf_key, extras));
+                        leaf_extras.push((leaf_key, extras));
                     }
                     leaves.push(leaf);
                 }
@@ -555,18 +560,18 @@ impl Runtime {
         }
         // Announced by the caller once versions are folded (`push_created_frames`).
         let placed = self.place_leaves(plan, leaves, &HashSet::new(), false);
-        let mut synced_parents = HashSet::new();
-        for (leaf_key, extras) in pending_extras {
-            let parent_key = if plan.kind == "show" {
-                self.catalog.get(&leaf_key).and_then(|row| row.get("grandparentRatingKey")).map(string_value)
-            } else {
-                Some(leaf_key)
-            };
-            if let Some(parent_key) = parent_key.filter(|k| !k.is_empty() && synced_parents.insert(k.clone())) {
-                self.sync_agent_extras(&parent_key, &extras);
-            }
-        }
-        placed
+        let pending_extras = leaf_extras
+            .into_iter()
+            .filter_map(|(leaf_key, extras)| {
+                let parent_key = if plan.kind == "show" {
+                    self.catalog.get(&leaf_key).and_then(|row| row.get("grandparentRatingKey")).map(string_value)?
+                } else {
+                    leaf_key
+                };
+                (!parent_key.is_empty()).then_some((parent_key, extras))
+            })
+            .collect();
+        (placed, pending_extras)
     }
 
     /// Leaf rows into the library: a show's episode under the show of its identity and the
@@ -1563,6 +1568,10 @@ mod tests {
             r#"POST /library/metadata/matches {"guid": "tmdb://1433", "type": 2}"#:
                 {"MediaContainer": {"Metadata": [{"guid": "plex://show/5d9c086c46115600200aa2fe", "title": "American Dad!", "year": 2005,
                  "Guid": [{"id": "imdb://tt0397306"}, {"id": "tmdb://1433"}]}]}},
+            "GET /library/metadata/5d7768279ab5440020ad6e0e/extras ":
+                {"MediaContainer": {"Metadata": []}, "_rexCachedAt": now()},
+            "GET /library/metadata/5d9c086c46115600200aa2fe/extras ":
+                {"MediaContainer": {"Metadata": []}, "_rexCachedAt": now()},
             "GET /library/metadata/5d9c086c46115600200aa2fe/children ":
                 {"MediaContainer": {"Metadata": [{"index": 5, "guid": "plex://season/602e67d31d3358002c411c37"}]}},
             "GET /library/metadata/602e67d31d3358002c411c37/children ":
