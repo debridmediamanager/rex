@@ -89,6 +89,8 @@ class Stub(ThreadingHTTPServer):
         # seconds on: /api/v2/resources leaves the server out until its next device PUT (leg 4c).
         self.move_after = None
         self.moved = False
+        # Statuses servers.xml answers a record naming a public address, one each, before the stub's 404.
+        self.mapped_statuses = []
         # A status /api/v2/resources answers instead, as plex.tv answers a refused token 401.
         self.resources_status = None
         # (status, body) answered before `status`, one per register request.
@@ -132,6 +134,10 @@ class Handler(BaseHTTPRequestHandler):
             status, kind = 200, "application/xml"
             body = ('<?xml version="1.0" encoding="UTF-8"?>\n<device clientIdentifier="%s"/>\n'
                     % MACHINE).encode()
+        elif target.path == "/plex.tv/servers.xml" and b"address=" in record["body"] and self.server.mapped_statuses:
+            with self.server.lock:
+                status = self.server.mapped_statuses.pop(0)
+            kind, body = "text/plain", b"stub: plex.tv is down"
         elif target.path == "/plex.tv/api/v2/resources" and self.server.resources_status:
             status, kind = self.server.resources_status, "application/json"
             body = json.dumps({"errors": [{"code": 1001, "message": "User could not be authenticated"}]}).encode()
@@ -576,10 +582,13 @@ def main():
         setup(soon, claimed=False)
         with stub.lock:
             stub.records = []
-        instance = Instance(soon, free_port(), stub.server_address[1], register_url)
+        instance = Instance(soon, free_port(), stub.server_address[1], register_url,
+                            env_extra={"REX_MAPPING_RETRY_S": "3"})
         live.append(instance)
         with stub.lock:
             stub.queue = [(403, NOT_OWNED)]
+            # plex.tv down for the first record naming the address: sent again, not a day on.
+            stub.mapped_statuses = [503]
         check("a claim whose first registration gets a 403 is answered", instance.claim() == 200)
         claimed = time.time()
         initial = before_certificate(instance.port)
@@ -596,6 +605,9 @@ def main():
         got = wait_for(lambda: [pairs for pairs in records(stub) if mapping(pairs)], 10)
         check("...and the answer sends servers.xml again at once, naming it (not a day on)",
               got and mapping(got[0]) == (IP, str(instance.port)), records(stub))
+        got = wait_for(lambda: len([pairs for pairs in records(stub) if mapping(pairs)]) >= 2, 15)
+        check("...and once more when plex.tv answered that one 503 (REX_MAPPING_RETRY_S, a minute by default)",
+              got, records(stub))
         instance.stop()
         log = instance.output()
         check("...the 403 is a WARN saying so",

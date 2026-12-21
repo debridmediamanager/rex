@@ -58,6 +58,9 @@ const ACCESS_REFRESH_WINDOW: Duration = Duration::from_secs(6);
 const PUBSUB_TIMEOUT: u64 = 20;
 const PUBSUB_RETRY: u64 = 15;
 const SERVERS_REPUBLISH: u64 = 24 * 3600;
+/// Seconds before a new mapping's `servers.xml` plex.tv did not take is sent again;
+/// `REX_MAPPING_RETRY_S` shortens it for the suite.
+const MAPPING_RETRY: u64 = 60;
 /// The least time between two of `suspect`'s checks, doubled up to `SUSPECT_GAP_MAX` while they
 /// fail without a 401 and back to this once one is answered: a pubsub refused every PUBSUB_RETRY
 /// seconds has plex.tv asked once a minute at most.
@@ -1481,6 +1484,11 @@ fn section_directories(sections: &[Value]) -> String {
 /// record. plex.tv answers it 422 every time, for a real PMS too, and writes the record
 /// anyway (docs/findings.md). The status, as a string.
 fn publish(claim: &SharedClaim, local_address: &str, sections: &[Value]) -> Result<String, String> {
+    // One at a time, each reading the claim once it has the turn: the start's, the daily, a
+    // library change's and a new mapping's run on threads of their own, and an older snapshot sent
+    // last would leave plex.tv holding the address rex had before.
+    static PUBLISHING: Mutex<()> = Mutex::new(());
+    let _turn = PUBLISHING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let current = snapshot(claim);
     let micros = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1696,22 +1704,32 @@ pub(crate) fn republish_daily(claim: SharedClaim, runtime: SharedRuntime, mapped
         .unwrap_or(SERVERS_REPUBLISH);
     // A change before this thread runs was in the start's own record.
     *mapped.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = false;
-    let _ = thread::Builder::new().name("rex-republish-daily".to_string()).spawn(move || loop {
-        let why = {
-            let wanted = mapped.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let (mut wanted, _) = mapped
-                .1
-                .wait_timeout_while(wanted, Duration::from_secs(every), |wanted| !*wanted)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if std::mem::take(&mut *wanted) { "public address changed" } else { "daily" }
-        };
-        let (local_address, sections) = {
-            let guard = runtime.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            (guard.private_address.clone(), guard.published_sections())
-        };
-        match publish(&claim, &local_address, &sections) {
-            Ok(status) => info!("servers.xml POST ({why}) -> {status}"),
-            Err(message) => error!("the {why} servers.xml POST failed: {message}"),
+    let _ = thread::Builder::new().name("rex-republish-daily".to_string()).spawn(move || {
+        // A new mapping plex.tv did not take (no answer, or a 5xx) is sent again a minute on, not a
+        // day: nothing else would send it until the address changes again.
+        let mut retry = false;
+        loop {
+            let again = std::env::var("REX_MAPPING_RETRY_S").ok().and_then(|seconds| seconds.parse().ok()).filter(|seconds| *seconds > 0);
+            let wait = Duration::from_secs(if retry { again.unwrap_or(MAPPING_RETRY) } else { every });
+            let mapping = {
+                let wanted = mapped.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let (mut wanted, _) = mapped
+                    .1
+                    .wait_timeout_while(wanted, wait, |wanted| !*wanted)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                std::mem::take(&mut *wanted) || retry
+            };
+            let why = if mapping { "public address changed" } else { "daily" };
+            let (local_address, sections) = {
+                let guard = runtime.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                (guard.private_address.clone(), guard.published_sections())
+            };
+            let result = publish(&claim, &local_address, &sections);
+            match &result {
+                Ok(status) => info!("servers.xml POST ({why}) -> {status}"),
+                Err(message) => error!("the {why} servers.xml POST failed: {message}"),
+            }
+            retry = mapping && result.as_deref().map_or(true, |status| status.starts_with('5'));
         }
     });
 }

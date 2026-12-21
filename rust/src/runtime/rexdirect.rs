@@ -228,15 +228,12 @@ fn announced_lan_ipv4(announce: Option<&str>) -> Option<std::net::Ipv4Addr> {
 /// Access names the IPv4 `v4.plex.tv` saw and its manually specified port
 /// (`tests/fixtures/plextv_remote_access_s1436.json`). The provider's `ip` is the address its
 /// request came from, the same one. None for anything plex.tv could not reach rex at: IPv6 (a
-/// PMS reads only IPv4 there), a private, shared (100.64/10), loopback or link-local address.
+/// PMS reads only IPv4 there) or what `public_v4` refuses (private, shared 100.64/10, loopback,
+/// link-local, benchmarking, reserved). The documentation ranges pass: no provider answers one,
+/// and the suites' stub provider does.
 pub(super) fn public_mapping(ip: &str, port: u16) -> Option<(String, u16)> {
-    let ip: std::net::Ipv4Addr = ip.parse().ok()?;
-    let [first, second, ..] = ip.octets();
-    let shared = first == 100 && (64..128).contains(&second);
-    (!(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast()
-        || shared || ip.is_multicast() || first == 0 || first >= 240)
-        && port != 0)
-        .then(|| (ip.to_string(), port))
+    let parsed: std::net::Ipv4Addr = ip.parse().ok()?;
+    (port != 0 && (super::public_v4(ip).is_some() || parsed.is_documentation())).then(|| (parsed.to_string(), port))
 }
 
 /// The global IPv6 (2000::/3) this machine reaches the internet from: the source address of a
@@ -518,6 +515,7 @@ mod tests {
     fn only_a_public_ipv4_is_the_records_public_address() {
         assert_eq!(public_mapping("84.132.10.20", 32500), Some(("84.132.10.20".to_string(), 32500)));
         for ip in ["192.168.1.20", "10.0.0.5", "172.20.0.1", "100.101.1.2", "127.0.0.1", "169.254.1.1", "0.0.0.0",
+                   "198.18.0.9", "192.0.0.8", "224.0.0.1", "255.255.255.255",
                    "2a01:4f8:c015:baa3::1", "", "rex.example"] {
             assert_eq!(public_mapping(ip, 32400), None, "{ip}");
         }
