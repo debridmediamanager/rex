@@ -120,7 +120,7 @@ stops drawing clients; a request without the key leaves it alone.
 | Field | Meaning |
 |---|---|
 | `hostname` | The DNS name: letters, digits, `.` and `-`, with at least one dot. Anything else is refused |
-| `ip` | The address the name points at. rex only logs it |
+| `ip` | The address the name points at. rex logs it and, when it is a public IPv4, names it with the port the name is announced on as the server's public address and port in plex.tv's server record (`POST /servers.xml` `address`/`port`, as a Plex Media Server with Remote Access names its mapping), so plex.tv lists the server in `/api/servers` and integrations that read that record find it reachable (rex#40). A changed `ip` sends the record again |
 | `lanHostname` | Optional: a name pointing at the request's `lanIp`, one label under `hostname` (DMM: `lan.<hostname>`). The same rule as `hostname`; a `lanHostname` that breaks it refuses the whole answer. Absent or `null`, rex does as it did before LAN names |
 | `lanIp` | Optional: the address `lanHostname` points at. rex only logs it |
 | `ipv6` | Optional: the `publicIpv6` the provider found rex at and pointed `hostname`'s AAAA at. rex logs it as `-> <ip> and <ipv6>` |
@@ -141,6 +141,10 @@ Other fields are ignored. With the answer rex:
   rex logs it as `rex-direct: https://<lanHostname>:<port> -> <lanIp> (LAN)`. rex's plain
   `http://<lanIp>:<port>` connection is still announced last: plex.tv turns it into a
   `plex.direct` name rex holds no certificate for, which is why the LAN name exists.
+- **names `ip` and the announced port as the server's public address and port** in plex.tv's
+  server record (`POST /servers.xml`), when `ip` is a public IPv4: what a Plex Media Server with
+  Remote Access on a manually specified port sends. plex.tv then lists the server in
+  `/api/servers` and adds `http://<ip>:<port>` to its connections. A new `ip` sends the record again.
 - **keeps the answer** as sent in `rex-direct.json` beside the catalog, mode 600 since it
   holds the private key, and serves it at a start the provider does not answer.
 

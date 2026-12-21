@@ -17028,11 +17028,14 @@ runs no relay) and the device PUT is unchanged: plex.tv would make a plain publi
 plex.direct name rex has no certificate for, and rex-direct's own name is already announced.
 Checked live the same day on the test host: a rex built from the fix, claimed to the lab
 account, with a loopback stand-in provider answering the home IPv4 (no port forwarded). The claim's
-first `servers.xml` was answered 422 (it creates the record; the probe PMS's first was 422 too) and
-the one sent when rex-direct's answer set the mapping 201; a restart's single one 201. plex.tv's
+first `servers.xml` was answered 422 and the one sent when rex-direct's answer set the mapping 201;
+a restart's single one 201. Whether that first one already named the mapping is not recorded (it
+may have been the one that created the record, as the probe PMS's first was 422 too). plex.tv's
 record then read `address="<home IP>" port="32452" host="<home IP>"`, `/api/servers` and
 `/pms/servers.xml` listed it, and `/myplex/account` answered `mappingState="mapped"` with the address
 and port. `/api/v2/resources` gained one connection plex.tv made of the record,
 `http://<home IP>:32452` (`local=false`), after rex's LAN and rex-direct ones, as a mapped PMS's
-lists `http://<public>:<port>`: rex answers plain HTTP on that port too. Whether Trakt then syncs
+lists `http://<public>:<port>`: rex answers plain HTTP on that port too. Every rex-direct user gets
+that connection, port forwarded or not; no client was tested against it. The connectivity verdict
+stayed `reachability 0` (nothing forwarded on the test host). Whether Trakt then syncs
 is not verified: it needs Trakt VIP and a Plex account linked to the server.
