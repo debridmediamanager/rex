@@ -6934,7 +6934,7 @@ impl Runtime {
         let tag_id = query
             .get("tagId")
             .or_else(|| query.get("collection"))
-            .and_then(|value| value.parse::<i64>().ok())?;
+            .and_then(|value| value.trim().parse::<i64>().ok())?;
         let collection = self.collections.values().find(|collection| {
             !collection.smart
                 && collection.section == section_key

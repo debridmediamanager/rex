@@ -472,8 +472,10 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
         .unwrap()
         .ends_with("&sort=taggingIndex:nullsLast,titleSort"));
     // Clicking the custom-order shelf key resolves `taggingIndex:nullsLast,titleSort`
-    // in the collection's stored order rather than refusing the sort key.
-    let custom_all = get_json(&mut runtime, mhubs[0]["key"].as_str().unwrap(), None);
+    // in the collection's stored order rather than refusing the sort key, including
+    // when `tagId` carries surrounding whitespace (as `filters::compare` accepts).
+    let custom_key = mhubs[0]["key"].as_str().unwrap();
+    let custom_all = get_json(&mut runtime, custom_key, None);
     let custom_keys = custom_all["MediaContainer"]["Metadata"]
         .as_array()
         .unwrap()
@@ -481,6 +483,17 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
         .filter_map(key_of)
         .collect::<Vec<_>>();
     assert_eq!(custom_keys, vec!["2", "1"]);
+    let padded_key = custom_key
+        .replace("&tagId=", "&tagId=%20")
+        .replace("&sort=", "%20&sort=");
+    let padded_all = get_json(&mut runtime, &padded_key, None);
+    let padded_keys = padded_all["MediaContainer"]["Metadata"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(key_of)
+        .collect::<Vec<_>>();
+    assert_eq!(padded_keys, vec!["2", "1"]);
     // `taggingIndex:nullsLast,titleSort` without a collection filter still succeeds
     // and falls back to `titleSort`.
     let untagged_all = get_json(
@@ -523,23 +536,30 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
         .collect::<Vec<_>>();
     assert_eq!(alpha_keys, vec!["202", "201"]);
 
-    // A collection whose own title begins with another template's prefix (`More with …`)
-    // still localises as `%s Collection`, not `More with %s`.
-    runtime.collections.insert(
-        "903".to_string(),
-        Collection {
-            id: "903".to_string(),
-            section: "1".to_string(),
-            title: "More with Ada".to_string(),
-            tag: "More with Ada".to_string(),
-            subtype: "movie".to_string(),
-            smart: false,
-            uri: String::new(),
-            items: vec!["1".to_string(), "2".to_string()].into(),
-            prefs: HashMap::new(),
-            extra: Map::new(),
-        },
-    );
+    // Collections whose own title starts with another template's prefix (`More with …`,
+    // `Movies in …`, `TV Shows in …`) still localise with the producer's `%s Collection`
+    // template on own-section shelves, and `_titleTemplate` is stripped on serialisation.
+    for (id, name) in [
+        ("903", "More with Ada"),
+        ("904", "Movies in Ada"),
+        ("905", "TV Shows in Space"),
+    ] {
+        runtime.collections.insert(
+            id.to_string(),
+            Collection {
+                id: id.to_string(),
+                section: "1".to_string(),
+                title: name.to_string(),
+                tag: name.to_string(),
+                subtype: "movie".to_string(),
+                smart: false,
+                uri: String::new(),
+                items: vec!["1".to_string(), "2".to_string()].into(),
+                prefs: HashMap::new(),
+                extra: Map::new(),
+            },
+        );
+    }
 
     let mdoc_nb = get_json(&mut runtime, "/library/metadata/1/related", Some("nb"));
     let mtitles_nb = hubs_of(&mdoc_nb)
@@ -552,10 +572,14 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
             "IMDb Popular-samling",
             "TV-serier i IMDb Popular-samlingen",
             "More with Ada-samling",
+            "Movies in Ada-samling",
+            "TV Shows in Space-samling",
             "Mer av Brad Bird",
             "Mer med Sam Rockwell",
         ]
     );
+    let wire_json = String::from_utf8(crate::xmlout::write_ordered_json(&mdoc_nb, None).unwrap()).unwrap();
+    assert!(!wire_json.contains("_titleTemplate"));
     let sdoc_nb = get_json(&mut runtime, "/library/metadata/201/related", Some("nb"));
     let stitles_nb = hubs_of(&sdoc_nb)
         .iter()

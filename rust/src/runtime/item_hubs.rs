@@ -264,12 +264,18 @@ impl Runtime {
                 let emitted = per_section.entry(section).or_insert(0);
                 let suffix = type_number + *emitted;
                 *emitted += 1;
-                let title = if section == row_section {
-                    format!("{} Collection", collection.title)
+                let (title_template, title) = if section == row_section {
+                    ("%s Collection", format!("{} Collection", collection.title))
                 } else if kind == "show" {
-                    format!("TV Shows in {} Collection", collection.title)
+                    (
+                        "TV Shows in %s Collection",
+                        format!("TV Shows in {} Collection", collection.title),
+                    )
                 } else {
-                    format!("Movies in {} Collection", collection.title)
+                    (
+                        "Movies in %s Collection",
+                        format!("Movies in {} Collection", collection.title),
+                    )
                 };
                 let mut built = self.hub(
                     &format!("collection.related.{section}.{suffix}"),
@@ -287,6 +293,7 @@ impl Runtime {
                         ),
                         ("context", json!("hub.collection.related")),
                         ("style", json!("shelf")),
+                        ("_titleTemplate", json!(title_template)),
                     ],
                 );
                 set_hub_key(&mut built);

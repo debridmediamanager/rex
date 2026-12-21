@@ -248,10 +248,21 @@ pub(super) struct Localiser<'a> {
 
 impl Localiser<'_> {
     /// `Recently Added in <library>` and friends are localised around the name.
-    /// Known hub families only match their own templates so a collection named
-    /// `More with Ada` still uses `%s Collection` rather than `More with %s`.
-    fn hub_title(&self, hub_id: &str, title: &str) -> Option<String> {
-        let allowed: Option<&[&str]> = if hub_id.starts_with("collection.related.") {
+    /// Producers may attach `_titleTemplate` (stripped before serialisation) so an
+    /// own-section collection named `Movies in Ada` keeps `%s Collection` instead of
+    /// matching `Movies in %s Collection`; otherwise known hub families match only
+    /// their own templates.
+    fn hub_title(
+        &self,
+        hub_id: &str,
+        explicit_template: Option<&str>,
+        title: &str,
+    ) -> Option<String> {
+        let single;
+        let allowed: Option<&[&str]> = if let Some(template) = explicit_template {
+            single = [template];
+            Some(&single)
+        } else if hub_id.starts_with("collection.related.") {
             Some(&[
                 "Movies in %s Collection",
                 "TV Shows in %s Collection",
@@ -358,12 +369,18 @@ impl Localiser<'_> {
                     .and_then(Value::as_str)
                     .map(str::to_string)
                 {
+                    let explicit_template = object
+                        .get("_titleTemplate")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
                     if let Some(title) = object
                         .get("title")
                         .and_then(Value::as_str)
                         .map(str::to_string)
                     {
-                        if let Some(localised) = self.hub_title(&hub_id, &title) {
+                        if let Some(localised) =
+                            self.hub_title(&hub_id, explicit_template.as_deref(), &title)
+                        {
                             object.insert("title".to_string(), json!(localised));
                         }
                     }
