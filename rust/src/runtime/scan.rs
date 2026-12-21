@@ -49,7 +49,6 @@ pub(super) struct Arrival {
     pub meta: Option<Map<String, Value>>,
     /// The season and episode the file sits on: its source's placement, else the release's file order.
     pub numbers: Option<(i64, i64)>,
-    pub agent_extras: Option<Arc<Vec<Value>>>,
 }
 
 /// A Part key's extension: the file's own, as PMS keeps it -- `.dvr-ms`'s six letters too
@@ -266,15 +265,6 @@ pub(super) fn name_release(plan: &Library, arrivals: &mut [Arrival]) {
         _ => HashMap::new(),
     };
     seasons.values_mut().for_each(newer);
-    let agent_extras = match (plan.plex.as_deref(), identity.row.is_some(), identity.plex.as_deref()) {
-        (Some(agent), true, Some(guid)) => guid
-            .strip_prefix("plex://")
-            .and_then(|rest| rest.split_once('/'))
-            .filter(|(k, id)| matches!(*k, "movie" | "show") && !id.is_empty())
-            .and_then(|(_, id)| agent.extras(&plan.language, id, false, std::time::Duration::from_secs(25)))
-            .map(Arc::new),
-        _ => None,
-    };
     let title = identity.title.clone().unwrap_or_else(|| release.clone());
     let mut episodes: HashMap<String, HashMap<String, Value>> = HashMap::new();
     for arrival in arrivals.iter_mut() {
@@ -326,7 +316,6 @@ pub(super) fn name_release(plan: &Library, arrivals: &mut [Arrival]) {
         }
         meta.insert("_identify".to_string(), report.clone());
         arrival.meta = Some(meta);
-        arrival.agent_extras = agent_extras.clone();
     }
 }
 
@@ -534,44 +523,20 @@ impl Runtime {
 
     /// New files become rows: keys minted, Media built from the source's probe, episodes
     /// placed under the show and season they belong to (existing ones kept, by identity).
-    /// Answers the keys of every row created (parents first) and any fetched agent extras
-    /// keyed by their parent row so the caller can reconcile them after version folding.
-    pub(super) fn place_arrivals(
-        &mut self,
-        plan: &Library,
-        arrivals: Vec<Arrival>,
-    ) -> (Vec<String>, Vec<(String, Arc<Vec<Value>>)>) {
+    /// Answers the keys of every row created, parents first.
+    pub(super) fn place_arrivals(&mut self, plan: &Library, arrivals: Vec<Arrival>) -> Vec<String> {
         let mut leaves = Vec::new();
-        let mut leaf_extras: Vec<(String, Arc<Vec<Value>>)> = Vec::new();
-        for mut arrival in arrivals {
+        for arrival in arrivals {
             if self.file_held(&arrival) {
                 continue;
             }
-            let extras = arrival.agent_extras.take();
             match self.leaf_for(plan, &arrival, None) {
-                Some(leaf) => {
-                    if let (Some(extras), Some(leaf_key)) = (extras, key_of(&leaf)) {
-                        leaf_extras.push((leaf_key, extras));
-                    }
-                    leaves.push(leaf);
-                }
+                Some(leaf) => leaves.push(leaf),
                 None => warning!("FEED {} has no episode number; not placed", arrival.found.file),
             }
         }
         // Announced by the caller once versions are folded (`push_created_frames`).
-        let placed = self.place_leaves(plan, leaves, &HashSet::new(), false);
-        let pending_extras = leaf_extras
-            .into_iter()
-            .filter_map(|(leaf_key, extras)| {
-                let parent_key = if plan.kind == "show" {
-                    self.catalog.get(&leaf_key).and_then(|row| row.get("grandparentRatingKey")).map(string_value)?
-                } else {
-                    leaf_key
-                };
-                (!parent_key.is_empty()).then_some((parent_key, extras))
-            })
-            .collect();
-        (placed, pending_extras)
+        self.place_leaves(plan, leaves, &HashSet::new(), false)
     }
 
     /// Leaf rows into the library: a show's episode under the show of its identity and the
@@ -1568,10 +1533,6 @@ mod tests {
             r#"POST /library/metadata/matches {"guid": "tmdb://1433", "type": 2}"#:
                 {"MediaContainer": {"Metadata": [{"guid": "plex://show/5d9c086c46115600200aa2fe", "title": "American Dad!", "year": 2005,
                  "Guid": [{"id": "imdb://tt0397306"}, {"id": "tmdb://1433"}]}]}},
-            "GET /library/metadata/5d7768279ab5440020ad6e0e/extras ":
-                {"MediaContainer": {"Metadata": []}, "_rexCachedAt": now()},
-            "GET /library/metadata/5d9c086c46115600200aa2fe/extras ":
-                {"MediaContainer": {"Metadata": []}, "_rexCachedAt": now()},
             "GET /library/metadata/5d9c086c46115600200aa2fe/children ":
                 {"MediaContainer": {"Metadata": [{"index": 5, "guid": "plex://season/602e67d31d3358002c411c37"}]}},
             "GET /library/metadata/602e67d31d3358002c411c37/children ":
@@ -1603,7 +1564,6 @@ mod tests {
                 extra: Map::from_iter([("_ids".to_string(), ids)].into_iter().chain(placed.map(|placed| ("_placed".to_string(), placed)))),
                 meta: None,
                 numbers,
-                agent_extras: None,
             }
         };
         let film = || arrival("movie", Some(json!({"kind": "movie"})), json!({"imdb": "tt0103827", "tmdb": "31639"}));

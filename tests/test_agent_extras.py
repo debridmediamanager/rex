@@ -11,7 +11,7 @@ import threading
 import time
 import urllib.parse
 
-from test_agent_description import ITEMS, MOUNT, catalog, episode_item
+from test_agent_description import ITEMS, MOUNT, catalog, episode_item, movie_item
 from test_feed import Bytes, Server, check, results, serve
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -172,6 +172,12 @@ def main():
         status, body = server.feed("POST", "items", {"items": [film_item]})
         film_key = server.keys().get(film_item["id"])
         check("film pushed and matched", status == 200 and film_key, (status, body))
+        # A push names its releases one after another off the lock; an `/extras` call each
+        # there doubled the agent requests of a first push of thousands of films, and added
+        # its whole timeout per release while the agent hung. They are asked on the first open.
+        check("a push asks Plex's agent for no extras; the title's first open does",
+              not any(path.endswith("/extras") for _, path, _ in agent.asked),
+              [path for _, path, _ in agent.asked])
 
         status, detail_body = server.request("/library/metadata/%s?includeExtras=1" % film_key)
         movie = (detail_body.get("MediaContainer") or {}).get("Metadata", [{}])[0]
@@ -223,6 +229,18 @@ def main():
               (st_head, hdrs_head))
         st_404, _, _ = raw_request(server.port, "GET", "/services/iva/assets/999999/video.mp4?X-Plex-Token=" + server.token)
         check("unknown IVA asset answers 404", st_404 == 404, st_404)
+        # Measured on plexlab (1.43.4, 2026-12-21): a peer off its networks with no token is 401.
+        st_anon, hdrs_anon, _ = raw_request(server.port, "GET", part_key)
+        check("/services/iva/assets/... with no token is refused and redirects nowhere",
+              st_anon == 401 and "location" not in hdrs_anon, (st_anon, hdrs_anon))
+        private = ("_url", "_ivaAsset", "_ivaFmt", "_ivaBitrate", "_agentExtra", "_extrasFetched", "_extrasFresh")
+        for path in ("/library/metadata/%s?includeExtras=1" % film_key, "/library/metadata/%s/extras" % film_key):
+            for accept in ("application/json", "application/xml"):
+                st_wire, _, wire = raw_request(server.port, "GET", path, {"X-Plex-Token": server.token, "Accept": accept})
+                text = wire.decode("utf-8", "replace")
+                check("%s as %s shows no private field or agent url" % (path.split("?")[0], accept.split("/")[1]),
+                      st_wire == 200 and not any(field in text for field in private) and "internetvideoarchive.net" not in text,
+                      [field for field in private if field in text])
 
         dec_q = urllib.parse.urlencode({
             "path": "/library/metadata/%s" % clip_key,
@@ -272,6 +290,22 @@ def main():
               wait(lambda: len(server.rows("/library/metadata/%s/extras" % film_key)) == 2),
               server.rows("/library/metadata/%s/extras" % film_key))
 
+        # A second release of a film whose trailer was fetched folds into it: one row, two
+        # versions, and the trailer once, on the row that survives.
+        bbb_v2 = movie_item("Big.Buck.Bunny.2008.2160p.WEB-DL", 10378)
+        server.feed("POST", "items", {"items": [bbb_v2]})
+        survivor = server.keys().get(bbb_v2["id"])
+        after_fold = (server.rows("/library/metadata/%s" % survivor) or [{}])[0]
+        fold_extras = server.rows("/library/metadata/%s/extras" % survivor)
+        bbb_clips = [c for c in server.rows("/library/sections/1/extras/all") if c.get("primaryGuid") == "plex://movie/" + FILM]
+        check("folding a second version keeps the fetched trailer once, on the survivor, with no orphan clips",
+              survivor == server.keys().get(film_item["id"])
+              and len(after_fold.get("Media") or []) == 2
+              and len([c for c in fold_extras if c.get("extraType") == 1]) == 1
+              and after_fold.get("primaryExtraKey") in [c.get("key") for c in fold_extras if c.get("extraType") == 1]
+              and len(bbb_clips) == 1,
+              (survivor, len(after_fold.get("Media") or []), fold_extras, after_fold.get("primaryExtraKey"), bbb_clips))
+        server.feed("DELETE", "items", {"ids": [bbb_v2["id"]]})
         st_unmatch, _ = server.request("/library/metadata/%s/unmatch" % film_key, "PUT")
         remaining = server.rows("/library/metadata/%s/extras" % film_key)
         movie_after = (server.rows("/library/metadata/%s" % film_key) or [{}])[0]
@@ -298,25 +332,6 @@ def main():
               and server.rows("/library/metadata/%s/extras" % re_key) == [],
               (re_row, server.rows("/library/metadata/%s/extras" % re_key)))
 
-        other_extra = make_iva_extra(1, "plex://movie/" + FILM_OTHER)
-        agent.other_extras = {"MediaContainer": {"size": 1, "totalSize": 1, "Metadata": [other_extra]}}
-        agent.other_extras_503 = False
-        re_film_v2 = dict(re_film_other)
-        re_film_v2["id"] = "movies/Reidentify.2008.2160p/Reidentify.2160p.mkv"
-        re_film_v2["path"] = "movies/Reidentify.2008.2160p/Reidentify.2160p.mkv"
-        re_film_v2["file"] = MOUNT + "/movies/Reidentify.2008.2160p/Reidentify.2160p.mkv"
-        re_film_v2["name"] = "Reidentify.2008.2160p"
-        re_film_v2["release"] = "movies/Reidentify.2008.2160p"
-        server.feed("POST", "items", {"items": [re_film_v2]})
-        re_after_fold = (server.rows("/library/metadata/%s" % re_key) or [{}])[0]
-        re_fold_extras = server.rows("/library/metadata/%s/extras" % re_key)
-        all_other_clips = [c for c in server.rows("/library/sections/1/extras/all") if c.get("primaryGuid") == "plex://movie/" + FILM_OTHER]
-        check("folding a second movie version reconciles fetched extras onto the survivor with no orphan clips",
-              len(re_after_fold.get("Media") or []) == 2
-              and len(re_fold_extras) == 1
-              and bool(re_after_fold.get("primaryExtraKey"))
-              and len(all_other_clips) == 1,
-              (len(re_after_fold.get("Media") or []), re_fold_extras, re_after_fold.get("primaryExtraKey"), all_other_clips))
         agent.other_extras = None
         agent.other_extras_503 = True
 

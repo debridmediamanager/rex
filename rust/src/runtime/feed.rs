@@ -552,7 +552,6 @@ impl Item {
             ]))),
             meta: None,
             numbers: super::scan::placed_numbers(self.placed.as_ref()).or(self.kept),
-            agent_extras: None,
         }
     }
 
@@ -1555,7 +1554,7 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
         let last = arrivals.last().map(|arrival| arrival.release.clone()).unwrap_or_default();
         guard.scan_progress(&mut activity, &section, &last, 99);
         // Measured (4a): a folder scan announces its new rows after the step at 99.
-        let (keys, pending_extras) = guard.place_arrivals(&library, arrivals);
+        let keys = guard.place_arrivals(&library, arrivals);
         // A new release of a title already here becomes another version of it before any
         // client hears of it. Announced and then folded, it reached Plex for Mac as a row
         // created and deleted, which it kept drawing in Recently Added with the trash icon
@@ -1563,13 +1562,6 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
         // adds the file to the item it already has.
         let new: HashSet<String> = keys.iter().cloned().collect();
         let absorbed = guard.fold_versions(Some(&new), &new);
-        let mut synced_parents = HashSet::new();
-        for (parent_key, extras) in pending_extras {
-            let target = absorbed.get(&parent_key).map(String::as_str).unwrap_or(&parent_key);
-            if synced_parents.insert(target.to_string()) {
-                guard.sync_agent_extras(target, &extras);
-            }
-        }
         let keys: Vec<String> = keys.into_iter().filter(|key| !absorbed.contains_key(key)).collect();
         for key in &keys {
             guard.push_created_frames(key);
@@ -4296,7 +4288,6 @@ impl Runtime {
             self.reidentify_show(library, show, &leaf, moving);
         }
         self.catalog.remove(key);
-        let agent_extras = arrival.agent_extras;
         self.place_leaves(library, vec![leaf], &HashSet::from([key.to_string()]), true);
         if let Some(row) = self.catalog.get_mut(key).and_then(Value::as_object_mut) {
             for (field, value) in old.as_object().into_iter().flatten() {
@@ -4324,10 +4315,9 @@ impl Runtime {
         } else {
             Some(key.to_string())
         };
+        // The agent's extras are the old title's: dropped, and asked for the new one on its next open.
         if let Some(parent_key) = parent_key.filter(|k| !k.is_empty()) {
-            if let Some(extras) = agent_extras {
-                self.sync_agent_extras(&parent_key, &extras);
-            } else if old_parent_key.as_deref() == Some(parent_key.as_str())
+            if old_parent_key.as_deref() == Some(parent_key.as_str())
                 && old_parent_guid.as_ref() != self.catalog.get(&parent_key).and_then(|row| row.get("guid"))
             {
                 self.remove_clips(&parent_key, true);
