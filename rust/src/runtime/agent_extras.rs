@@ -403,7 +403,7 @@ impl Runtime {
         // One reindex for them all: each `remove` shifts every index of the catalog.
         let stale: HashSet<String> = existing.values().filter_map(key_of).collect();
         if !stale.is_empty() {
-            self.catalog.remove_many(&stale);
+            self.retire_clips(&stale);
             changed = true;
         }
 
@@ -506,6 +506,17 @@ impl Runtime {
         }
     }
 
+    /// Clips leave as any removed row leaves (`fold_versions`): one reindex for them all, and gone
+    /// from play queues (a cinema trailer queued before its title's refresh), playlists and history.
+    fn retire_clips(&mut self, keys: &HashSet<String>) {
+        if keys.is_empty() {
+            return;
+        }
+        self.catalog.remove_many(keys);
+        self.drop_from_queues(&keys.iter().cloned().collect::<Vec<_>>());
+        self.forget_rows(keys);
+    }
+
     /// Agent clips whose title is gone (a delete, an emptied trash, a library or source removed,
     /// a show absorbed by a merge): nothing shows a clip without its title, so they are dropped
     /// at a start instead of in every path that removes a title.
@@ -525,7 +536,7 @@ impl Runtime {
             return false;
         }
         info!("EXTRAS dropped {} agent clip(s) whose title is gone", orphans.len());
-        self.catalog.remove_many(&orphans);
+        self.retire_clips(&orphans);
         self.dirty = true;
         true
     }
@@ -538,9 +549,7 @@ impl Runtime {
             .filter_map(key_of)
             .collect();
         let mut changed = !keys.is_empty();
-        if changed {
-            self.catalog.remove_many(&keys);
-        }
+        self.retire_clips(&keys);
         if agent_only {
             let has_flags = self.catalog.get(parent_key).is_some_and(|row| {
                 row.get("_extrasFetched").is_some() || row.get("_extrasFresh").is_some()
@@ -933,6 +942,29 @@ mod tests {
         runtime.dirty = false;
         assert!(!runtime.sync_agent_extras("1", &recorded_film_extras()));
         assert!(!runtime.dirty);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clip_a_refresh_removes_leaves_the_play_queue_it_was_in() {
+        let (mut runtime, dir) = test_runtime("queue");
+        runtime.assert_claimed = true;
+        assert!(runtime.sync_agent_extras("1", &recorded_film_extras()));
+        let clip = key_of(runtime.extras_of("1")[0]).unwrap();
+        let request = Request {
+            method: "POST".to_string(),
+            target: format!("/playQueues?type=video&uri=server://0000000000000000000000000000000000000099/com.plexapp.plugins.library/library/metadata/{clip}"),
+            version: "HTTP/1.1".to_string(),
+            headers: HashMap::from([("accept".to_string(), "application/json".to_string())]),
+            body: Vec::new(),
+            body_complete: true,
+        };
+        assert_eq!(runtime.route(&request).status, 200);
+        assert!(runtime.queues.values().any(|queue| queue.items.iter().any(|item| item.rating_key == clip)));
+        // The agent no longer lists it.
+        assert!(runtime.sync_agent_extras("1", &[]));
+        assert!(runtime.catalog.get(&clip).is_none());
+        assert!(!runtime.queues.values().any(|queue| queue.items.iter().any(|item| item.rating_key == clip)));
         let _ = fs::remove_dir_all(&dir);
     }
 
