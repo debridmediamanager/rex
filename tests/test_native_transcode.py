@@ -516,13 +516,17 @@ def early_subtitles(port):
     found = {}
     reader = threading.Thread(target=read_subtitles, args=(port, params, found))
     reader.start()
-    time.sleep(2)
+    # The subtitles request is answered (its head) before start.mpd is sent.
+    deadline = time.time() + 20
+    while "status" not in found and "error" not in found and time.time() < deadline:
+        time.sleep(0.05)
+    answered_first = "status" in found
     get(port, "/video/:/transcode/universal/start.mpd", params)
     get(port, "/video/:/transcode/universal/session/%s/0/header" % label)
     get(port, "/video/:/transcode/universal/session/%s/0/0.m4s" % label)
     reader.join(45)
     check("%s: a subtitles request before start.mpd is answered 200 and gets the line once the run starts" % label,
-          found.get("status") == 200 and found.get("head", {}).get("Content-Type") == "text/vtt"
+          answered_first and found.get("status") == 200 and found.get("head", {}).get("Content-Type") == "text/vtt"
           and re.search(rb"Dialogue: 0,0:00:00\.50,0:00:29\.00,Default,,0,0,0,,Hello from the SRT", found.get("body", b"")) is not None,
           "%s %r" % (found.get("status"), found.get("body", b"")[-120:] or found.get("error")))
     get(port, "/video/:/transcode/universal/stop", [("session", label)])

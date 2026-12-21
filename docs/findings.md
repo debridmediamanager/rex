@@ -16945,8 +16945,8 @@ container had no fonts is not known; it is the one cause found that loses every 
 subtitle renderer as the decision lands and loads `subtitlesUrl` in `componentDidMount`; a failed
 load is retried every 3 s (`retryTimeout`), and after three failures it decides again with the
 burn forced, while any 2xx counts as the whole subtitle (`readyState` 4, status 2xx resets the
-error count). PMS 1.43.6 answers that request 200 `text/vtt` chunked, its header at once and the
-lines as the conversion runs, whether it comes before `start.mpd` or during it
+error count). PMS 1.43.6 answers that request 200 `text/vtt` chunked, its header and first line 2-4 s
+on and the rest as the conversion runs, whether it comes before `start.mpd` or during it
 (`tests/fixtures/transcode/web_soft_subtitles_early_s1436.json`, `probes/record_early_subtitles.py`;
 it even starts the conversion for a request with no decision). rex 57c39c87 answered the first 400
 (a 3 s delay, then a burn after three), and the second, arriving while its DASH start read the

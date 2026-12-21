@@ -1639,18 +1639,28 @@ const SUBTITLE_START_WAIT: Duration = Duration::from_secs(30);
 
 impl SubtitleStream {
     /// The running session of this id the answer reads: started, not stopped, this account's,
-    /// for the expected playback and Part. After `previous` ended, only the session that took
-    /// over its directory (`DashStart::start`): a stop and a later start of the same id is
-    /// another playback, which this answer does not carry on into.
-    fn running(&self, previous: Option<&Arc<Session>>) -> Option<Arc<Session>> {
+    /// for the expected playback and Part, and not `previous`. Once the answer has known a
+    /// session (`anchor`, its directory), only the one that took that directory over
+    /// (`DashStart::start` hands a preparing session's on): a stop and a later start of the same
+    /// id is another playback, which this answer does not carry on into.
+    fn running(&self, previous: Option<&Arc<Session>>, anchor: Option<&std::path::Path>) -> Option<Arc<Session>> {
         self.transcoder.session(&self.id).filter(|session| {
             !session.preparing
                 && !session.stopped.load(Ordering::SeqCst)
                 && session.plan.account == self.account
                 && session.plan.playback == self.expect.0
                 && session.plan.part_id == self.expect.1
-                && previous.is_none_or(|previous| !Arc::ptr_eq(previous, session) && previous.dir == session.dir)
+                && previous.is_none_or(|previous| !Arc::ptr_eq(previous, session))
+                && anchor.is_none_or(|anchor| session.dir == anchor)
         })
+    }
+
+    /// Whether the session the answer is anchored to is still preparing, so its start may yet
+    /// come.
+    fn still_preparing(&self, anchor: &std::path::Path) -> bool {
+        self.transcoder
+            .session(&self.id)
+            .is_some_and(|session| session.preparing && !session.stopped.load(Ordering::SeqCst) && session.dir == anchor)
     }
 }
 
@@ -1667,6 +1677,9 @@ impl SubtitleStream {
 /// with no line, when the preparing session it had found was swapped for the started one:
 /// a 2xx that Plex Web's loader takes as the whole subtitle, so none ever showed (rex#23).
 pub(crate) fn serve_subtitles<S: Write>(stream: &mut S, response: &Response, plan: SubtitleStream, envelope: &super::wire::Wire, socket: Option<(std::net::TcpStream, bool)>) -> Result<u64, String> {
+    // The directory of the session the request found, preparing or running: only what takes it
+    // over is read. None: the request came before any start, and the start is waited for.
+    let mut anchor = plan.session.as_ref().map(|session| session.dir.clone());
     let mut session = plan.session.clone().filter(|session| !session.preparing && !session.stopped.load(Ordering::SeqCst));
     let waiting_until = Instant::now() + SUBTITLE_START_WAIT;
     super::wire::write_enveloped_head(stream, response, envelope, false, None)?;
@@ -1705,7 +1718,7 @@ pub(crate) fn serve_subtitles<S: Write>(stream: &mut S, response: &Response, pla
     let mut dir = session.as_ref().map(|session| session.dir.clone());
     while !hung_up.load(Ordering::SeqCst) {
         if session.as_ref().is_none_or(|session| session.stopped.load(Ordering::SeqCst)) {
-            match plan.running(session.as_ref()) {
+            match plan.running(session.as_ref(), anchor.as_deref()) {
                 // The start this answer waited for, or the started session that replaced the
                 // preparing one (`DashStart::start`, same directory).
                 Some(next) if next.plan.soft_subtitle.is_some() => {
@@ -1713,14 +1726,20 @@ pub(crate) fn serve_subtitles<S: Write>(stream: &mut S, response: &Response, pla
                         reader.moved();
                         dir = Some(next.dir.clone());
                     }
+                    anchor = Some(next.dir.clone());
                     session = Some(next);
                 }
                 // Started burning, or with no subtitle: nothing to send.
                 Some(_) => break,
-                // Ended, and nothing took its place.
+                // A running session ended, and nothing took its place.
                 None if session.is_some() => break,
-                None if Instant::now() >= waiting_until => break,
                 None => {
+                    // Before the start: wait for it, or for the preparing session to be started;
+                    // a preparing session stopped or replaced by another playback ends the answer.
+                    let waiting = anchor.as_deref().is_none_or(|anchor| plan.still_preparing(anchor));
+                    if !waiting || Instant::now() >= waiting_until {
+                        break;
+                    }
                     thread::sleep(Duration::from_millis(250));
                     continue;
                 }
@@ -4596,7 +4615,9 @@ impl Runtime {
                     (Some(session), expect)
                 }
                 None => {
-                    if query.get("subtitles").map(String::as_str) != Some("auto") {
+                    // Plex Web asks for its conversion with `directPlay=0`; a direct play has no
+                    // subtitles answer to wait for.
+                    if query.get("subtitles").map(String::as_str) != Some("auto") || query.get("directPlay").map(String::as_str) == Some("1") {
                         return None;
                     }
                     let protocol = match query.get("protocol").map(String::as_str) {
