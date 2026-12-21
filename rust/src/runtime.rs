@@ -2759,9 +2759,11 @@ impl Runtime {
                     // The show's slug, which is its agent's (53b4392c), never one made of its title
                     // when the season was built: a show described, Fix Matched or refreshed later
                     // still names its seasons by its own (rex#36).
-                    if let Some(slug) = parent.get("slug").filter(|slug| !string_value(slug).is_empty()) {
-                        object.insert("parentSlug".to_string(), slug.to_value());
-                    }
+                    // A show Fix Matched to a title the agent gives no slug has none: nor do its seasons.
+                    match parent.get("slug").filter(|slug| !string_value(slug).is_empty()) {
+                        Some(slug) => object.insert("parentSlug".to_string(), slug.to_value()),
+                        None => object.shift_remove("parentSlug"),
+                    };
                 }
             }
         } else if kind == "episode" {
@@ -2806,9 +2808,10 @@ impl Runtime {
                         object.shift_remove("grandparentTitle");
                     }
                     // As a season's `parentSlug`: the show's own, whenever it changed (rex#36).
-                    if let Some(slug) = show.get("slug").filter(|slug| !string_value(slug).is_empty()) {
-                        object.insert("grandparentSlug".to_string(), slug.to_value());
-                    }
+                    match show.get("slug").filter(|slug| !string_value(slug).is_empty()) {
+                        Some(slug) => object.insert("grandparentSlug".to_string(), slug.to_value()),
+                        None => object.shift_remove("grandparentSlug"),
+                    };
                     if object.get("summary").is_none() {
                         if let Some(value) = show.get("summary")
                         {

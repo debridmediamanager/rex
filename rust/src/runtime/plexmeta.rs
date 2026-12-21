@@ -214,7 +214,9 @@ impl PlexMeta {
         let (Some(now), Some(title)) = (now.pointer("/MediaContainer/Metadata/0"), title.as_object_mut()) else {
             return;
         };
-        for field in ["thumb", "art", "theme", "Image"] {
+        // The slug too: a refresh takes the agent's new one (rex#36), and a Fix Match from a kept
+        // search answer would put back the one it had.
+        for field in ["thumb", "art", "theme", "Image", "slug"] {
             if let Some(value) = now.get(field) {
                 title.insert(field.to_string(), value.clone());
             }

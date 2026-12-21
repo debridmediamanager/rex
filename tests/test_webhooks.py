@@ -35,6 +35,9 @@ ROOT = os.path.dirname(HERE)
 MACHINE = "f1x7u4e0000000000000000000000000000000f1"  # catalog_ui.json's own; a claim for another is ignored
 SERVER_TOKEN = "webhook-suite-server-token"
 KEY = "1007"
+EPISODE, SHOW, SHOW_SLUG = "1001", None, "the-simpsons-1989"
+with open(os.path.join(HERE, "catalog_ui.json")) as source:
+    SHOW = str(next(row for row in json.load(source)["items"] if str(row.get("ratingKey")) == EPISODE)["grandparentRatingKey"])
 with open(os.path.join(HERE, "fixtures", "plex_downloads_2026_10_22.json")) as source:
     DOWNLOADS = json.load(source)
 results = []
@@ -143,11 +146,11 @@ class Hook(BaseHTTPRequestHandler):
         pass
 
 
-def beat(port, state, offset, token=SERVER_TOKEN):
+def beat(port, state, offset, token=SERVER_TOKEN, key=KEY):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         conn.request("GET", "/:/timeline?ratingKey=%s&key=%%2Flibrary%%2Fmetadata%%2F%s&state=%s"
-                     "&time=%d&duration=600000" % (KEY, KEY, state, offset), headers={
+                     "&time=%d&duration=600000" % (key, key, state, offset), headers={
                          "Accept": "application/json", "X-Plex-Client-Identifier": "webhook-player",
                          "X-Plex-Product": "Plex Web", "X-Plex-Platform": "Chrome",
                          "X-Plex-Device-Name": "Webhook Player", "X-Plex-Token": token})
@@ -213,6 +216,10 @@ def main():
     # Feed/source-provided artwork URL, not a payload serialized by rex.
     def set_art(value):
         if isinstance(value, dict):
+            if str(value.get("ratingKey")) == SHOW and value.get("type") == "show":
+                # The agent's slug, which the episodes' stored grandparentSlug (made of the title
+                # when they were built) does not carry (rex#36).
+                value["slug"] = SHOW_SLUG
             if str(value.get("ratingKey")) == KEY:
                 value["_poster_url"] = "http://127.0.0.1:%d/poster.jpg" % hook.server_address[1]
                 value["contentRating"] = "PG"  # visible to the recorded shared grant
@@ -317,6 +324,13 @@ def main():
         wait_for(lambda: len(hook.records) >= before_owner + 2 and len(local.records) >= before_local + 2, 15)
         check("owner and local callbacks also receive shared playback",
               len(hook.records) == before_owner + 2 and len(local.records) == before_local + 2)
+        before_owner = len(hook.records)
+        for state, offset in (("playing", 60000), ("stopped", 61000)):
+            beat(port, state, offset, key=EPISODE)
+        wait_for(lambda: len(hook.records) >= before_owner + 2, 15)
+        slugs = [payload.get("Metadata", {}).get("grandparentSlug") for _, payload in hook.records[before_owner:]]
+        check("an episode's webhook names its show's own slug, not the one stored on the episode (rex#36)",
+              slugs and set(slugs) == {SHOW_SLUG}, slugs)
         # Orderly restart saves ordinary preferences; no webhook-specific store.
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=10)

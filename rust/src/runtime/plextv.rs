@@ -2748,6 +2748,18 @@ impl super::Runtime {
                     .collect::<serde_json::Map<_, _>>()
             })
             .unwrap_or_default();
+        // A season's and an episode's slug of their show is the show's own, as every read projects
+        // it (`project_copy`, rex#36), not the one stored when the row was built.
+        for (kind, parent, field) in [("season", "parentRatingKey", "parentSlug"), ("episode", "grandparentRatingKey", "grandparentSlug")] {
+            if row.get("type").and_then(Value::as_str) != Some(kind) {
+                continue;
+            }
+            let show = row.get(parent).map(super::string_value).and_then(|key| self.catalog.get(&key).and_then(|show| show.get("slug").cloned()));
+            match show.filter(|slug| !super::string_value(slug).is_empty()) {
+                Some(slug) => metadata.insert(field.to_string(), slug),
+                None => metadata.shift_remove(field),
+            };
+        }
         let section = row.get("librarySectionID").map(super::string_value);
         if let Some(kind) = self
             .catalog
