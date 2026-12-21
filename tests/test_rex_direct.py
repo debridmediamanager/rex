@@ -165,7 +165,7 @@ class Instance:
                                  "--gdm", "off", "--heartbeat-interval", heartbeat, *extra, root=ROOT)
         env = dict(os.environ, REX_DIRECT_URL=register_url,
                    REX_PLEXTV_URL="http://127.0.0.1:%d" % stub_port, **(env_extra or {}))
-        for name in ("REX_STATE", "REX_TOKEN", "PLEX_TOKEN", "REX_DIRECT_PORT", "REX_DIRECT_KEY",
+        for name in ("REX_STATE", "REX_TOKEN", "PLEX_TOKEN", "REX_DIRECT_PORT", "REX_DIRECT_KEY", "REX_PUBLISH_PUBLIC_ADDRESS",
                      "REX_SCROBBLING_DECRYPT_SECRET_B64"):
             if name not in (env_extra or {}):
                 env.pop(name, None)
@@ -412,20 +412,14 @@ def main():
         got = wait_for(lambda: [uris for uris in announced(stub) if uris == want], 10)
         check("claimed, it announces the rex-direct URL on REX_DIRECT_PORT after --announce-url's, then the "
               "LAN name on rex's own port (LAN clients do not pass the router's forward)", got, announced(stub))
-        # rex#40: plex.tv's SERVER record carries the public address and port only when servers.xml
-        # names them, as a PMS with Remote Access on a manual port does
-        # (tests/fixtures/plextv_remote_access_s1436.json): rex-direct's IP and port.
-        got = wait_for(lambda: [pairs for pairs in records(stub) if mapping(pairs)], 10)
-        check("servers.xml names rex-direct's IP and port as the public address and port (rex#40)",
-              got and mapping(got[0]) == (IP, "32400"), records(stub))
-        fixture = json.load(open(os.path.join(HERE, "fixtures", "plextv_remote_access_s1436.json")))
-        pms = re.findall(r'([A-Za-z]+)="([^"]*)"', fixture["mapped"]["servers_xml"]["req_body"].split("<Server ", 1)[1].split("/>", 1)[0])
-        order = lambda pairs: [name for name, _ in pairs if not name.startswith("relay")]
-        check("...in the attribute order a mapped PMS sends them",
-              got and order(got[0]) == order(pms), (got and order(got[0]), order(pms)))
+        # rex#40: by default the SERVER record names no public address or port, since plex.tv then
+        # lists a plain http connection to it (REX_PUBLISH_PUBLIC_ADDRESS opts in, leg 2).
+        sent = wait_for(lambda: records(stub), 10)
+        check("by default servers.xml names no public address or port (REX_PUBLISH_PUBLIC_ADDRESS unset)",
+              sent and all(mapping(pairs) is None for pairs in sent), sent)
         account = myplex_account(instance.port)
-        check("...and /myplex/account answers them as a mapped PMS does",
-              (account.get("mappingState"), account.get("publicAddress"), account.get("publicPort")) == ("mapped", IP, 32400),
+        check("...and /myplex/account answers no public address or port",
+              (account.get("mappingState"), account.get("publicAddress"), account.get("publicPort")) == ("mapped", "", 0),
               account)
         kept = os.path.join(first, "rex-direct.json")
         check("the answer is kept in rex-direct.json beside the catalog",
@@ -449,7 +443,8 @@ def main():
         before = open(kept, "rb").read()
         with stub.lock:
             stub.records = []
-        instance = Instance(first, free_port(), stub.server_address[1], closed_url)
+        instance = Instance(first, free_port(), stub.server_address[1], closed_url,
+                            env_extra={"REX_PUBLISH_PUBLIC_ADDRESS": "1"})
         live.append(instance)
         for label, sni in (("its name", HOSTNAME), ("its LAN name", LAN_HOSTNAME), ("another name", "rex.example"),
                            ("no SNI", None)):
@@ -459,9 +454,21 @@ def main():
         want = ["https://%s:%d" % (name, instance.port) for name in (HOSTNAME, LAN_HOSTNAME)] + lan(instance.port)
         got = wait_for(lambda: [uris for uris in announced(stub) if uris == want], 10)
         check("...announcing its LAN address and the kept names on rex's own port", got, announced(stub))
+        # rex#40, opted in: plex.tv's SERVER record carries the public address and port only when
+        # servers.xml names them, as a PMS with Remote Access on a manual port does
+        # (tests/fixtures/plextv_remote_access_s1436.json): rex-direct's IP and port.
         got = wait_for(lambda: [pairs for pairs in records(stub) if mapping(pairs)], 10)
-        check("...and naming the kept IP and rex's own port in servers.xml",
+        check("REX_PUBLISH_PUBLIC_ADDRESS=1: servers.xml names the kept IP and rex's own port (rex#40)",
               got and mapping(got[0]) == (IP, str(instance.port)), records(stub))
+        fixture = json.load(open(os.path.join(HERE, "fixtures", "plextv_remote_access_s1436.json")))
+        pms = re.findall(r'([A-Za-z]+)="([^"]*)"', fixture["mapped"]["servers_xml"]["req_body"].split("<Server ", 1)[1].split("/>", 1)[0])
+        order = lambda pairs: [name for name, _ in pairs if not name.startswith("relay")]
+        check("...in the attribute order a mapped PMS sends them",
+              got and order(got[0]) == order(pms), (got and order(got[0]), order(pms)))
+        account = myplex_account(instance.port)
+        check("...and /myplex/account answers them as a mapped PMS does",
+              (account.get("mappingState"), account.get("publicAddress"), account.get("publicPort")) == ("mapped", IP, instance.port),
+              account)
         instance.stop()
         log = instance.output()
         check("...the failure is a WARN", logged(log, "WARNING", r"rex-direct: registration failed: .*"), log[-3000:])
@@ -583,7 +590,7 @@ def main():
         with stub.lock:
             stub.records = []
         instance = Instance(soon, free_port(), stub.server_address[1], register_url,
-                            env_extra={"REX_MAPPING_RETRY_S": "3"})
+                            env_extra={"REX_MAPPING_RETRY_S": "3", "REX_PUBLISH_PUBLIC_ADDRESS": "1"})
         live.append(instance)
         with stub.lock:
             stub.queue = [(403, NOT_OWNED)]

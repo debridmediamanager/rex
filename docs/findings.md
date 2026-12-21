@@ -17021,8 +17021,9 @@ harness gateway, claimed once to the lab account (`tests/fixtures/plextv_remote_
 rex now names rex-direct's address and port the same way (`plextv::server_record`,
 `rexdirect::public_mapping`): the provider's `ip` (the address its request came from, so the one
 rex-direct's name points at) when it is a public IPv4, and the port the name is announced on
-(`REX_DIRECT_PORT` or `--port`). No flag: with rex-direct off or no public IPv4 the record is the
-unmapped one, as before. A new or changed answer sends the record again at once
+(`REX_DIRECT_PORT` or `--port`), **only with `REX_PUBLISH_PUBLIC_ADDRESS=1`** (2026-12-21, after the
+client checks below: off by default, the record stays the unmapped one and `/myplex/account` answers
+`""`/0, as before). With rex-direct off or no public IPv4 it is the unmapped one either way. A new or changed answer sends the record again at once
 (`plextv::set_public` waking `republish_daily`). `/myplex/account` answers them. `relay` stays 0 (rex
 runs no relay) and the device PUT is unchanged: plex.tv would make a plain public connection a
 plex.direct name rex has no certificate for, and rex-direct's own name is already announced.
@@ -17057,3 +17058,12 @@ and plex.tv's connectivity check answered `reachability 1` (the nightly's got no
 minutes). That VM's server was never listed in `/api/v2/resources` under either build (moved back
 to the test host it was listed at once), so no client was tried there. Whether Trakt then syncs is
 not verified: it needs Trakt VIP and a Plex account linked to the server.
+
+**Opt-in, not default (2026-12-21, later).** Because the mapped record makes plex.tv list a plain
+`http://<public ip>:<port>` connection for every rex-direct server, forwarded or not, and a client
+allowed insecure connections may use it and send its token in cleartext, the mapping is sent only
+with `REX_PUBLISH_PUBLIC_ADDRESS=1` (`rexdirect::publish_public_address`; docs/setup.md and
+docs/rex-direct-api.md). `tests/test_rex_direct.py` checks the default sends no address or port and
+leaves `/myplex/account` at `""`/0, and the opted-in legs check the mapping, its retry and the account.
+Not yet measured: whether a PMS with Secure connections set to Required (`httpsRequired=1` in its
+device PUT) still gets the plain connection listed, which could make the mapping safe by default.

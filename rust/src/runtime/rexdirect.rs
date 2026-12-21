@@ -223,6 +223,16 @@ fn announced_lan_ipv4(announce: Option<&str>) -> Option<std::net::Ipv4Addr> {
         .find(std::net::Ipv4Addr::is_private)
 }
 
+/// `REX_PUBLISH_PUBLIC_ADDRESS` (`1`, `true`, `yes` or `on`): name rex-direct's address and port in
+/// plex.tv's SERVER record (`public_mapping`). Off by default: plex.tv then lists a plain
+/// `http://<public ip>:<port>` connection beside rex-direct's https one, which a client allowed
+/// insecure connections may use, its token in cleartext (rex#40, findings "A server record with no
+/// public address is 'not reachable'"). Integrations that read the record (Trakt's Plex Sync) need it.
+pub(super) fn publish_public_address() -> bool {
+    std::env::var("REX_PUBLISH_PUBLIC_ADDRESS")
+        .is_ok_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+}
+
 /// What plex.tv's SERVER record names as rex's public address and port: the IPv4 the provider
 /// points rex-direct's name at and the port the name is announced on, as a PMS with Remote
 /// Access names the IPv4 `v4.plex.tv` saw and its manually specified port
@@ -416,7 +426,7 @@ impl RexDirect {
                     name: self.name.clone(),
                 });
         }
-        super::plextv::set_public(plextv, public_mapping(&fresh.ip, self.port));
+        super::plextv::set_public(plextv, public_mapping(&fresh.ip, self.port).filter(|_| publish_public_address()));
         if previous.is_none_or(|previous| (&previous.hostname, &previous.ip, &previous.ipv6) != (&fresh.hostname, &fresh.ip, &fresh.ipv6)) {
             let ipv6 = fresh.ipv6.as_ref().map(|ip| format!(" and {ip}")).unwrap_or_default();
             info!("rex-direct: https://{}:{} -> {}{ipv6}", fresh.hostname, self.port, fresh.ip);

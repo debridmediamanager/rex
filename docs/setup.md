@@ -302,6 +302,12 @@ way rex terminates TLS itself, on the same port as plain HTTP.
   `REX_DIRECT_PORT=<that port>`. IPv6 has no port mapping, so over IPv6 (below) the outside
   port must be rex's own.
   `REX_DIRECT_URL=off` turns rex-direct off.
+  `REX_PUBLISH_PUBLIC_ADDRESS=1` (optional, off by default) also names rex-direct's public IP and
+  port in plex.tv's server record, as Plex Media Server's Remote Access does. Integrations that read
+  that record, such as Trakt's Plex Sync, then see rex as reachable from the internet. The cost:
+  plex.tv also lists a plain `http://<public IP>:<port>` connection, and a Plex app allowed to use
+  insecure connections may pick it and send your token unencrypted. Leave it off unless such an
+  integration needs it ([rex-direct-api.md](rex-direct-api.md)).
 - **Your own hostname**: `--tls-cert host.crt --tls-key host.key`. The key can be PKCS#8,
   RSA or EC (`BEGIN EC PRIVATE KEY`, which `tailscale cert` and many ACME clients write). A
   `tailscale cert` hostname works for apps on your tailnet, and works beside rex-direct.
