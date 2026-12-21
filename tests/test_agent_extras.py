@@ -306,7 +306,28 @@ def main():
               and after_fold.get("primaryExtraKey") in [c.get("key") for c in fold_extras if c.get("extraType") == 1]
               and len(bbb_clips) == 1,
               (survivor, len(after_fold.get("Media") or []), fold_extras, after_fold.get("primaryExtraKey"), bbb_clips))
+        # The same release given an edition of its own leaves for a row of its own, which owns no
+        # clip of the row it left: it asks for its own trailer on its first open.
+        server.feed("POST", "items", {"items": [dict(bbb_v2, edition_title="Extended")]})
+        edition_key = server.keys().get(bbb_v2["id"])
+        status, body = server.request("/library/metadata/%s?includeExtras=1" % edition_key)
+        edition_row = ((body or {}).get("MediaContainer") or {}).get("Metadata", [{}])[0]
+        edition_clips = (edition_row.get("Extras") or {}).get("Metadata") or []
+        kept = server.rows("/library/metadata/%s/extras" % film_key)
+        check("an edition split off a title with a trailer fetches its own, the title keeps its",
+              edition_key not in (None, film_key)
+              and [c.get("extraType") for c in edition_clips] == [1]
+              and edition_row.get("primaryExtraKey") == edition_clips[0].get("key")
+              and edition_clips[0].get("key") not in [c.get("key") for c in kept]
+              and len([c for c in kept if c.get("extraType") == 1]) == 1,
+              (edition_key, edition_row.get("primaryExtraKey"), edition_clips, kept))
         server.feed("DELETE", "items", {"ids": [bbb_v2["id"]]})
+        # Out of the trash too, or a later match to its guid merges into it.
+        server.request("/library/sections/1/emptyTrash", "PUT")
+        check("the edition's row and its trailer leave with the trash",
+              server.request("/library/metadata/%s" % edition_key)[0] == 404
+              and not [c for c in server.rows("/library/sections/1/extras/all") if c.get("key") == edition_clips[0].get("key")],
+              server.request("/library/metadata/%s" % edition_key)[0])
         st_unmatch, _ = server.request("/library/metadata/%s/unmatch" % film_key, "PUT")
         remaining = server.rows("/library/metadata/%s/extras" % film_key)
         movie_after = (server.rows("/library/metadata/%s" % film_key) or [{}])[0]

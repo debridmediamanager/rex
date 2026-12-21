@@ -3095,6 +3095,7 @@ impl Runtime {
                 row.insert("editionTitle".to_string(), json!(edition));
                 row.insert("_editionTitle".to_string(), json!(edition));
             }
+            super::agent_extras::forget_extras(&mut split);
             self.catalog.add(split.clone());
             self.deleted.remove(&new_key);
             for collection in self.collections.values_mut().filter(|collection| !collection.smart) {
