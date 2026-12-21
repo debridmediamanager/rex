@@ -707,6 +707,20 @@ pub fn normalize_rows(rows: &mut [Value]) {
 }
 
 fn fill_real(rows: &mut [Value]) {
+    // A season's `parentSlug` and an episode's `grandparentSlug` are their show's slug, the agent's
+    // when it gave one (53b4392c), never one made of the show's title: rex#36. Reads project the
+    // show's again (`project_copy`); stored, they agree with it for anything reading the row raw.
+    let mut show_slugs: HashMap<String, Value> = HashMap::new();
+    for value in rows.iter_mut() {
+        let Some(row) = value.as_object_mut() else {
+            continue;
+        };
+        if str_value(row, "type").as_deref() == Some("show") {
+            let title = str_value(row, "title").unwrap_or_default();
+            let slug = row.entry("slug").or_insert(json!(slug(&title))).clone();
+            show_slugs.insert(str_value(row, "ratingKey").unwrap_or_default(), slug);
+        }
+    }
     for value in rows {
         let Some(row) = value.as_object_mut() else {
             continue;
@@ -739,12 +753,14 @@ fn fill_real(rows: &mut [Value]) {
             put(row, "UltraBlurColors", colors);
         }
         if kind == "season" {
+            let show = show_slugs.get(&str_value(row, "parentRatingKey").unwrap_or_default()).cloned();
             let title = str_value(row, "parentTitle").unwrap_or_default();
-            row.entry("parentSlug").or_insert(json!(slug(&title)));
+            row.insert("parentSlug".to_string(), show.unwrap_or_else(|| json!(slug(&title))));
         }
         if kind == "episode" {
+            let show = show_slugs.get(&str_value(row, "grandparentRatingKey").unwrap_or_default()).cloned();
             let title = str_value(row, "grandparentTitle").unwrap_or_default();
-            row.entry("grandparentSlug").or_insert(json!(slug(&title)));
+            row.insert("grandparentSlug".to_string(), show.unwrap_or_else(|| json!(slug(&title))));
         }
     }
 }
@@ -1134,6 +1150,22 @@ fn fill_season(season: &mut Row, leaf: &Row) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// rex#36: a show built from a leaf the agent described (`_show_slug`, Detective Conan's
+    /// `case-closed` in `tests/fixtures/feed/blank_tiles.json`) stores that slug on its season and
+    /// episode as well, never one made of its title, so a row read raw (a webhook) agrees with it.
+    #[test]
+    fn a_built_season_and_episode_store_their_shows_agent_slug() {
+        let leaf = json!({"ratingKey": "1", "title": "The Big Shrink", "_kind": "tv", "_tmdb_id": "30983",
+                          "_season": 1, "_episode": 1, "_show_title": "Detective Conan", "_show_slug": "case-closed"});
+        let rows = build(vec![leaf]);
+        let slug = |kind: &str, field: &str| rows.iter().find(|row| row["type"] == kind).and_then(|row| row.get(field)).cloned();
+        assert_eq!(slug("show", "slug"), Some(json!("case-closed")));
+        assert_eq!(slug("season", "parentSlug"), Some(json!("case-closed")));
+        assert_eq!(slug("episode", "grandparentSlug"), Some(json!("case-closed")));
+        // With no slug from the agent every one is the title's, as before.
+        let rows = build(vec![json!({"ratingKey": "2", "title": "E1", "_kind": "tv", "_tmdb_id": "1", "_season": 1, "_episode": 1, "_show_title": "Some Show"})]);
+        assert!(rows.iter().filter(|row| row["type"] != "show").all(|row| row.get("parentSlug").or(row.get("grandparentSlug")) == Some(&json!("some-show"))));
+    }
     #[test]
     fn folding() {
         assert_eq!(fold_title("A\u{301}B"), "AB");
