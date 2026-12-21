@@ -52,14 +52,13 @@ fn title_text<'a>(row: &'a RowRef<'_>) -> std::borrow::Cow<'a, str> {
 
 fn cmp_title_sort(left: &RowRef<'_>, right: &RowRef<'_>) -> std::cmp::Ordering {
     let (a, b) = (title_text(left), title_text(right));
-    let order = if a.is_ascii() && b.is_ascii() {
+    if a.is_ascii() && b.is_ascii() {
         a.bytes()
             .map(|byte| byte.to_ascii_lowercase())
             .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
     } else {
         a.to_lowercase().cmp(&b.to_lowercase())
-    };
-    order.then_with(|| left.hot.position.cmp(&right.hot.position))
+    }
 }
 
 /// Non-negative shelf limit from `count=`, or `None` when negative (full sort needed).
@@ -74,13 +73,23 @@ fn shelf_limit(count: Option<&String>) -> Option<usize> {
     (parsed >= 0).then_some(parsed as usize)
 }
 
-/// Put the first `limit` rows in ascending `titleSort` order without sorting the tail.
-fn sort_top_by_title(rows: &mut [RowRef<'_>], count: Option<&String>) {
+/// Put the first `limit` rows in ascending `titleSort` order without sorting the tail,
+/// preserving input order on equal titles (catalog order for section walks, member order
+/// for collections).
+fn sort_top_by_title(rows: &mut Vec<RowRef<'_>>, count: Option<&String>) {
     match shelf_limit(count) {
         Some(0) => {}
         Some(limit) if rows.len() > limit => {
-            rows.select_nth_unstable_by(limit, cmp_title_sort);
-            rows[..limit].sort_by(cmp_title_sort);
+            let mut indexed = std::mem::take(rows)
+                .into_iter()
+                .enumerate()
+                .collect::<Vec<_>>();
+            let cmp = |(li, lr): &(usize, RowRef<'_>), (ri, rr): &(usize, RowRef<'_>)| {
+                cmp_title_sort(lr, rr).then_with(|| li.cmp(ri))
+            };
+            indexed.select_nth_unstable_by(limit, cmp);
+            indexed[..limit].sort_by(cmp);
+            *rows = indexed.into_iter().map(|(_, row)| row).collect();
         }
         _ => rows.sort_by(cmp_title_sort),
     }
@@ -196,6 +205,7 @@ impl Runtime {
                 .filter(|candidate| {
                     !candidate.smart
                         && self.section(&candidate.section).is_some()
+                        && self.section_granted(&candidate.section)
                         && candidate.tag_name().eq_ignore_ascii_case(&own_tag)
                         && (candidate.id == own.id || candidate.section != row_section)
                 })
