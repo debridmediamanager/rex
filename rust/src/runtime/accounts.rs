@@ -21,7 +21,7 @@ use super::*;
 pub(crate) const OWNER: i64 = 1;
 
 /// The fields a real PMS keeps per account and item (`metadata_item_settings`).
-const VIEW_FIELDS: [&str; 7] = [
+pub(super) const VIEW_FIELDS: [&str; 7] = [
     "viewCount",
     "viewOffset",
     "lastViewedAt",
@@ -363,6 +363,15 @@ impl Runtime {
                     None => passes(row, &self.viewer.filter_television) && self.local_share_passes(row, "filterTelevision"),
                 }
             }
+            Some("clip") => row
+                .get("_parentRatingKey")
+                .map(string_value)
+                .and_then(|key| self.catalog.get(&key))
+                .is_some_and(|parent| {
+                    parent.get("type").and_then(Value::as_str) != Some("clip")
+                        && parent.get("deletedAt").is_none()
+                        && self.visible(parent)
+                }),
             _ => true,
         }
     }

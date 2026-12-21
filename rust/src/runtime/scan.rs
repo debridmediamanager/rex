@@ -929,15 +929,7 @@ impl Runtime {
         object.insert("_librarySectionID".to_string(), parent.get("librarySectionID").cloned().unwrap_or(Value::Null));
         let key = key_of(&clip)?;
         self.catalog.add(clip);
-        // The parent's `primaryExtraKey` is its lowest-index trailer's key (`clip_extras`).
-        let trailer = self
-            .extras_of(parent_key)
-            .into_iter()
-            .find(|row| row.get("extraType").and_then(Field::as_i64) == Some(1))
-            .and_then(|row| row.get("key").cloned());
-        if let (Some(trailer), Some(row)) = (trailer, self.catalog.get_mut(parent_key).and_then(Value::as_object_mut)) {
-            row.insert("primaryExtraKey".to_string(), trailer);
-        }
+        self.refresh_primary_extra(parent_key);
         self.dirty = true;
         info!("FEED {file} is an extra of {parent_key}: clip {key}, extraType {extra_type}");
         Some(key)

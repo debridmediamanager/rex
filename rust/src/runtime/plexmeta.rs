@@ -49,6 +49,25 @@ fn stamped(incomplete: bool, mut answer: Value) -> Value {
     answer
 }
 
+/// Extract an `/extras` list only when every page reported by `totalSize` arrived.
+/// An answer with no `MediaContainer`, or a `Metadata` that is no list, is no answer: taken as
+/// an empty one, it would remove every agent clip the title has.
+fn complete_extras(answer: &Value) -> Option<Vec<Value>> {
+    let container = answer.get("MediaContainer").filter(|container| container.is_object())?;
+    // A count it carries must be a number, and as many rows as it names must be there: an answer
+    // saying one and listing none is cut short, not empty.
+    let count = |name: &str| match container.get(name) {
+        None => Some(0),
+        Some(value) => value.as_u64().map(|count| count as usize),
+    };
+    let claimed = count("totalSize")?.max(count("size")?);
+    let rows = match container.get("Metadata") {
+        None => Vec::new(),
+        Some(rows) => rows.as_array()?.clone(),
+    };
+    (rows.len() >= claimed && rows.iter().all(Value::is_object)).then_some(rows)
+}
+
 /// A library's language as a PMS hands it to Plex's agent: the tag and the country its region names
 /// (de-DE DE, pt-BR BR, as en-US is US in both captures). A library with none is en-US, as its
 /// section answers it; a bare tag (`de`, set by hand: Add Library offers only regional ones,
@@ -253,6 +272,28 @@ impl PlexMeta {
         Some(Some((title, changed)))
     }
 
+    /// Agent extras (`GET /library/metadata/{id}/extras`); `fresh` uses plexlab's refresh query.
+    pub(super) fn extras(&self, language: &str, id: &str, fresh: bool, timeout: Duration) -> Option<Vec<Value>> {
+        let base = format!("/library/metadata/{id}/extras");
+        let key = keyed(language, cache_key("GET", &base, None));
+        if !fresh {
+            if let Some(hit) = self.cache.get(&key).filter(|hit| !expired(incomplete("GET", hit), hit)) {
+                return complete_extras(&hit);
+            }
+        }
+        let path = if fresh {
+            format!("{base}?updating=1&X-Plex-Container-Size=50&X-Plex-Container-Start=0")
+        } else {
+            base
+        };
+        let answer = self.call_within(language, "GET", &path, None, fresh, false, timeout)?;
+        let rows = complete_extras(&answer)?;
+        if fresh || !expired(incomplete("GET", &answer), &answer) {
+            self.cache.put(&key, &answer);
+        }
+        Some(rows)
+    }
+
     /// What `fetch` reads of a show's theme music at the url the agent signs for it now
     /// (`metadata::unsigned`): the one that last answered, else a new one asked for. One that
     /// fails is not asked for again for ten minutes, as the agent may be down or have none.
@@ -277,6 +318,10 @@ impl PlexMeta {
 
     /// `keep`: the answer is kept under its request's key (`title_now` keeps each title it holds itself).
     fn call(&self, language: &str, method: &str, path: &str, body: Option<&Value>, fresh: bool, keep: bool) -> Option<Value> {
+        self.call_within(language, method, path, body, fresh, keep, Duration::from_secs(25))
+    }
+
+    fn call_within(&self, language: &str, method: &str, path: &str, body: Option<&Value>, fresh: bool, keep: bool, timeout: Duration) -> Option<Value> {
         let key = keyed(language, cache_key(method, path, body));
         let (asked, localised_headers) = localised(method, path, language);
         let incomplete = |answer: &Value| incomplete(method, answer);
@@ -306,8 +351,14 @@ impl PlexMeta {
             headers
         };
         let payload = body.map(Value::to_string).unwrap_or_default();
+        let paged_query = asked.contains("X-Plex-Container-Start=0");
         let page = |start: usize| {
             let mut headers = headers.clone();
+            let page_path = if paged_query && start > 0 {
+                asked.replacen("X-Plex-Container-Start=0", &format!("X-Plex-Container-Start={start}"), 1)
+            } else {
+                asked.clone()
+            };
             // A path naming its own query (a music match, an album with its children) is asked as
             // plexav's PMS asked it, unpaged (its outbound capture, 2026-10-31).
             if method == "GET" && !path.contains('?') {
@@ -317,10 +368,10 @@ impl PlexMeta {
             }
             upstream::fetch(
                 method,
-                &super::plextv::plextv_url(&format!("{PROVIDER}{asked}")),
+                &super::plextv::plextv_url(&format!("{PROVIDER}{page_path}")),
                 &headers,
                 payload.as_bytes(),
-                Duration::from_secs(25),
+                timeout,
             )
             .ok()
             .filter(|(status, _, _)| (200..300).contains(status))
@@ -331,7 +382,7 @@ impl PlexMeta {
         // episodes in pages of 50, Animaniacs' 160, 2026-10-23, `tests/fixtures/provider/feed_episodes_1023.json`):
         // one page left every episode past the 50th unmatched. A page that cannot be read leaves
         // the answer as the earlier ones made it.
-        if method == "GET" {
+        if method == "GET" && (!path.contains('?') || paged_query) {
             while let Some(container) = fetched.as_mut().and_then(|answer| answer.get_mut("MediaContainer")) {
                 let total = container.get("totalSize").and_then(Value::as_u64).unwrap_or(0) as usize;
                 let have = container.get("Metadata").and_then(Value::as_array).map_or(0, Vec::len);
@@ -392,6 +443,18 @@ pub(crate) fn relink(items: &mut [Value], catalog: &Path, client: String, name: 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_extras_answer_with_no_container_is_no_answer() {
+        assert_eq!(super::complete_extras(&serde_json::json!({})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"Metadata": {}}})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"size": 0, "totalSize": 0}})), Some(vec![]));
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"totalSize": 2, "Metadata": [{}]}})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"size": 1}})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"totalSize": "x", "Metadata": []}})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"size": 1, "Metadata": ["x"]}})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"size": 1, "totalSize": 1, "Metadata": [{"a": 1}]}})).map(|rows| rows.len()), Some(1));
+    }
+
     use super::*;
 
     #[test]

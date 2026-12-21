@@ -32,6 +32,7 @@ use serde_json::Value;
 pub const FIELDS: &[&str] = &[
     "_collections",
     "_described",
+    "_extrasFetched",
     "_librarySectionID",
     "_matched",
     "_parentRatingKey",

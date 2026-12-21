@@ -69,7 +69,9 @@ def recorded(refresh, item):
 
 
 ANSWERS = {FILM: recorded(FILM_R, FILM)["response"], SHOW: recorded(SHOW_R, SHOW)["response"],
-           SEASON: recorded(SHOW_R, SEASON)["response"]}
+           SEASON: recorded(SHOW_R, SEASON)["response"],
+           FILM + "/extras": next(e["response"] for e in FILM_R["outbound"] if e["path"].endswith("/extras")),
+           SHOW + "/extras": next(e["response"] for e in SHOW_R["outbound"] if e["path"].endswith("/extras"))}
 
 
 class Agent(http.server.ThreadingHTTPServer):
@@ -87,16 +89,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         found = {"MediaContainer": {"size": 0}}
         status = 200
         if url.path.startswith("/metadata.provider.plex.tv/library/metadata/"):
-            item = url.path.rsplit("/", 1)[1]
+            rest = url.path.split("/metadata.provider.plex.tv/library/metadata/", 1)[1]
             self.server.asked.append((self.command, url.path.split("/metadata.provider.plex.tv", 1)[1],
                                       [list(pair) for pair in urllib.parse.parse_qsl(url.query, keep_blank_values=True)]))
             time.sleep(self.server.delay)
             if self.server.down:
                 status = 503
-            elif self.command == "GET" and item in (SEASON, OLD_SEASON):
-                found = json.loads(json.dumps(self.server.answers[SEASON]).replace(SEASON, item))
-            elif self.command == "GET" and item in self.server.answers:
-                found = self.server.answers[item]
+            elif self.command == "GET" and rest in (SEASON, OLD_SEASON):
+                found = json.loads(json.dumps(self.server.answers[SEASON]).replace(SEASON, rest))
+            elif self.command == "GET" and rest in self.server.answers:
+                found = self.server.answers[rest]
         out = json.dumps(found).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -201,10 +203,10 @@ def main():
         early = frames(server, mark)
         wait(lambda: len(frames(server, mark)) >= 7, 10)
         agent.delay = 0
-        want = recorded(FILM_R, FILM)
+        want = [("GET", e["path"], e["query"]) for e in FILM_R["outbound"]]
         sent = agent.asked[asked:]
-        check("(a) a film's refresh asks the agent's item once, with plexlab's query (its /extras rex takes nothing from)",
-              status == 200 and sent == [("GET", want["path"], want["query"])], (sent, want["path"], want["query"]))
+        check("(a) a film's refresh asks the agent's item and its /extras, with plexlab's exact queries",
+              status == 200 and sent == want, (sent, want))
         after = row(server, film)
         check("(a) its first moves updatedAt to the PUT's second, as plexlab saved Big Buck Bunny on 2026-11-25",
               at <= int(after.get("updatedAt") or 0) <= at + 1 and after.get("updatedAt") != before.get("updatedAt"),
@@ -222,7 +224,7 @@ def main():
         wait(lambda: len(frames(server, mark)) >= 7, 10)
         after = row(server, film)
         check("(b) the same answer again moves nothing, as Big Buck Bunny's on 2026-11-26 23:19",
-              len(agent.asked) == asked + 1 and after.get("updatedAt") == before.get("updatedAt") and paths(after) == paths(before),
+              len(agent.asked) == asked + 2 and after.get("updatedAt") == before.get("updatedAt") and paths(after) == paths(before),
               (before.get("updatedAt"), after.get("updatedAt"), paths(before), paths(after)))
         check("(b) and still sends its frames", frames(server, mark) == plexlab_frames(FILM_R), frames(server, mark))
 
@@ -258,15 +260,15 @@ def main():
         # -- (d) a show's refresh ---------------------------------------------------------------
         rows_before = {key: row(server, key) for key in (show, season, episode)}
         status, asked, at = refresh(server, agent, show)
-        wait(lambda: len(agent.asked) >= asked + 2, 10)
+        wait(lambda: len(agent.asked) >= asked + 3, 10)
         time.sleep(1.5)
         sent = [(method, path.replace(OLD_SEASON, SEASON), query) for method, path, query in agent.asked[asked:]]
-        show_ask, season_ask = (("GET", e["path"], e["query"]) for e in SHOW_R["outbound"] if not e["path"].endswith("/extras"))
+        show_ask, extras_ask, season_ask = (("GET", e["path"], e["query"]) for e in SHOW_R["outbound"])
         # Each season rex holds, in its order: the special's, which the agent answers nothing for here, and Season 1.
-        want = [show_ask] + [("GET", "/library/metadata/" + r["guid"].rsplit("/", 1)[1].replace(OLD_SEASON, SEASON), season_ask[2])
+        want = [show_ask, extras_ask] + [("GET", "/library/metadata/" + r["guid"].rsplit("/", 1)[1].replace(OLD_SEASON, SEASON), season_ask[2])
                              for r in (server.rows("/library/metadata/%s/children?includeGuids=1" % show) or [])]
-        check("(d) a show's refresh asks the show, then each season, plexlab's queries, nothing else",
-              len(want) == 3 and sent == want, (sent, want))
+        check("(d) a show's refresh asks the show, its /extras, then each season, plexlab's queries, nothing else",
+              len(want) == 4 and sent == want, (sent, want))
         rows_after = {key: row(server, key) for key in (show, season, episode)}
         moved = {key: rows_after[key].get("updatedAt") != rows_before[key].get("updatedAt") for key in rows_before}
         check("(d) the show moves, its season and episode (the answer just given) do not, as plexlab's 6, 7 and 8",

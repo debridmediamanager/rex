@@ -640,8 +640,12 @@ impl Runtime {
         let keys = self.section_row_refs(section_id).iter().filter_map(key_of).collect::<Vec<_>>();
         if force {
             for key in &keys {
+                if self.plex.is_some() {
+                    self.invalidate_agent_extras(key);
+                }
                 self.push_refresh_events(key);
             }
+            self.save_if_dirty();
         }
         info!(
             "SECTION refresh {section_id} force={} -> {} row(s)",

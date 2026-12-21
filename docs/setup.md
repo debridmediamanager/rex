@@ -669,7 +669,7 @@ eligibility, still apply. Music, photos and Live TV come from sources that send 
 | Audio enhancement | Normalize Loudness and Boost Dialog ([Transcoding](#transcoding)) |
 | Remote limits | Per-user stream counts and upload bandwidth limits, measured on the real connection |
 | Sharing and webhooks | Rating and label filters and Downloads permission per share, and webhooks ([Local owner controls](#local-owner-controls)) |
-| Cinema trailers and pre-rolls | Trailers your sources supply, and pre-rolls (below). No online trailer catalog |
+| Cinema trailers and pre-rolls | Trailers your sources supply, pre-rolls (below), and Plex's agent-hosted IVA extras when claimed (a Plex Pass extra on PMS) |
 | Music | A source's tracks as artists and albums, named by Plex from their MusicBrainz release, played in Plexamp, Plex Web and Plex for Android with lyrics and loudness when the source sends them. Audiobooks too, with their chapters: turn on **Store track progress** in the library's Advanced settings for a player to resume where it stopped |
 | Live TV | A source's live channels and guide in Plex Web's and Plex for Android's Live TV: What's On, the guide, search and watching a channel |
 | Photos | A source's pictures as albums of its folders (a comic book is one), browsed, viewed and played as a slideshow in Plex Web. Plex for Android lists no photo library, a real Plex server's either, and Plezy lists them but opens none |

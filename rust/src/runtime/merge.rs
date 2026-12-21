@@ -38,6 +38,7 @@ impl Runtime {
         for child in children {
             self.retire_row(&child);
         }
+        self.remove_clips(key, false);
         self.catalog.remove(key);
         self.forget_row(key);
     }
@@ -151,6 +152,7 @@ impl Runtime {
                     // Media. A minted `local://<new key>` lost its identity in every
                     // `includeGuids` listing.
                 }
+                super::agent_extras::forget_extras(&mut clone);
                 self.catalog.add(clone.clone());
                 self.deleted.remove(&new_key);
                 for collection in self.collections.values_mut() {
