@@ -498,6 +498,43 @@ def guard(port, scratch, live_key, file_key, interlaced_live, interlaced_file, l
                 check("%s / %s: the %s's picture comes out deinterlaced" % (name, protocol, kind),
                       field_order(path) == "progressive", field_order(path))
             get(port, "/video/:/transcode/universal/stop", [("session", session)])
+    # A cast (mrapierre, rex#21): the TV it lands on is the client and asks `protocol=http` for a
+    # source's live channel, under a profile whose only streaming target is HLS. Every queued item
+    # was refused, "No conversion profile found for protocol http"; it converts over HLS now. A
+    # profile with an http target keeps its Matroska stream, and a file asked over http by a
+    # profile with none is refused as plexlab refuses it (`protocol_wildcard_s1434.json`).
+    for name in ("Android", "tvOS", "Samsung"):
+        if name not in PROFILES:
+            continue
+        for protocol in ("http", "hls,http"):
+            session = "cast-%s-%s" % (re.sub(r"\W", "", name), re.sub(r"\W", "", protocol))
+            container = decide(port, profile_query(name, protocol, live_key, session))
+            media = container.get("Metadata", [{}])[0].get("Media", [{}])[0]
+            check("%s casting %s on a live channel converts over HLS" % (name, protocol),
+                  container.get("generalDecisionCode") == 1001 and media.get("protocol") == "hls",
+                  "%s %s %s" % (container.get("generalDecisionCode"), media.get("protocol"), container.get("transcodeDecisionText")))
+            if protocol == "http" and container.get("generalDecisionCode") == 1001:
+                ok, path = segment_bytes(port, "hls", profile_query(name, protocol, live_key, session), session, scratch, "cast-%s" % session)
+                check("%s casting http on a live channel: its HLS segment decodes" % name, ok and decodes(path), "%d bytes" % os.path.getsize(path))
+            get(port, "/video/:/transcode/universal/stop", [("session", session)])
+    file_answer = decide(port, profile_query("Android", "http", file_key, "cast-file", maxVideoBitrate="1000", videoResolution="640x360"))
+    check("Android asking http for a file is still refused, as plexlab refuses it",
+          file_answer.get("transcodeDecisionCode") == 4005, str(file_answer.get("transcodeDecisionCode")))
+    # A list on a live channel is its first entry the profile converts on: Roku has both.
+    for protocol, wanted in (("http,hls", None), ("hls,http", "hls")):
+        container = decide(port, profile_query("Roku", protocol, live_key, "cast-roku-%s" % protocol.replace(",", "")))
+        media = container.get("Metadata", [{}])[0].get("Media", [{}])[0]
+        check("Roku asking %s on a live channel takes its first entry" % protocol,
+              container.get("generalDecisionCode") == 1001 and media.get("protocol") in ((None, "http") if wanted is None else (wanted,)),
+              "%s %s %s" % (container.get("generalDecisionCode"), media.get("protocol"), media.get("container")))
+    for name in ("Chromecast", "Plex Desktop", "Roku"):
+        if name not in PROFILES:
+            continue
+        container = decide(port, profile_query(name, "http", live_key, "cast-keep-%s" % re.sub(r"\W", "", name)))
+        media = container.get("Metadata", [{}])[0].get("Media", [{}])[0]
+        check("%s asking http on a live channel keeps its Matroska stream" % name,
+              container.get("generalDecisionCode") == 1001 and media.get("protocol") in (None, "http") and media.get("container") in ("mkv", "matroska"),
+              "%s %s %s" % (container.get("generalDecisionCode"), media.get("protocol"), media.get("container")))
     # Plex Web's own requests: its Chrome profile names no streaming target, which the request
     # adds (`X-Plex-Client-Profile-Extra`), so no profile above is Plex Web on Chrome.
     for label, query_of, protocol in (("Plex Web 4.160 (Chrome)", nt.plex_web_query, "hls"),
