@@ -185,6 +185,9 @@ impl Runtime {
             return Vec::new();
         }
         own_collections.sort_by_key(|collection| collection.id.parse::<i64>().unwrap_or(i64::MAX));
+        // The other libraries' shelves were measured for films and shows only; a season's or an
+        // episode's collection keeps the one shelf of its own library it always had.
+        let film_or_show = matches!(row.get("type").and_then(Value::as_str), Some("movie" | "show"));
         let mut hubs = Vec::new();
         let mut seen_ids = HashSet::new();
         let mut per_section: HashMap<&str, usize> = HashMap::new();
@@ -197,7 +200,7 @@ impl Runtime {
                     !candidate.smart
                         && self.section(&candidate.section).is_some()
                         && candidate.tag_name().eq_ignore_ascii_case(&own_tag)
-                        && (candidate.id == own.id || candidate.section != row_section)
+                        && (candidate.id == own.id || (candidate.section != row_section && film_or_show))
                 })
                 .collect::<Vec<_>>();
             matched.sort_by_key(|candidate| {

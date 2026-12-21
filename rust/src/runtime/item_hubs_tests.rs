@@ -693,3 +693,45 @@ fn a_pinned_collection_named_like_a_related_shelf_keeps_its_name() {
     assert_eq!(doc["Hub"][0]["title"], "More with Ada");
     assert_ne!(doc["Hub"][1]["title"], "More with Ada");
 }
+
+#[test]
+fn an_episodes_collection_gets_no_other_librarys_shelf_a_shows_does() {
+    let items = vec![
+        movie_row("1", 1, "Movie One", 2020, &[], &[], &["Action"]),
+        show_row("201", 2, "Show One", 2022, "", &[], &["Action"]),
+    ];
+    let (mut runtime, dir) = load_runtime(
+        json!([
+            {"key": "1", "type": "movie", "title": "Movies", "uuid": "m-1"},
+            {"key": "2", "type": "show", "title": "TV Shows", "uuid": "s-2"},
+        ]),
+        items,
+    );
+    let collection = |id: &str, section: &str, subtype: &str, items: &[&str]| Collection {
+        id: id.to_string(),
+        section: section.to_string(),
+        title: "Franchise".to_string(),
+        tag: "Franchise".to_string(),
+        subtype: subtype.to_string(),
+        smart: false,
+        uri: String::new(),
+        items: items.iter().map(|key| key.to_string()).collect::<Vec<_>>().into(),
+        prefs: HashMap::new(),
+        extra: Map::new(),
+    };
+    runtime.collections.insert("900".to_string(), collection("900", "1", "movie", &["1"]));
+    runtime.collections.insert("901".to_string(), collection("901", "2", "show", &["201", "301"]));
+    let ids = |runtime: &Runtime, row: &Value| {
+        runtime
+            .related_hubs(row, &HashMap::new(), true)
+            .iter()
+            .filter_map(|hub| hub["hubIdentifier"].as_str().map(str::to_string))
+            .collect::<Vec<_>>()
+    };
+    let show = runtime.catalog.get("201").unwrap().clone();
+    assert!(ids(&runtime, &show).contains(&"collection.related.1.1".to_string()));
+    let episode = json!({"ratingKey": "301", "key": "/library/metadata/301", "type": "episode", "title": "Pilot",
+                         "librarySectionID": 2, "grandparentRatingKey": "201"});
+    assert!(!ids(&runtime, &episode).iter().any(|id| id == "collection.related.1.1"));
+    let _ = fs::remove_dir_all(dir);
+}
