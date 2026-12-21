@@ -17034,8 +17034,26 @@ may have been the one that created the record, as the probe PMS's first was 422 
 record then read `address="<home IP>" port="32452" host="<home IP>"`, `/api/servers` and
 `/pms/servers.xml` listed it, and `/myplex/account` answered `mappingState="mapped"` with the address
 and port. `/api/v2/resources` gained one connection plex.tv made of the record,
-`http://<home IP>:32452` (`local=false`), after rex's LAN and rex-direct ones, as a mapped PMS's
-lists `http://<public>:<port>`: rex answers plain HTTP on that port too. Every rex-direct user gets
-that connection, port forwarded or not; no client was tested against it. The connectivity verdict
-stayed `reachability 0` (nothing forwarded on the test host). Whether Trakt then syncs
-is not verified: it needs Trakt VIP and a Plex account linked to the server.
+`http://<home IP>:32452` (`local=false`), after rex's LAN and rex-direct ones. It is not what a
+mapped PMS gets: the probe PMS's `http://<public>:<port>` was listed as
+`https://<ip-dashed>.<hash>.plex.direct:32451`, a name under Plex's certificate rex does not hold,
+so rex's stays plain http. rex answers plain HTTP on that port too. The status is no signal of
+the mapping: plex.tv answered rex's unmapped record 201 too once it existed (below).
+
+Clients, same day: Plex Web 4.163 in the Windows lab Chrome, signed in to the lab account, on the
+test host's rex with the nightly (no mapping) and then the fix (the http connection listed): both
+times it tried only the https connections (rex-direct's name and its `lan.` name), at the same
+times (about 1.5, 7.5, 12, 19 and 28 s after load), and never asked the plain one, so no token went
+over http and nothing was slower. Neither connected there: no port is forwarded to the test host,
+and Chrome's Local Network Access check refuses the `lan.` name from app.plex.tv. No native client
+was tried (the lab devices are signed in to other accounts), nor a client off the LAN through a
+forwarded port.
+
+On a public VPS (a Hetzner cloud VM, the same claimed identity moved there) plex.tv already made
+the nightly's unmapped record `address="<VM IP>" port="32400"` and listed `http://<VM IP>:32400`
+in the device's connections: rex sends `localAddresses=""` there and plex.tv fills the address
+from the request, with PMS's default port, which rex was not on. The fix's record read port 32452,
+and plex.tv's connectivity check answered `reachability 1` (the nightly's got no verdict in two
+minutes). That VM's server was never listed in `/api/v2/resources` under either build (moved back
+to the test host it was listed at once), so no client was tried there. Whether Trakt then syncs is
+not verified: it needs Trakt VIP and a Plex account linked to the server.
