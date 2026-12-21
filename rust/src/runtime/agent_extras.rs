@@ -15,10 +15,24 @@ pub(super) fn is_trailer(row: &Value) -> bool {
         == Some(1)
 }
 
+/// The url an agent clip's Part plays from: only one this module stored (`_ivaAsset`), and only
+/// on IVA's own host, since the transcoder hands it to FFmpeg and the route redirects to it.
 pub(super) fn part_external_url(part: &Value) -> Option<&str> {
-    part.get("_url")
-        .and_then(Value::as_str)
-        .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
+    part.get("_ivaAsset")?;
+    part.get("_url").and_then(Value::as_str).filter(|url| iva_host(url))
+}
+
+/// Measured on plexlab (1.43.4, 2026-12-21): PMS answers every `/services/iva/assets/{id}/video.mp4`
+/// with a 302 to `https://video.internetvideoarchive.net/video.mp4?...`, and the agent's `/extras`
+/// answer names the same host. Any other url in an agent answer is not played or redirected to.
+fn iva_host(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.contains(['@', ':']) {
+        return false;
+    }
+    let host = host.to_ascii_lowercase();
+    host == "internetvideoarchive.net" || host.ends_with(".internetvideoarchive.net")
 }
 
 /// No Content-Type on 302 (cycle 16); `wire::envelope` adds standard and CORS headers.
@@ -96,7 +110,7 @@ fn agent_media_url(media: &Value) -> Option<&str> {
         .get("url")
         .or_else(|| media.pointer("/Part/0/url"))
         .and_then(Value::as_str)
-        .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
+        .filter(|url| iva_host(url))
 }
 
 fn build_streams(agent_part: Option<&Value>, rating: i64, media_index: usize) -> Vec<Value> {
@@ -794,6 +808,30 @@ mod tests {
         assert!(runtime.remove_clips("1", true));
         assert_eq!(runtime.catalog.get("1").unwrap()["primaryExtraKey"], json!("/library/metadata/998"));
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_url_off_ivas_host_is_never_stored_played_or_redirected_to() {
+        let (mut runtime, dir) = test_runtime("iva-host");
+        let mut agent_extras = recorded_film_extras();
+        for url in [
+            "http://video.internetvideoarchive.net/video.mp4?publishedid=481939&fmt=4",
+            "https://169.254.169.254/video.mp4?publishedid=481939&fmt=4",
+            "https://internetvideoarchive.net.example/video.mp4?publishedid=481939",
+            "https://video.internetvideoarchive.net@10.0.0.1/video.mp4?publishedid=481939",
+            "https://video.internetvideoarchive.net:8443/video.mp4?publishedid=481939",
+        ] {
+            agent_extras[0]["Media"][0]["url"] = json!(url);
+            runtime.sync_agent_extras("1", &agent_extras);
+            assert!(runtime.extras_of("1").is_empty(), "{url} made a clip");
+        }
+        // The one the agent answered, on IVA's host, is kept.
+        assert!(runtime.sync_agent_extras("1", &recorded_film_extras()));
+        assert_eq!(runtime.extras_of("1").len(), 1);
+        // A Part not made from an agent answer has no url to play, whatever it carries.
+        assert!(part_external_url(&json!({"_url": "https://video.internetvideoarchive.net/video.mp4"})).is_none());
+        assert!(part_external_url(&json!({"_ivaAsset": "1", "_url": "https://10.0.0.1/video.mp4"})).is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 
