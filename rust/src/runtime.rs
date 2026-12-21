@@ -11958,10 +11958,24 @@ impl Runtime {
                 std::borrow::Cow::Owned(decision::with_extra(profile, extra))
             }
         });
+        // Asked of the Part the decision is for (`partIndex`, the first when out of range, as
+        // `selected_for_engine` below picks it): a file after a source's playlist is a file.
+        let part_for_protocol = {
+            let index = part_raw
+                .parse::<usize>()
+                .ok()
+                .filter(|index| part_raw.bytes().all(|b| b.is_ascii_digit()) && *index < parts.len())
+                .unwrap_or(0);
+            let mut media = selected_media.clone();
+            if let (Some(object), Some(part)) = (media.as_object_mut(), parts.get(index).cloned()) {
+                object.insert("Part".to_string(), Value::Array(vec![part]));
+            }
+            media
+        };
         let protocol = decision::effective_protocol(
             effective_profile.as_deref(),
             protocol,
-            Some(&selected_media),
+            Some(&part_for_protocol),
         );
         let session = query
             .get("X-Plex-Session-Identifier")
