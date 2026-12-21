@@ -1606,6 +1606,9 @@ pub(crate) struct Transcoder {
     /// Numbers each start's directory: a session started again on its id never shares the
     /// directory the FFmpeg it replaces may still write into while it is killed.
     starts: std::sync::atomic::AtomicU64,
+    /// The fontconfig file every FFmpeg is started with (`provide_fonts`): the host's fonts and
+    /// rex's own, so text drawn into the picture has a font on a host that has none.
+    fonts: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for Transcoder {
@@ -2015,7 +2018,7 @@ pub(crate) fn serve_stream<S: Write>(stream: &mut S, response: &Response, plan: 
         if let Ok(mut last) = last_bytes.lock() {
             *last = Instant::now();
         }
-        let mut command = Command::new(&transcoder.ffmpeg);
+        let mut command = transcoder.command();
         command.args(ffmpeg_args(&plan, path, &hardware, offset, &session.dir)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = match spawn_tied(command) {
             Ok(child) => child,
@@ -2236,6 +2239,16 @@ impl Transcoder {
         &self.ffmpeg
     }
 
+    /// An FFmpeg command with rex's fontconfig file (`provide_fonts`), for every run that may
+    /// draw text into the picture.
+    pub(super) fn command(&self) -> Command {
+        let mut command = Command::new(&self.ffmpeg);
+        if let Some(fonts) = &self.fonts {
+            command.env("FONTCONFIG_FILE", fonts);
+        }
+        command
+    }
+
     /// `REX_TRANSCODER` (an FFmpeg binary, `off`, or unset to look for one: `find_ffmpeg`), `REX_TRANSCODE_DIR` (default: the system temp
     /// directory's `rex-transcode-<port>`, one per server, since a start clears it),
     /// `REX_TRANSCODE_HW` (`auto`, `vaapi`, `cuda`, `mediacodec`, `none`) and `REX_TRANSCODE_DEVICE`
@@ -2265,8 +2278,10 @@ impl Transcoder {
             error!("transcoder off: cannot create {}: {error}", root.display());
             return None;
         }
+        let fonts = provide_fonts(&root);
         let transcoder = Arc::new(Self {
             ffmpeg,
+            fonts,
             root,
             hardware: Mutex::new(Hardware::software()),
             sessions: Mutex::new(HashMap::new()),
@@ -2327,7 +2342,7 @@ impl Transcoder {
     }
 
     fn quiet(&self, args: &[String]) -> bool {
-        let Ok(mut child) = Command::new(&self.ffmpeg).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return false };
+        let Ok(mut child) = self.command().args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return false };
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             match child.try_wait() {
@@ -2483,7 +2498,7 @@ impl Transcoder {
     fn nvenc_name(&self) -> Option<String> {
         let log = self.root.join("probe-nvenc-gpus.log");
         let file = std::fs::File::create(&log).ok()?;
-        let mut child = Command::new(&self.ffmpeg)
+        let mut child = self.command()
             .args(["-hide_banner", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=10", "-frames:v", "1", "-c:v", "h264_nvenc", "-gpu", "list", "-f", "null", "-"])
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(file).spawn().ok()?;
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -2580,7 +2595,7 @@ impl Transcoder {
                 if let Some(vobsub) = &plan.vobsub {
                     vobsub.write(&dir, plan.auth.as_deref())?;
                 }
-                let mut command = Command::new(&self.ffmpeg);
+                let mut command = self.command();
                 command.args(ffmpeg_args(plan, path, &hardware, 0, &dir)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
                 let mut child = spawn_tied(command).map_err(|error| format!("cannot start transcoder: {error}"))?;
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -2932,7 +2947,7 @@ impl Transcoder {
                 }
             }
         }
-        let mut command = Command::new(&self.ffmpeg);
+        let mut command = self.command();
         command.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = match spawn_tied(command) {
             Ok(child) => child,
@@ -3567,6 +3582,58 @@ fn find_ffmpeg(configured: Option<&str>, places: &[PathBuf], path: Option<std::f
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     places.iter().find(|place| place.is_file()).cloned()
         .or_else(|| std::env::split_paths(&path?).map(|dir| dir.join(name)).find(|candidate| candidate.is_file()))
+}
+
+/// The font rex carries, DejaVu Sans (`data/DejaVuSans.ttf`, its licence beside it).
+const FONT: &str = "DejaVuSans.ttf";
+
+/// Give FFmpeg's `subtitles` filter a font wherever rex runs (rex#23). libass finds fonts
+/// through fontconfig, and a host with none -- a minimal Debian or Ubuntu, an LXC template, with
+/// the portable jellyfin-ffmpeg docs/setup.md gives "any other Linux" -- burns every subtitle as
+/// nothing at all: FFmpeg says "Failed to load fontconfig fonts!" and "fontselect: failed to
+/// find any fallback", and the picture plays on without a line (measured on Debian 12 with
+/// jellyfin-ffmpeg 8.1.3's portable build, findings "Subtitles burned with no font"). A real
+/// PMS carries its own fonts for the same reason (`Resources/Fonts`, Noto). rex writes its font
+/// and a fontconfig file that keeps the host's own configuration and fonts first, and starts
+/// FFmpeg with `FONTCONFIG_FILE` naming it; one the person set is left alone. Linux only:
+/// Windows and macOS always have fonts, and a file of ours would hide theirs from the portable
+/// builds there.
+fn provide_fonts(root: &std::path::Path) -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") || std::env::var_os("FONTCONFIG_FILE").is_some() {
+        return None;
+    }
+    let dir = root.join("fonts");
+    let written = (|| {
+        std::fs::create_dir_all(&dir).ok()?;
+        // Absolute: fontconfig looks a relative FONTCONFIG_FILE up on its own search path
+        // (a relative `REX_TRANSCODE_DIR`).
+        let dir = std::fs::canonicalize(&dir).ok()?;
+        std::fs::write(dir.join(FONT), super::sidecar_bytes(FONT)?).ok()?;
+        let conf = dir.join("fonts.conf");
+        std::fs::write(&conf, fontconfig_file(&dir, true)).ok()?;
+        Some(conf)
+    })();
+    if written.is_none() {
+        warning!("transcoder: cannot write its font to {}: a host with no fonts burns subtitles as nothing", dir.display());
+    }
+    written
+}
+
+/// rex's fontconfig file: the host's configuration when it has one (its directories, rules and
+/// cache), the usual font directories when it has none, and rex's own font after them. `host`
+/// false leaves the host out: a fontless host, for the tests.
+fn fontconfig_file(dir: &std::path::Path, host: bool) -> String {
+    let escape = |path: &std::path::Path| path.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let host = if host {
+        "  <include ignore_missing=\"yes\">/etc/fonts/fonts.conf</include>\n  <dir>/usr/share/fonts</dir>\n  <dir>/usr/local/share/fonts</dir>\n"
+    } else {
+        ""
+    };
+    format!(
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n<fontconfig>\n{host}  <dir>{}</dir>\n  <cachedir>{}</cachedir>\n</fontconfig>\n",
+        escape(dir),
+        escape(&dir.join("cache")),
+    )
 }
 
 fn kill_leftovers(root: &std::path::Path) {
@@ -5295,6 +5362,72 @@ mod tests {
         assert!(!hdr_stream(&json!({"streamType": 1, "bitDepth": 10, "colorTrc": "bt709", "colorSpace": "bt2020nc"})));
     }
 
+    /// rex's font and fontconfig file (`provide_fonts`, rex#23): the font is the one in `data/`,
+    /// and the file keeps the host's configuration and font directories before rex's own.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_transcoder_writes_its_font_and_a_fontconfig_file_keeping_the_hosts() {
+        if std::env::var_os("FONTCONFIG_FILE").is_some() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("rex-fonts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let conf = provide_fonts(&root).expect("a fontconfig file");
+        assert_eq!(std::fs::read(root.join("fonts").join(FONT)).unwrap(), include_bytes!("../../../data/DejaVuSans.ttf"));
+        let text = std::fs::read_to_string(&conf).unwrap();
+        let host = text.find("<include ignore_missing=\"yes\">/etc/fonts/fonts.conf</include>").expect(&text);
+        let own = text.find(&format!("<dir>{}</dir>", root.join("fonts").display())).expect(&text);
+        assert!(host < own && text.contains("<dir>/usr/share/fonts</dir>"), "{text}");
+        let transcoder = Transcoder {
+            ffmpeg: PathBuf::from("ffmpeg"), root: root.clone(), hardware: Mutex::new(Hardware::software()),
+            sessions: Mutex::new(HashMap::new()), budgets: Mutex::new(HashMap::new()),
+            starts: std::sync::atomic::AtomicU64::new(0), fonts: Some(conf.clone()),
+        };
+        let command = transcoder.command();
+        assert!(command.get_envs().any(|(name, value)| name == "FONTCONFIG_FILE" && value == Some(conf.as_os_str())));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A host with no fonts burns a subtitle as nothing; rex's font draws it (rex#23). Measured on
+    /// Debian 12 with jellyfin-ffmpeg 8.1.3's portable build: "fontselect: failed to find any
+    /// fallback", and the picture without its line. Here a fontconfig file naming no font stands
+    /// for that host. Run with REX_TEST_FFMPEG naming an FFmpeg with libass:
+    /// `REX_TEST_FFMPEG=/usr/lib/jellyfin-ffmpeg/ffmpeg cargo test fontless -- --ignored`.
+    #[test]
+    #[ignore = "needs REX_TEST_FFMPEG, an FFmpeg with libass"]
+    fn a_fontless_host_burns_a_subtitle_only_with_rexs_font() {
+        let ffmpeg = PathBuf::from(std::env::var_os("REX_TEST_FFMPEG").expect("set REX_TEST_FFMPEG"));
+        let root = std::env::temp_dir().join(format!("rex-fontless-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let fonts = root.join("fonts");
+        std::fs::create_dir_all(&fonts).unwrap();
+        std::fs::write(fonts.join(FONT), include_bytes!("../../../data/DejaVuSans.ttf")).unwrap();
+        let srt = root.join("line.srt");
+        std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:05,000\nMMMMMMMMMMMM\n").unwrap();
+        let none = root.join("none.conf");
+        std::fs::write(&none, format!("<?xml version=\"1.0\"?>\n<fontconfig>\n  <cachedir>{}</cachedir>\n</fontconfig>\n", root.join("cache").display())).unwrap();
+        let ours = root.join("ours.conf");
+        std::fs::write(&ours, fontconfig_file(&fonts, false)).unwrap();
+        // The bright pixels of a black frame with the line burned in.
+        let lit = |conf: &PathBuf| {
+            let transcoder = Transcoder {
+                ffmpeg: ffmpeg.clone(), root: root.clone(), hardware: Mutex::new(Hardware::software()),
+                sessions: Mutex::new(HashMap::new()), budgets: Mutex::new(HashMap::new()),
+                starts: std::sync::atomic::AtomicU64::new(0), fonts: Some(conf.clone()),
+            };
+            let output = transcoder.command()
+                .args(["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=black:s=320x240:d=1", "-vf"])
+                .arg(format!("subtitles=f='{}'", filter_path(&srt.to_string_lossy())))
+                .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+                .stdin(Stdio::null()).stderr(Stdio::null()).output().unwrap();
+            assert_eq!(output.stdout.len(), 320 * 240, "a 320x240 gray frame");
+            output.stdout.iter().filter(|&&luma| luma > 128).count()
+        };
+        assert_eq!(lit(&none), 0, "no font: the line is not drawn");
+        assert!(lit(&ours) > 200, "rex's font draws the line");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_soft_subtitle_is_a_second_output_of_the_same_run_on_the_titles_clock() {
         // The reference's `segments-subs` for Plex Web's SRT (`web_soft_subtitles_s1436.json`):
@@ -5724,7 +5857,7 @@ mod tests {
         let transcoder = Transcoder {
             ffmpeg, root: root.join("ephemeral"), hardware: Mutex::new(Hardware::software()),
             sessions: Mutex::new(HashMap::new()), budgets: Mutex::new(HashMap::new()),
-            starts: std::sync::atomic::AtomicU64::new(0),
+            starts: std::sync::atomic::AtomicU64::new(0), fonts: None,
         };
         let mut p = plan(false, 1000);
         p.url = source.to_string_lossy().into_owned();
@@ -5764,7 +5897,7 @@ mod tests {
         };
         let with = |hardware: Hardware| Some(Arc::new(Transcoder {
             ffmpeg: PathBuf::from("ffmpeg"), root: root.join("transcode"), hardware: Mutex::new(hardware),
-            sessions: Mutex::new(HashMap::new()), budgets: Mutex::new(HashMap::new()), starts: std::sync::atomic::AtomicU64::new(0),
+            sessions: Mutex::new(HashMap::new()), budgets: Mutex::new(HashMap::new()), starts: std::sync::atomic::AtomicU64::new(0), fonts: None,
         }));
         assert_eq!(listed(&mut runtime, "/:/prefs")["enumValues"], ":Auto", "no transcoder");
         runtime.transcoder = with(Hardware::software());

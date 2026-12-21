@@ -88,7 +88,7 @@ real PMS localises per `X-Plex-Language` (`activity_strings.json`, `item_languag
 `media_flags.json`); and three files served at the top of the surface with no token
 (`crossdomain.xml`, `clientaccesspolicy.xml`, and `favicon.ico`). The favicon is rex's own
 T-rex, and `resource_assets.json` keeps only the 70 names, types and sizes PMS answers:
-rex draws plain stand-ins at those sizes. Never check in Plex's own artwork, web assets or
+rex draws plain stand-ins at those sizes. `DejaVuSans.ttf` (its licence in `DejaVuSans.LICENSE`) is no measurement either: the font rex gives FFmpeg for burned subtitles on a host that has none (`universal::provide_fonts`, rex#23). Never check in Plex's own artwork, web assets or
 other bytes, here or in a fixture; record a hash and length instead (2026-10-25).
 The localised strings (`translations.json`, `activity_strings.json`, `refusal_strings.json`,
 `stream_words.json`, `title_templates.json`, `item_language_names.json`,
