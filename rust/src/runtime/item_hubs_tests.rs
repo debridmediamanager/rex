@@ -411,7 +411,7 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
             uri: String::new(),
             items: vec!["2".to_string(), "1".to_string()].into(),
             prefs: movie_prefs,
-            extra: Map::new(),
+            extra: Map::from_iter([("guid".to_string(), json!("collection://900"))]),
         },
     );
     let mut show_prefs = HashMap::new();
@@ -428,7 +428,7 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
             uri: String::new(),
             items: vec!["201".to_string(), "202".to_string()].into(),
             prefs: show_prefs,
-            extra: Map::new(),
+            extra: Map::from_iter([("guid".to_string(), json!("collection://901"))]),
         },
     );
     runtime.collections.insert(
@@ -446,6 +446,10 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
             extra: Map::new(),
         },
     );
+
+    for key in ["1", "2", "201", "202"] {
+        runtime.tag_collection_member(key, "IMDb Popular");
+    }
 
     let mdoc = get_json(&mut runtime, "/library/metadata/1/related", None);
     let mhubs = hubs_of(&mdoc);
@@ -467,6 +471,31 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
         .as_str()
         .unwrap()
         .ends_with("&sort=taggingIndex:nullsLast,titleSort"));
+    // Clicking the custom-order shelf key resolves `taggingIndex:nullsLast,titleSort`
+    // in the collection's stored order rather than refusing the sort key.
+    let custom_all = get_json(&mut runtime, mhubs[0]["key"].as_str().unwrap(), None);
+    let custom_keys = custom_all["MediaContainer"]["Metadata"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(key_of)
+        .collect::<Vec<_>>();
+    assert_eq!(custom_keys, vec!["2", "1"]);
+    // `taggingIndex:nullsLast,titleSort` without a collection filter still succeeds
+    // and falls back to `titleSort`.
+    let untagged_all = get_json(
+        &mut runtime,
+        "/library/sections/1/all?type=1&sort=taggingIndex:nullsLast,titleSort",
+        None,
+    );
+    let untagged_keys = untagged_all["MediaContainer"]["Metadata"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(key_of)
+        .collect::<Vec<_>>();
+    assert_eq!(untagged_keys.len(), 7);
+    assert_eq!(untagged_keys[0], "3"); // "Bird 3" before "Movie One"
 
     let sdoc = get_json(&mut runtime, "/library/metadata/201/related", None);
     let shubs = hubs_of(&sdoc);
@@ -485,6 +514,32 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
     // `collectionSort=1` sorts alphabetically (Alpha Show 202 before Zeta Show 201) and uses `sort=titleSort`.
     assert_eq!(item_keys(&shubs[1]), vec!["202", "201"]);
     assert!(shubs[1]["key"].as_str().unwrap().ends_with("&sort=titleSort"));
+    let alpha_all = get_json(&mut runtime, shubs[1]["key"].as_str().unwrap(), None);
+    let alpha_keys = alpha_all["MediaContainer"]["Metadata"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(key_of)
+        .collect::<Vec<_>>();
+    assert_eq!(alpha_keys, vec!["202", "201"]);
+
+    // A collection whose own title begins with another template's prefix (`More with …`)
+    // still localises as `%s Collection`, not `More with %s`.
+    runtime.collections.insert(
+        "903".to_string(),
+        Collection {
+            id: "903".to_string(),
+            section: "1".to_string(),
+            title: "More with Ada".to_string(),
+            tag: "More with Ada".to_string(),
+            subtype: "movie".to_string(),
+            smart: false,
+            uri: String::new(),
+            items: vec!["1".to_string(), "2".to_string()].into(),
+            prefs: HashMap::new(),
+            extra: Map::new(),
+        },
+    );
 
     let mdoc_nb = get_json(&mut runtime, "/library/metadata/1/related", Some("nb"));
     let mtitles_nb = hubs_of(&mdoc_nb)
@@ -496,6 +551,7 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
         vec![
             "IMDb Popular-samling",
             "TV-serier i IMDb Popular-samlingen",
+            "More with Ada-samling",
             "Mer av Brad Bird",
             "Mer med Sam Rockwell",
         ]

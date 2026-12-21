@@ -248,12 +248,29 @@ pub(super) struct Localiser<'a> {
 
 impl Localiser<'_> {
     /// `Recently Added in <library>` and friends are localised around the name.
-    /// Prefer a longer prefix first (`More from %s` beats `%s Collection` for a studio
-    /// named `The Criterion Collection`), then a longer suffix (`Movies in %s Collection`
-    /// beats `%s Collection`).
-    fn hub_title(&self, title: &str) -> Option<String> {
+    /// Known hub families only match their own templates so a collection named
+    /// `More with Ada` still uses `%s Collection` rather than `More with %s`.
+    fn hub_title(&self, hub_id: &str, title: &str) -> Option<String> {
+        let allowed: Option<&[&str]> = if hub_id.starts_with("collection.related.") {
+            Some(&[
+                "Movies in %s Collection",
+                "TV Shows in %s Collection",
+                "%s Collection",
+            ])
+        } else if hub_id == "movie.same.director" || hub_id.starts_with("music.recent.artist") {
+            Some(&["More by %s"])
+        } else if hub_id.starts_with("movie.same.actor.") || hub_id.starts_with("tv.same.actor.") {
+            Some(&["More with %s"])
+        } else if hub_id == "tv.morefromnetwork" || hub_id.starts_with("tv.morefromnetwork.") {
+            Some(&["More from %s"])
+        } else {
+            None
+        };
         let mut best: Option<((usize, usize), String)> = None;
         for (template, languages) in self.templates?.as_object()? {
+            if allowed.is_some_and(|only| !only.contains(&template.as_str())) {
+                continue;
+            }
             let Some((head, tail)) = template.split_once("%s") else {
                 continue;
             };
@@ -336,13 +353,17 @@ impl Localiser<'_> {
         match node {
             Value::Object(object) => {
                 let row = object.contains_key("ratingKey") || attribute == Some("MetadataItem");
-                if object.contains_key("hubIdentifier") {
+                if let Some(hub_id) = object
+                    .get("hubIdentifier")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                {
                     if let Some(title) = object
                         .get("title")
                         .and_then(Value::as_str)
                         .map(str::to_string)
                     {
-                        if let Some(localised) = self.hub_title(&title) {
+                        if let Some(localised) = self.hub_title(&hub_id, &title) {
                             object.insert("title".to_string(), json!(localised));
                         }
                     }
