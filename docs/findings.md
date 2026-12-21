@@ -16959,6 +16959,30 @@ preparing one, and sends the header and lines once the run writes them
 (`test_native_transcode.py` `early_subtitles`, a `stall` source for the second). rex still wants
 the decision before it answers.
 
+**In the real client (2026-12-21).** A test rex claimed to the lab account, Plex Web 4.162.1 served
+from rex's `--web-root`, signed in through a PIN its own client id made and the lab account
+linked (so no other device's token), in an isolated context of the Windows Chrome 159. Plex Web
+chose HLS here. The fixed build drew the soft SRT at Original ("Main line 3 at 9 s" in libjass's
+renderer, the picture copied, 31 s buffered at 9.5 s), on a resume at 397 s, and at "Convert to
+720p HD (Medium) 3 Mbps", and burned it with Burn Subtitles set to Always ("Main line 137 at
+545 s" in the picture, the cues read in 24 s). A quality change is where the early request shows:
+Plex Web closed its subtitles, sent the new decision and then the subtitles request and
+`start.m3u8` in the same 0.1 s. On the 12-20 nightly that request was answered 400 before the start
+("[Subtitles] Request failed. statusCode:400 errorCount:1"), and the retry 2.7 s later found the
+session. On the fixed build it was answered 200 at once. The device rows for the test server and
+the browser were deleted from the account afterwards.
+
+**Bitrate presets keep the source's size (found on the way, not changed).** Plex Web's quality
+presets send `maxVideoBitrate` and a bitrate `add-limitation` in its profile extra, with no
+`videoResolution`. PMS 1.43.6 then scales this 1080p source down with the bitrate: 10 and 8 Mbps
+1080p, 6 and 4 Mbps 1280x720, 3, 2 and 1.5 Mbps 720x404, 1 Mbps and 720 kbps 480x270, 320 kbps
+320x180 (12 and 20 Mbps copy it). rex keeps 1920x1080 at every bitrate (`video=h264->h264 1920x1080
+2658k` for 3 Mbps), so a preset costs rex the whole 1080p encode where PMS encodes a quarter of the
+pixels or fewer, on a CPU-only host the larger part of a slow conversion. Not built: the rule behind
+PMS's sizes (it is no single table of `/`'s `transcoderVideoBitrates`/`Resolutions`) needs
+measuring across source sizes and frame rates first. Plezy names `videoResolution` itself and is
+not affected.
+
 **Not reproduced.** Plezy's direct-play buffer stuck at 1 s: mpv 0.38 (Plezy's desktop player)
 filled its 150 MB cache (220 s of this file) in 4 s from rex in proxy mode, in `--part-mode
 redirect` behind a source that redirects, and from PMS alike. Plezy's missing Quality entry: in
