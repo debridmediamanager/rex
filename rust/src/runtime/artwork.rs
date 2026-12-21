@@ -864,6 +864,17 @@ fn take_answer(object: &mut Map<String, Value>, key: &str, title: &Value) -> boo
     if gave {
         info!("ARTWORK {key} -- Plex's agent names new artwork");
     }
+    // A film's or show's slug is the agent's (53b4392c), which Plex for Apple TV looks its cast up
+    // by: a refresh takes a new one, and an older rex's slug made of the title (rex#36). Its
+    // seasons and episodes name the show's at every read (`project_copy`).
+    let titled = matches!(object.get("type").and_then(Value::as_str), Some("movie" | "show"));
+    if let Some(slug) = said.get("slug").filter(|slug| titled && slug.as_str().is_some_and(|slug| !slug.is_empty())) {
+        if object.get("slug") != Some(slug) && !super::edit::field_locked(object, "slug") {
+            info!("REFRESH {key} -- Plex's agent gives a new slug");
+            object.insert("slug".to_string(), slug.clone());
+            gave = true;
+        }
+    }
     // plexlab's passes over its library (the item request a refresh sends) took the agent's new
     // scores: Big Buck Bunny's Rotten Tomatoes 5.4 became 5.3 and Firefly's TMDB 8.3 8.4 on
     // 2026-11-12 (findings, "Ratings"). A season shows none.

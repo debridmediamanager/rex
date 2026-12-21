@@ -2756,6 +2756,12 @@ impl Runtime {
                             object.shift_remove(destination);
                         }
                     }
+                    // The show's slug, which is its agent's (53b4392c), never one made of its title
+                    // when the season was built: a show described, Fix Matched or refreshed later
+                    // still names its seasons by its own (rex#36).
+                    if let Some(slug) = parent.get("slug").filter(|slug| !string_value(slug).is_empty()) {
+                        object.insert("parentSlug".to_string(), slug.to_value());
+                    }
                 }
             }
         } else if kind == "episode" {
@@ -2798,6 +2804,10 @@ impl Runtime {
                         object.insert("grandparentTitle".to_string(), value.to_value());
                     } else {
                         object.shift_remove("grandparentTitle");
+                    }
+                    // As a season's `parentSlug`: the show's own, whenever it changed (rex#36).
+                    if let Some(slug) = show.get("slug").filter(|slug| !string_value(slug).is_empty()) {
+                        object.insert("grandparentSlug".to_string(), slug.to_value());
                     }
                     if object.get("summary").is_none() {
                         if let Some(value) = show.get("summary")
