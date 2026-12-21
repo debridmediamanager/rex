@@ -21,7 +21,12 @@ under, and are answered with the same recorded show rows.
       show's children and allLeaves and the season's children;
   (b) rows an older rex built from the title (`detective-conan` on the show, the season and the
       episode): a refresh of the show gives the show and both children `case-closed`;
-  (c) the Conan show Fix Matched to Firefly: the show and its children name `firefly`.
+  (c) the Conan show Fix Matched to Firefly: the show and its children name `firefly`;
+  (d) a refresh that finds the agent renamed the slug (`fixtures/feed/slug_agent_rows.json`
+      `renamed`), then a Fix Match to the same show from the search answer kept from before: the
+      newer slug stays, on the show and its children;
+  (e) the show Fix Matched to a title the agent gives no slug (`unslugged`): the show and its
+      children carry none, not the one they had.
 
     python3 tests/test_show_slug_children.py
 """
@@ -45,6 +50,7 @@ CONAN = "plex://show/5d9c0847705e7a001e6d7c86"
 FIREFLY = "plex://show/5d9c086c7d06d9001ffd27aa"
 CONAN_MATCH = next(value for key, value in TILES["plex"].items() if key.startswith("POST") and "Conan" in key)
 FIREFLY_MATCH = SPECIALS["plex"]['POST /library/metadata/matches {"guid": "tmdb://1437", "type": 2}']
+DERIVED = json.load(open(os.path.join(HERE, "fixtures", "feed", "slug_agent_rows.json")))
 RECORDED = {key.split(" ")[1]: value for key, value in list(TILES["plex"].items()) + list(SPECIALS["plex"].items())
             if key.startswith("GET ")}
 PATH = "shows/Detective.Conan.S01.1080p/Detective.Conan.S01E01.1080p.mkv"
@@ -56,6 +62,10 @@ EPISODE = {"id": PATH, "path": PATH, "file": "%s/%s" % (MOUNT, PATH), "name": "D
 
 class Agent(http.server.ThreadingHTTPServer):
     daemon_threads = True
+    # Rows the agent answers its item GET with instead of the recorded ones, by ratingKey (leg d),
+    # and whether its Firefly is the one with no slug (leg e).
+    items = {}
+    unslugged = False
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -75,13 +85,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     found = CONAN_MATCH
                 elif body.get("guid") == "tmdb://1437" or str(body.get("title", "")).lower() == "firefly":
                     found = FIREFLY_MATCH
+                    if self.server.unslugged:
+                        found = {"MediaContainer": dict(FIREFLY_MATCH["MediaContainer"], Metadata=[DERIVED["unslugged"]])}
             elif tail in RECORDED:
                 found = RECORDED[tail]
             elif tail.count("/") == 3:  # GET /library/metadata/<id>: the show's own row, a refresh's read
                 item = tail.rsplit("/", 1)[1]
+                if item in self.server.items:
+                    found = {"MediaContainer": {"size": 1, "Metadata": [self.server.items[item]]}}
                 for match in (CONAN_MATCH, FIREFLY_MATCH):
                     for row in match["MediaContainer"].get("Metadata") or []:
-                        if row.get("ratingKey") == item:
+                        if row.get("ratingKey") == item and item not in self.server.items:
                             found = {"MediaContainer": {"size": 1, "Metadata": [row]}}
         out = json.dumps(found).encode()
         self.send_response(200)
@@ -192,6 +206,49 @@ def main():
             got = slugs(server, show)
             check("(c) the show and its seasons and episodes name the picked show's slug, firefly", got == everywhere("firefly"), got)
         finally:
+            server.stop()
+
+        # -- (d) ------------------------------------------------------------------------------
+        renamed = os.path.join(root, "renamed")
+        fresh(renamed)
+        server = Server(renamed, bytes_port, keys=keys)
+        try:
+            server.feed("POST", "items", {"items": [EPISODE]})
+            episode = server.keys().get(PATH)
+            show = server.row(episode).get("grandparentRatingKey")
+            # The search answer Fix Match offers, kept from before the agent renamed the slug.
+            status, body = server.request("/library/metadata/%s/matches?manual=1&title=%s&year=1996" % (show, urllib.parse.quote("Detective Conan")))
+            found = ((body or {}).get("MediaContainer") or {}).get("SearchResult") or [] if status == 200 else []
+            Agent.items = {CONAN.rsplit("/", 1)[1]: DERIVED["renamed"]}
+            server.request("/library/metadata/%s/refresh" % show, "PUT")
+            check("(d) a refresh takes the agent's renamed slug for the show and its children",
+                  wait(lambda: slugs(server, show) == everywhere("detective-conan-1996")), slugs(server, show))
+            status, _ = server.request("/library/metadata/%s/match?guid=%s&name=%s&year=1996"
+                                       % (show, urllib.parse.quote(CONAN, safe=""), urllib.parse.quote("Detective Conan")), "PUT")
+            check("(d) Fix Matched again from the search answer kept from before, it keeps the newer slug",
+                  status == 200 and any(row.get("guid") == CONAN for row in found) and slugs(server, show) == everywhere("detective-conan-1996"),
+                  (status, slugs(server, show)))
+        finally:
+            Agent.items = {}
+            server.stop()
+
+        # -- (e) ------------------------------------------------------------------------------
+        bare = os.path.join(root, "unslugged")
+        fresh(bare)
+        server = Server(bare, bytes_port, keys=keys)
+        try:
+            server.feed("POST", "items", {"items": [EPISODE]})
+            episode = server.keys().get(PATH)
+            show = server.row(episode).get("grandparentRatingKey")
+            Agent.unslugged = True
+            server.request("/library/metadata/%s/matches?manual=1&title=Firefly&year=2002" % show)
+            status, _ = server.request("/library/metadata/%s/match?guid=%s&name=%s&year=2002"
+                                       % (show, urllib.parse.quote(FIREFLY, safe=""), urllib.parse.quote("Firefly")), "PUT")
+            got = slugs(server, show)
+            check("(e) Fix Matched to a title the agent gives no slug, the show and its children carry none",
+                  status == 200 and server.row(show).get("guid") == FIREFLY and got == {"show": {None}, "season": {None}, "episode": {None}}, (status, got))
+        finally:
+            Agent.unslugged = False
             server.stop()
     finally:
         shutil.rmtree(root, ignore_errors=True)

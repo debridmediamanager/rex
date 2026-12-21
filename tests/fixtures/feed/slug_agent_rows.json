@@ -1,0 +1,2301 @@
+{
+ "_about": "Plex agent rows for tests/test_show_slug_children.py legs (d) and (e), derived from recorded answers, not recorded as such: `renamed` is Detective Conan's row from feed/blank_tiles.json (recorded 2026-10-17) with its slug changed from case-closed to detective-conan-1996, standing for the agent renaming a slug upstream, which no recording has caught; `unslugged` is Firefly's row from feed/specials.json with its slug removed, standing for an agent title that gives none. Every other field is the recording's.",
+ "renamed": {
+  "Country": [
+   {
+    "tag": "Japan"
+   }
+  ],
+  "Director": [
+   {
+    "id": "5ec42496f2cb120039b1f4c9",
+    "key": "/library/people/5ec42496f2cb120039b1f4c9",
+    "role": "Director",
+    "slug": "akira-yoshimura",
+    "tag": "Akira Yoshimura",
+    "type": "person"
+   },
+   {
+    "id": "5f3fb5d5fbc35f004045bebd",
+    "key": "/library/people/5f3fb5d5fbc35f004045bebd",
+    "role": "Director",
+    "slug": "masato-sato",
+    "tag": "Masato Sato",
+    "type": "person"
+   },
+   {
+    "id": "5d776d5596b655001fe46421",
+    "key": "/library/people/5d776d5596b655001fe46421",
+    "role": "Director",
+    "slug": "nobuharu-kamanaka",
+    "tag": "Nobuharu Kamanaka",
+    "thumb": "https://metadata-static.plex.tv/f/people/f0ef1aabececfff186fe4a03b4e3446b.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5ec420b8c3a83800425e34a0",
+    "key": "/library/people/5ec420b8c3a83800425e34a0",
+    "role": "Director",
+    "slug": "kojin-ochi",
+    "tag": "Kojin Ochi",
+    "type": "person"
+   },
+   {
+    "id": "5f3ff1f6fea1a1003f9a9f1c",
+    "key": "/library/people/5f3ff1f6fea1a1003f9a9f1c",
+    "role": "Director",
+    "slug": "matsuo-asami",
+    "tag": "Matsuo Asami",
+    "type": "person"
+   },
+   {
+    "id": "5d77685f2e80df001ebe269e",
+    "key": "/library/people/5d77685f2e80df001ebe269e",
+    "role": "Director",
+    "slug": "toshiya-shinohara",
+    "tag": "Toshiya Shinohara",
+    "thumb": "https://metadata-static.plex.tv/8/people/8bed37810d2a944728eff6ba616738b7.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768468718ba001e317ca5",
+    "key": "/library/people/5d7768468718ba001e317ca5",
+    "role": "Director",
+    "slug": "kenji-kodama-1",
+    "tag": "Kenji Kodama",
+    "thumb": "https://metadata-static.plex.tv/0/people/0f8619d1f32ac85972f8b3514bfc72c1.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768582e80df001ebe1f3e",
+    "key": "/library/people/5d7768582e80df001ebe1f3e",
+    "role": "Director",
+    "slug": "yasuichiro-yamamoto",
+    "tag": "Yasuichiro Yamamoto",
+    "thumb": "https://metadata-static.plex.tv/9/people/9f384df30494a1aec600d714a2ef8cc5.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7770a7594b2b001e74eee6",
+    "key": "/library/people/5d7770a7594b2b001e74eee6",
+    "role": "Director",
+    "slug": "minoru-tozawa",
+    "tag": "Minoru Tozawa",
+    "type": "person"
+   },
+   {
+    "id": "5f3febae5a76a80042d08eb5",
+    "key": "/library/people/5f3febae5a76a80042d08eb5",
+    "role": "Director",
+    "slug": "masakazu-yamazaki",
+    "tag": "Masakazu Yamazaki",
+    "type": "person"
+   },
+   {
+    "id": "5f3fd442ce2564003f86bc10",
+    "key": "/library/people/5f3fd442ce2564003f86bc10",
+    "role": "Director",
+    "slug": "shuji-miyahara",
+    "tag": "Shuji Miyahara",
+    "type": "person"
+   },
+   {
+    "id": "5f4049d3c63b480040e284b5",
+    "key": "/library/people/5f4049d3c63b480040e284b5",
+    "role": "Director",
+    "slug": "koichiro-kuroda",
+    "tag": "Koichiro Kuroda",
+    "type": "person"
+   }
+  ],
+  "Genre": [
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c705e7a001e6c8d9e",
+    "id": "5d9c046c705e7a001e6c8d9e",
+    "key": "/library/sections/home/all?genre=5d9c046c705e7a001e6c8d9e",
+    "ratingKey": "genre_5d9c046c705e7a001e6c8d9e",
+    "slug": "mystery",
+    "tag": "Mystery",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c08fddd001f28ab90",
+    "id": "5d9c046c08fddd001f28ab90",
+    "key": "/library/sections/home/all?genre=5d9c046c08fddd001f28ab90",
+    "ratingKey": "genre_5d9c046c08fddd001f28ab90",
+    "slug": "crime",
+    "tag": "Crime",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c3c3f87001f33fbfc",
+    "id": "5d9c046c3c3f87001f33fbfc",
+    "key": "/library/sections/home/all?genre=5d9c046c3c3f87001f33fbfc",
+    "ratingKey": "genre_5d9c046c3c3f87001f33fbfc",
+    "slug": "animation",
+    "tag": "Animation",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c2192ba001f2ff6c2",
+    "id": "5d9c046c2192ba001f2ff6c2",
+    "key": "/library/sections/home/all?genre=5d9c046c2192ba001f2ff6c2",
+    "ratingKey": "genre_5d9c046c2192ba001f2ff6c2",
+    "slug": "action",
+    "tag": "Action",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c705e7a001e6c8d99",
+    "id": "5d9c046c705e7a001e6c8d99",
+    "key": "/library/sections/home/all?genre=5d9c046c705e7a001e6c8d99",
+    "ratingKey": "genre_5d9c046c705e7a001e6c8d99",
+    "slug": "comedy",
+    "tag": "Comedy",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c705e7a001e6c8d9a",
+    "id": "5d9c046c705e7a001e6c8d9a",
+    "key": "/library/sections/home/all?genre=5d9c046c705e7a001e6c8d9a",
+    "ratingKey": "genre_5d9c046c705e7a001e6c8d9a",
+    "slug": "drama",
+    "tag": "Drama",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c705e7a001e6c8d9b",
+    "id": "5d9c046c705e7a001e6c8d9b",
+    "key": "/library/sections/home/all?genre=5d9c046c705e7a001e6c8d9b",
+    "ratingKey": "genre_5d9c046c705e7a001e6c8d9b",
+    "slug": "romance",
+    "tag": "Romance",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c2192ba001f2ff6c4",
+    "id": "5d9c046c2192ba001f2ff6c4",
+    "key": "/library/sections/home/all?genre=5d9c046c2192ba001f2ff6c4",
+    "originalTag": "Sci-Fi",
+    "ratingKey": "genre_5d9c046c2192ba001f2ff6c4",
+    "slug": "sci-fi",
+    "tag": "Science Fiction",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c2192ba001f2ff6c5",
+    "id": "5d9c046c2192ba001f2ff6c5",
+    "key": "/library/sections/home/all?genre=5d9c046c2192ba001f2ff6c5",
+    "ratingKey": "genre_5d9c046c2192ba001f2ff6c5",
+    "slug": "thriller",
+    "tag": "Thriller",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c2192ba001f2ff6c3",
+    "id": "5d9c046c2192ba001f2ff6c3",
+    "key": "/library/sections/home/all?genre=5d9c046c2192ba001f2ff6c3",
+    "ratingKey": "genre_5d9c046c2192ba001f2ff6c3",
+    "slug": "adventure",
+    "tag": "Adventure",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c07f308fddd001f28ee5f",
+    "id": "5d9c07f308fddd001f28ee5f",
+    "key": "/library/sections/home/all?genre=5d9c07f308fddd001f28ee5f",
+    "ratingKey": "genre_5d9c07f308fddd001f28ee5f",
+    "slug": "suspense",
+    "tag": "Suspense",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c07f0ba2e21001f18c7f8",
+    "id": "5d9c07f0ba2e21001f18c7f8",
+    "key": "/library/sections/home/all?genre=5d9c07f0ba2e21001f18c7f8",
+    "ratingKey": "genre_5d9c07f0ba2e21001f18c7f8",
+    "slug": "anime",
+    "tag": "Anime",
+    "type": "directory"
+   }
+  ],
+  "Guid": [
+   {
+    "id": "imdb://tt0131179"
+   },
+   {
+    "id": "tmdb://30983"
+   },
+   {
+    "id": "tvdb://72454"
+   }
+  ],
+  "Image": [
+   {
+    "alt": "Case Closed",
+    "type": "background",
+    "url": "https://image.tmdb.org/t/p/original/z67lpMtm8YGykJO4p89meuNMvj8.jpg"
+   },
+   {
+    "alt": "Case Closed",
+    "type": "backgroundSquare",
+    "url": "https://metadata-static.plex.tv/b/gracenote/bdc8bd9c593f09705570ce9097f03e1a.jpg"
+   },
+   {
+    "alt": "Case Closed",
+    "type": "banner",
+    "url": "https://artworks.thetvdb.com/banners/graphical/72454-g2.jpg"
+   },
+   {
+    "alt": "Case Closed",
+    "type": "clearLogo",
+    "url": "https://metadata-static.plex.tv/5/683a142553/51c4b4dbb0270d28889b59d4ce2ff917.png"
+   },
+   {
+    "alt": "Case Closed",
+    "type": "clearLogoWide",
+    "url": "https://metadata-static.plex.tv/5/683a142553/51c4b4dbb0270d28889b59d4ce2ff917.png"
+   },
+   {
+    "alt": "Case Closed",
+    "type": "coverArt",
+    "url": "https://metadata-static.plex.tv/9/gracenote/991a6945089563fad776f67c88e240ee.jpg"
+   },
+   {
+    "alt": "Case Closed",
+    "type": "coverPoster",
+    "url": "https://metadata-static.plex.tv/6/gracenote/6955ad1b68ed2405d3f9915067100029.jpg"
+   },
+   {
+    "alt": "Case Closed",
+    "type": "coverSquare",
+    "url": "https://metadata-static.plex.tv/7/gracenote/786a2452ef213da6416e535339cfdf83.jpg"
+   }
+  ],
+  "MoodTag": [
+   {
+    "id": "65afbe25e93b86d951fb8101",
+    "score": 0.955,
+    "tag": "suspenseful"
+   },
+   {
+    "id": "65afbe25e93b86d951fb8104",
+    "score": 0.921,
+    "tag": "mysterious"
+   },
+   {
+    "id": "65afbe25e93b86d951fb813b",
+    "score": 0.878,
+    "tag": "surreal"
+   },
+   {
+    "id": "65afbe4ce93b86d9510206ce",
+    "score": 0.871,
+    "tag": "creepy"
+   },
+   {
+    "id": "65afbe25e93b86d951fb7f93",
+    "score": 0.869,
+    "tag": "dark"
+   },
+   {
+    "id": "65afbe25e93b86d951fb821b",
+    "score": 0.869,
+    "tag": "thrilling"
+   }
+  ],
+  "Network": [
+   {
+    "tag": "YTV"
+   }
+  ],
+  "Producer": [
+   {
+    "id": "650ecf358abd683357bb3778",
+    "key": "/library/people/650ecf358abd683357bb3778",
+    "role": "Producer",
+    "slug": "masataka-todo",
+    "tag": "Masataka Todo",
+    "type": "person"
+   }
+  ],
+  "Rating": [
+   {
+    "image": "imdb://image.rating",
+    "type": "audience",
+    "value": 8.5
+   },
+   {
+    "image": "themoviedb://image.rating",
+    "type": "audience",
+    "value": 8
+   }
+  ],
+  "Role": [
+   {
+    "id": "5d776840e6d55c002040ed52",
+    "key": "/library/people/5d776840e6d55c002040ed52",
+    "order": 1,
+    "role": "Conan Edogawa (voice)",
+    "slug": "minami-takayama",
+    "tag": "Minami Takayama",
+    "thumb": "https://metadata-static.plex.tv/f/people/f70270d125cd5deb45e1c225324a3e4f.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683c151a60001f24f3f7",
+    "key": "/library/people/5d77683c151a60001f24f3f7",
+    "order": 2,
+    "role": "Shinichi Kudo (voice)",
+    "slug": "kappei-yamaguchi",
+    "tag": "Kappei Yamaguchi",
+    "thumb": "https://metadata-static.plex.tv/5/people/5e70f1429a994e5d518b285f8beb9ec4.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768468718ba001e317ca6",
+    "key": "/library/people/5d7768468718ba001e317ca6",
+    "order": 3,
+    "role": "Ran Mouri (voice)",
+    "slug": "wakana-yamazaki",
+    "tag": "Wakana Yamazaki",
+    "thumb": "https://metadata-static.plex.tv/5/people/5b3fb19527c8d9d785959dcb443710e5.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768373c3c2a001fbcecfe",
+    "key": "/library/people/5d7768373c3c2a001fbcecfe",
+    "order": 4,
+    "role": "Ran Mouri (voice)",
+    "slug": "akemi-okamura",
+    "tag": "Akemi Okamura",
+    "thumb": "https://metadata-static.plex.tv/5/people/5be2ceb5a32d9d4b2a1e0cc3afaa84f3.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683cf59e5800218996e1",
+    "key": "/library/people/5d77683cf59e5800218996e1",
+    "order": 5,
+    "role": "Kogoro Mouri (voice)",
+    "slug": "akira-kamiya",
+    "tag": "Akira Kamiya",
+    "thumb": "https://metadata-static.plex.tv/4/people/40cb1c262450596a52d0a0ffc38c9b58.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768377228e5001f1ded3c",
+    "key": "/library/people/5d7768377228e5001f1ded3c",
+    "order": 6,
+    "role": "Kogoro Mouri (voice)",
+    "slug": "rikiya-koyama",
+    "tag": "Rikiya Koyama",
+    "thumb": "https://metadata-static.plex.tv/7/people/774d9282944871e24944db0ae151b84c.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768357e9a3c0020c6cbca",
+    "key": "/library/people/5d7768357e9a3c0020c6cbca",
+    "order": 7,
+    "role": "Ai Haibara (voice)",
+    "slug": "megumi-hayashibara",
+    "tag": "Megumi Hayashibara",
+    "thumb": "https://metadata-static.plex.tv/0/people/095afcc56725b87f2339266fd072d107.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77684654c0f0001f3055b3",
+    "key": "/library/people/5d77684654c0f0001f3055b3",
+    "order": 8,
+    "role": "Hiroshi Agasa (voice)",
+    "slug": "kenichi-ogata",
+    "tag": "Kenichi Ogata",
+    "thumb": "https://metadata-static.plex.tv/3/people/3b0073ea96f75b6a2218a2a3cbbdeb9f.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768475af944001f1fdbb3",
+    "key": "/library/people/5d7768475af944001f1fdbb3",
+    "order": 9,
+    "role": "Ayumi Yoshida (voice)",
+    "slug": "yukiko-iwai",
+    "tag": "Yukiko Iwai",
+    "thumb": "https://metadata-static.plex.tv/c/people/cac2526a6a869c01399e6106994319d4.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768357e9a3c0020c6cbd6",
+    "key": "/library/people/5d7768357e9a3c0020c6cbd6",
+    "order": 10,
+    "role": "Genta Kojima (voice)",
+    "slug": "wataru-takagi",
+    "tag": "Wataru Takagi",
+    "thumb": "https://metadata-static.plex.tv/d/people/df83d508b03306c67034680affbf5183.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768357e9a3c0020c6cbc9",
+    "key": "/library/people/5d7768357e9a3c0020c6cbc9",
+    "order": 11,
+    "role": "Mitsuhiko Tsuburaya (voice)",
+    "slug": "ikue-otani",
+    "tag": "Ikue Otani",
+    "thumb": "https://metadata-static.plex.tv/6/people/6c92bffc12cadd664e585c86119a764c.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683c151a60001f24f3fb",
+    "key": "/library/people/5d77683c151a60001f24f3fb",
+    "order": 12,
+    "role": "Juzo Megure (voice)",
+    "slug": "chafurin",
+    "tag": "Chafurin",
+    "thumb": "https://metadata-static.plex.tv/3/people/325842380ebf62ebcdb3cdbadb788cca.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77697551dd69001fe1746e",
+    "key": "/library/people/5d77697551dd69001fe1746e",
+    "order": 13,
+    "role": "Ichikawa Ebizo XI (voice)",
+    "slug": "ichikawa-ebizo-xi",
+    "tag": "Ichikawa Ebizo XI",
+    "thumb": "https://metadata-static.plex.tv/c/people/ce576b97a8acc0c2536cc0b7414090fc.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768582e80df001ebe1f40",
+    "key": "/library/people/5d7768582e80df001ebe1f40",
+    "order": 14,
+    "role": "(voice)",
+    "slug": "yukitoshi-hori",
+    "tag": "Yukitoshi Hori",
+    "thumb": "https://metadata-static.plex.tv/2/people/232d02c51b5c42dd6c8ce1a7d6207652.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776a2a594b2b001e6b4c2b",
+    "key": "/library/people/5d776a2a594b2b001e6b4c2b",
+    "order": 15,
+    "role": "Aiko (voice)",
+    "slug": "mari-maruta",
+    "tag": "Mari Maruta",
+    "thumb": "https://metadata-static.plex.tv/4/people/4989ef4866f76d093bd3aff3bc47654b.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5f3fa8d2537293003d354664",
+    "key": "/library/people/5f3fa8d2537293003d354664",
+    "order": 16,
+    "role": "Hitomi (voice)",
+    "slug": "yumi-hikita",
+    "tag": "Yumi Hikita",
+    "thumb": "https://metadata-static.plex.tv/9/people/9a3eb446ecdb78b1f68357809ed8a4cb.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768468718ba001e317cac",
+    "key": "/library/people/5d7768468718ba001e317cac",
+    "order": 17,
+    "role": "Kishida (voice)",
+    "slug": "isshin-chiba",
+    "tag": "Isshin Chiba",
+    "thumb": "https://metadata-static.plex.tv/3/people/304015d36cb84eeca93520c20dbfda5f.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77691796b655001fdca42a",
+    "key": "/library/people/5d77691796b655001fdca42a",
+    "order": 18,
+    "role": "Reiko (voice)",
+    "slug": "naomi-nagasawa-1",
+    "tag": "Naomi Nagasawa",
+    "thumb": "https://metadata-static.plex.tv/5/people/5d7903702cb36b858e33681c19fd6a28.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768989ab54400214e8492",
+    "key": "/library/people/5d7768989ab54400214e8492",
+    "order": 19,
+    "role": "Sewa Takanori (voice)",
+    "slug": "takeshi-watabe",
+    "tag": "Takeshi Watabe",
+    "thumb": "https://metadata-static.plex.tv/3/people/3e9445c23ddd51a1c4ffd215323a4ddb.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683785719b001f3a413f",
+    "key": "/library/people/5d77683785719b001f3a413f",
+    "order": 20,
+    "role": "Shachou (voice)",
+    "slug": "shinpachi-tsuji",
+    "tag": "Shinpachi Tsuji",
+    "thumb": "https://metadata-static.plex.tv/7/people/792aebc9fb9b3e2279c77c28cc305a6b.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768377228e5001f1ded2d",
+    "key": "/library/people/5d7768377228e5001f1ded2d",
+    "order": 21,
+    "role": "Asou (voice)",
+    "slug": "hiroshi-naka",
+    "tag": "Hiroshi Naka",
+    "thumb": "https://metadata-static.plex.tv/e/people/e048af90d292119faf719ccd70a0b5bc.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776837f59e580021898dc6",
+    "key": "/library/people/5d776837f59e580021898dc6",
+    "order": 22,
+    "role": "Tani (voice)",
+    "slug": "yuzuru-fujimoto",
+    "tag": "Yuzuru Fujimoto",
+    "thumb": "https://metadata-static.plex.tv/6/people/6648003e25c655bda3a7bc1385522f5a.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77685733f255001e853400",
+    "key": "/library/people/5d77685733f255001e853400",
+    "order": 23,
+    "role": "Tani Akiko (voice)",
+    "slug": "kae-araki",
+    "tag": "Kae Araki",
+    "thumb": "https://metadata-static.plex.tv/b/people/bb3ed8e85822da1b98168f52e7cd305c.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768267e9a3c0020c6a9e3",
+    "key": "/library/people/5d7768267e9a3c0020c6a9e3",
+    "order": 24,
+    "role": "Yuukaihan (voice)",
+    "slug": "hochu-otsuka",
+    "tag": "Hochu Otsuka",
+    "thumb": "https://metadata-static.plex.tv/8/people/876161c30cd09fa954ba2d3bdb446285.jpg",
+    "type": "person"
+   },
+   {
+    "id": "611920d47cbe89002d831d91",
+    "key": "/library/people/611920d47cbe89002d831d91",
+    "order": 25,
+    "slug": "hiroaki-morishima-1",
+    "tag": "Hiroaki Morishima",
+    "type": "person"
+   },
+   {
+    "id": "5d9c08e8705e7a001e6e6238",
+    "key": "/library/people/5d9c08e8705e7a001e6e6238",
+    "order": 26,
+    "slug": "yuka-kageyama",
+    "tag": "Yuka Kageyama",
+    "thumb": "https://metadata-static.plex.tv/a/people/a7a92aa92911a170e885a60954529ced.jpg",
+    "type": "person"
+   }
+  ],
+  "SeasonType": [
+   {
+    "id": "tmdbAiring",
+    "source": "tmdb",
+    "tag": "Aired",
+    "title": "The Movie Database (Aired)"
+   },
+   {
+    "id": "tvdbAiring",
+    "source": "tvdb",
+    "tag": "Aired",
+    "title": "TheTVDB (Aired)"
+   },
+   {
+    "id": "tvdbDvd",
+    "source": "tvdb",
+    "tag": "DVD",
+    "title": "TheTVDB (DVD)"
+   },
+   {
+    "id": "tvdbAbsolute",
+    "source": "tvdb",
+    "tag": "Absolute",
+    "title": "TheTVDB (Absolute)"
+   }
+  ],
+  "Similar": [
+   {
+    "guid": "plex://show/5e5fd937204562003d38aab1",
+    "tag": "Kemono Jihen"
+   },
+   {
+    "guid": "plex://show/5e7362f6fc1a8d0040111072",
+    "tag": "Akudama Drive"
+   },
+   {
+    "guid": "plex://show/5fcd0358f6ec67002da2c402",
+    "tag": "Pretty Boy Detective Club"
+   },
+   {
+    "guid": "plex://show/628518af5965af3419368010",
+    "tag": "Grimsburg"
+   },
+   {
+    "guid": "plex://show/62b09c2e4be20755722a98e0",
+    "tag": "My Home Hero"
+   },
+   {
+    "guid": "plex://show/5d9c085be9d5a1001f4d92c3",
+    "tag": "The File of Young Kindaichi"
+   },
+   {
+    "guid": "plex://show/5d9c0841ba6eb9001fb9f716",
+    "tag": "Psycho\u2010Pass"
+   },
+   {
+    "guid": "plex://show/5d9c081702391c001f580ca8",
+    "tag": "Bungo Stray Dogs"
+   },
+   {
+    "guid": "plex://show/5e1613794e7a9b001ec08a96",
+    "tag": "Babylon (2019)"
+   },
+   {
+    "guid": "plex://show/5d9c07fb0aaccd001f8ec11f",
+    "tag": "Paranoia Agent"
+   }
+  ],
+  "Studio": [
+   {
+    "tag": "TMS Entertainment"
+   },
+   {
+    "tag": "Kyokuichi-Tokyo Movie"
+   }
+  ],
+  "Writer": [
+   {
+    "id": "5d7768b1594b2b001e692fdd",
+    "key": "/library/people/5d7768b1594b2b001e692fdd",
+    "role": "Writer",
+    "slug": "akatsuki-yamatoya",
+    "tag": "Akatsuki Yamatoya",
+    "type": "person"
+   },
+   {
+    "id": "5d776897431c830024c100eb",
+    "key": "/library/people/5d776897431c830024c100eb",
+    "role": "Writer",
+    "slug": "junichi-miyashita",
+    "tag": "Junichi Miyashita",
+    "thumb": "https://metadata-static.plex.tv/b/people/b63eb778653d52c94414fd70aca829c2.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683785719b001f3a4437",
+    "key": "/library/people/5d77683785719b001f3a4437",
+    "role": "Writer",
+    "slug": "hiroshi-sakakibara",
+    "tag": "Hiroshi Sakakibara",
+    "type": "person"
+   },
+   {
+    "id": "5ec411c33b12ac0041fa5211",
+    "key": "/library/people/5ec411c33b12ac0041fa5211",
+    "role": "Writer",
+    "slug": "yoshihisa-matsumoto",
+    "tag": "Yoshihisa Matsumoto",
+    "type": "person"
+   },
+   {
+    "id": "5f40120e2e2b260040ac2c92",
+    "key": "/library/people/5f40120e2e2b260040ac2c92",
+    "role": "Writer",
+    "slug": "tatsuro-inamoto",
+    "tag": "Tatsuro Inamoto",
+    "type": "person"
+   },
+   {
+    "id": "5d776a0623d5a3001f4ffa20",
+    "key": "/library/people/5d776a0623d5a3001f4ffa20",
+    "role": "Writer",
+    "slug": "takeo-ohno-1",
+    "tag": "Takeo Ohno",
+    "type": "person"
+   },
+   {
+    "id": "5f3fe55b03883a0040adde23",
+    "key": "/library/people/5f3fe55b03883a0040adde23",
+    "role": "Writer",
+    "slug": "takashi-sano-2",
+    "tag": "Takashi Sano",
+    "type": "person"
+   },
+   {
+    "id": "5dce6adcda5fba0020a9c607",
+    "key": "/library/people/5dce6adcda5fba0020a9c607",
+    "role": "Writer",
+    "slug": "kazunari-kouchi",
+    "tag": "Kazunari Kouchi",
+    "thumb": "https://metadata-static.plex.tv/7/people/742b4071cfd6929b08cf96557d62a682.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768bb33f255001e85e17d",
+    "key": "/library/people/5d7768bb33f255001e85e17d",
+    "role": "Writer",
+    "slug": "masaki-tsuji",
+    "tag": "Masaki Tsuji",
+    "type": "person"
+   }
+  ],
+  "addedAt": 821059200,
+  "art": "https://image.tmdb.org/t/p/original/z67lpMtm8YGykJO4p89meuNMvj8.jpg",
+  "audienceRating": 8.5,
+  "audienceRatingImage": "imdb://image.rating",
+  "banner": "https://artworks.thetvdb.com/banners/graphical/72454-g2.jpg",
+  "childCount": 1,
+  "contentRating": "TV-14",
+  "duration": 1500000,
+  "guid": "plex://show/5d9c0847705e7a001e6d7c86",
+  "imdbRatingCount": 18869,
+  "isContinuingSeries": true,
+  "key": "/library/metadata/5d9c0847705e7a001e6d7c86/children",
+  "lastEpisodeOriginallyAvailableAt": "2026-10-17",
+  "lastSeasonOriginallyAvailableAt": "1996-01-08",
+  "leafCount": 1252,
+  "originalTitle": "\u540d\u63a2\u5075\u30b3\u30ca\u30f3",
+  "originallyAvailableAt": "1996-01-08",
+  "publicPagesURL": "https://watch.plex.tv/show/case-closed",
+  "ratingKey": "5d9c0847705e7a001e6d7c86",
+  "slug": "detective-conan-1996",
+  "studio": "TMS Entertainment",
+  "summary": "The son of a world famous mystery writer, Jimmy Kudo, has achieved his own notoriety by assisting the local police as a student detective. He has always been able to solve the most difficult of criminal cases using his wits and power of reason.",
+  "tagline": "One truth prevails",
+  "theme": "https://tvthemes.plexapp.com/72454.mp3",
+  "thumb": "https://metadata-static.plex.tv/6/gracenote/6955ad1b68ed2405d3f9915067100029.jpg",
+  "title": "Detective Conan",
+  "type": "show",
+  "userState": false,
+  "year": 1996
+ },
+ "unslugged": {
+  "AwardNominee": [
+   {
+    "award": "Primetime Emmy",
+    "category": "Outstanding Special Visual Effects for a Series",
+    "event": "Emmys",
+    "id": "643eda705c154b240789393f",
+    "isWinner": true,
+    "year": 2003
+   }
+  ],
+  "CommonSenseMedia": [
+   {
+    "AgeRating": [
+     {
+      "age": 13,
+      "rating": 4,
+      "type": "official"
+     }
+    ],
+    "key": "/library/metadata/5d9c086c7d06d9001ffd27aa/commonsensemedia",
+    "oneLiner": "Buffy creator's space Western entertains."
+   }
+  ],
+  "Country": [
+   {
+    "tag": "United States of America"
+   }
+  ],
+  "Director": [
+   {
+    "id": "5d776828880197001ec90e8f",
+    "key": "/library/people/5d776828880197001ec90e8f",
+    "role": "Director",
+    "slug": "joss-whedon",
+    "tag": "Joss Whedon",
+    "thumb": "https://metadata-static.plex.tv/3/people/35ab0f8e713edf5306373298f75629c0.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77682685719b001f3a0b7c",
+    "key": "/library/people/5d77682685719b001f3a0b7c",
+    "role": "Director",
+    "slug": "vondie-curtis-hall",
+    "tag": "Vondie Curtis-Hall",
+    "thumb": "https://metadata-static.plex.tv/4/people/4cb55801c7a1c9d55b4d00f51b9e4cae.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768836f4521001eaaa0ac",
+    "key": "/library/people/5d7768836f4521001eaaa0ac",
+    "role": "Director",
+    "slug": "james-a-contner",
+    "tag": "James A. Contner",
+    "type": "person"
+   },
+   {
+    "id": "5d77692147dd6e001f6c38ed",
+    "key": "/library/people/5d77692147dd6e001f6c38ed",
+    "role": "Director",
+    "slug": "allan-kroeker",
+    "tag": "Allan Kroeker",
+    "type": "person"
+   },
+   {
+    "id": "5d9c07fa4eefaa001f5d26f3",
+    "key": "/library/people/5d9c07fa4eefaa001f5d26f3",
+    "role": "Director",
+    "slug": "david-solomon",
+    "tag": "David Solomon",
+    "thumb": "https://metadata-static.plex.tv/5/people/5945eaf9d13397420e7015b7103e6d97.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7769ae7a53e9001e6ed3b4",
+    "key": "/library/people/5d7769ae7a53e9001e6ed3b4",
+    "role": "Director",
+    "slug": "tim-minear",
+    "tag": "Tim Minear",
+    "thumb": "https://metadata-static.plex.tv/3/people/3f8e6f9871b1f895e2c2d8de196bfdae.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776a65f617c9002016cac6",
+    "key": "/library/people/5d776a65f617c9002016cac6",
+    "role": "Director",
+    "slug": "marita-grabiak",
+    "tag": "Marita Grabiak",
+    "type": "person"
+   },
+   {
+    "id": "5f3fa77002101b0040ea5847",
+    "key": "/library/people/5f3fa77002101b0040ea5847",
+    "role": "Director",
+    "slug": "michael-grossman-1",
+    "tag": "Michael Grossman",
+    "thumb": "https://metadata-static.plex.tv/5/people/5ab9ba8b8571722ff20ca5529e9a8efb.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776a1a7a53e9001e6fa233",
+    "key": "/library/people/5d776a1a7a53e9001e6fa233",
+    "role": "Director",
+    "slug": "vern-gillum",
+    "tag": "Vern Gillum",
+    "type": "person"
+   }
+  ],
+  "Genre": [
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c705e7a001e6c8d9a",
+    "id": "5d9c046c705e7a001e6c8d9a",
+    "key": "/library/sections/home/all?genre=5d9c046c705e7a001e6c8d9a",
+    "ratingKey": "genre_5d9c046c705e7a001e6c8d9a",
+    "slug": "drama",
+    "tag": "Drama",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c2192ba001f2ff6c4",
+    "id": "5d9c046c2192ba001f2ff6c4",
+    "key": "/library/sections/home/all?genre=5d9c046c2192ba001f2ff6c4",
+    "originalTag": "Sci-Fi",
+    "ratingKey": "genre_5d9c046c2192ba001f2ff6c4",
+    "slug": "sci-fi",
+    "tag": "Science Fiction",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c046c2192ba001f2ff6c3",
+    "id": "5d9c046c2192ba001f2ff6c3",
+    "key": "/library/sections/home/all?genre=5d9c046c2192ba001f2ff6c3",
+    "ratingKey": "genre_5d9c046c2192ba001f2ff6c3",
+    "slug": "adventure",
+    "tag": "Adventure",
+    "type": "directory"
+   },
+   {
+    "context": "tag.genre",
+    "filter": "genre=5d9c07e808fddd001f28de45",
+    "id": "5d9c07e808fddd001f28de45",
+    "key": "/library/sections/home/all?genre=5d9c07e808fddd001f28de45",
+    "ratingKey": "genre_5d9c07e808fddd001f28de45",
+    "slug": "sci-fi-and-fantasy",
+    "tag": "Sci-Fi & Fantasy",
+    "type": "directory"
+   }
+  ],
+  "Guid": [
+   {
+    "id": "imdb://tt0303461"
+   },
+   {
+    "id": "tmdb://1437"
+   },
+   {
+    "id": "tvdb://78874"
+   }
+  ],
+  "Image": [
+   {
+    "alt": "Firefly",
+    "type": "background",
+    "url": "https://image.tmdb.org/t/p/original/te4VJNMipsFQofCkiytuyswGDlV.jpg"
+   },
+   {
+    "alt": "Firefly",
+    "type": "backgroundSquare",
+    "url": "https://metadata-static.plex.tv/f/gracenote/f26cf2248858151bfb3615a3b5878f90.jpg"
+   },
+   {
+    "alt": "Firefly",
+    "type": "banner",
+    "url": "https://artworks.thetvdb.com/banners/graphical/7097-g.jpg"
+   },
+   {
+    "alt": "Firefly",
+    "type": "clearLogo",
+    "url": "https://metadata-static.plex.tv/6/683a142553/68d074371f4c226f4f742c3b001f5b0b.png"
+   },
+   {
+    "alt": "Firefly",
+    "type": "clearLogoWide",
+    "url": "https://metadata-static.plex.tv/6/683a142553/68d074371f4c226f4f742c3b001f5b0b.png"
+   },
+   {
+    "alt": "Firefly",
+    "type": "coverArt",
+    "url": "https://metadata-static.plex.tv/8/gracenote/8e27f7badca865bfd9804c57df8b8be0.jpg"
+   },
+   {
+    "alt": "Firefly",
+    "type": "coverPoster",
+    "url": "https://image.tmdb.org/t/p/original/vZcKsy4sGAvWMVqLluwYuoi11Kj.jpg"
+   },
+   {
+    "alt": "Firefly",
+    "type": "coverSquare",
+    "url": "https://metadata-static.plex.tv/9/gracenote/952e8ceaf13e718e11838a6cea0c4e28.jpg"
+   }
+  ],
+  "Network": [
+   {
+    "tag": "FOX"
+   }
+  ],
+  "Producer": [
+   {
+    "id": "5d77683161141d001fb14ba1",
+    "key": "/library/people/5d77683161141d001fb14ba1",
+    "role": "Producer",
+    "slug": "ben-edlund",
+    "tag": "Ben Edlund",
+    "thumb": "https://metadata-static.plex.tv/c/people/c9498f9430dd6a652d0a38f7b9f20ba8.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776828880197001ec90e8f",
+    "key": "/library/people/5d776828880197001ec90e8f",
+    "role": "Producer",
+    "slug": "joss-whedon",
+    "tag": "Joss Whedon",
+    "thumb": "https://metadata-static.plex.tv/3/people/35ab0f8e713edf5306373298f75629c0.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7769ae7a53e9001e6ed3b4",
+    "key": "/library/people/5d7769ae7a53e9001e6ed3b4",
+    "role": "Producer",
+    "slug": "tim-minear",
+    "tag": "Tim Minear",
+    "thumb": "https://metadata-static.plex.tv/3/people/3f8e6f9871b1f895e2c2d8de196bfdae.jpg",
+    "type": "person"
+   }
+  ],
+  "Rating": [
+   {
+    "image": "imdb://image.rating",
+    "type": "audience",
+    "value": 8.9
+   },
+   {
+    "image": "rottentomatoes://image.rating.ripe",
+    "type": "critic",
+    "value": 7.7
+   },
+   {
+    "image": "rottentomatoes://image.rating.upright",
+    "type": "audience",
+    "value": 9.6
+   },
+   {
+    "image": "themoviedb://image.rating",
+    "type": "audience",
+    "value": 8.35
+   }
+  ],
+  "Role": [
+   {
+    "id": "5d7768286f4521001ea9945c",
+    "key": "/library/people/5d7768286f4521001ea9945c",
+    "order": 1,
+    "role": "Mal Reynolds",
+    "slug": "nathan-fillion",
+    "tag": "Nathan Fillion",
+    "thumb": "https://metadata-static.plex.tv/8/people/8e60c5a6412557c52b32ab5e85a2ce34.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776827eb5d26001f1dd912",
+    "key": "/library/people/5d776827eb5d26001f1dd912",
+    "order": 2,
+    "role": "Zo\u00eb Washburne",
+    "slug": "gina-torres",
+    "tag": "Gina Torres",
+    "thumb": "https://metadata-static.plex.tv/2/people/26bf93701cab6ff4d2f41c1827f5b927.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776826eb5d26001f1dd578",
+    "key": "/library/people/5d776826eb5d26001f1dd578",
+    "order": 3,
+    "role": "Hoban Washburne",
+    "slug": "alan-tudyk",
+    "tag": "Alan Tudyk",
+    "thumb": "https://metadata-static.plex.tv/0/people/0f92021d49ee0e6cae1e939480e88e6e.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683a85719b001f3a4ce4",
+    "key": "/library/people/5d77683a85719b001f3a4ce4",
+    "order": 4,
+    "role": "Inara Serra",
+    "slug": "morena-baccarin",
+    "tag": "Morena Baccarin",
+    "thumb": "https://metadata-static.plex.tv/e/people/edf22c1f1824209f6a6bf9f84041fc00.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77682585719b001f3a05e3",
+    "key": "/library/people/5d77682585719b001f3a05e3",
+    "order": 5,
+    "role": "Jayne Cobb",
+    "slug": "adam-baldwin",
+    "tag": "Adam Baldwin",
+    "thumb": "https://metadata-static.plex.tv/6/people/6f9025460345b381f41a38d6c771bf2d.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683f6f4521001ea9dced",
+    "key": "/library/people/5d77683f6f4521001ea9dced",
+    "order": 6,
+    "role": "Kaylee Frye",
+    "slug": "jewel-staite",
+    "tag": "Jewel Staite",
+    "thumb": "https://metadata-static.plex.tv/f/people/fee66163823b52bcf3bcef31097d4e0c.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683f6f4521001ea9dcee",
+    "key": "/library/people/5d77683f6f4521001ea9dcee",
+    "order": 7,
+    "role": "Simon Tam",
+    "slug": "sean-maher",
+    "tag": "Sean Maher",
+    "thumb": "https://metadata-static.plex.tv/2/people/2e7061151c60eb5bdb900736f3d71472.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683f6f4521001ea9dcec",
+    "key": "/library/people/5d77683f6f4521001ea9dcec",
+    "order": 8,
+    "role": "River Tam",
+    "slug": "summer-glau",
+    "tag": "Summer Glau",
+    "thumb": "https://metadata-static.plex.tv/c/people/caf83f1c50da149c1f6931ef3ea83b42.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683a961905001eb95063",
+    "key": "/library/people/5d77683a961905001eb95063",
+    "order": 9,
+    "role": "Derrial Book",
+    "slug": "ron-glass",
+    "tag": "Ron Glass",
+    "thumb": "https://metadata-static.plex.tv/6/people/683d28edb6c360f695fa1b9a055a8b68.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776829961905001eb91b0d",
+    "key": "/library/people/5d776829961905001eb91b0d",
+    "order": 10,
+    "role": "Adelai Niska",
+    "slug": "michael-fairman",
+    "tag": "Michael Fairman",
+    "thumb": "https://metadata-static.plex.tv/f/people/f64df07695a7d96d61de138bb6d111d9.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768396f4521001ea9cff5",
+    "key": "/library/people/5d7768396f4521001ea9cff5",
+    "order": 11,
+    "role": "Blue Glove Man #1",
+    "slug": "jeff-ricketts",
+    "tag": "Jeff Ricketts",
+    "thumb": "https://metadata-static.plex.tv/people/5d7768396f4521001ea9cff5.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77682c151a60001f24bf5a",
+    "key": "/library/people/5d77682c151a60001f24bf5a",
+    "order": 12,
+    "role": "Blue Glove Man #2",
+    "slug": "dennis-cockrum",
+    "tag": "Dennis Cockrum",
+    "thumb": "https://metadata-static.plex.tv/people/5d77682c151a60001f24bf5a.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77684c85719b001f3a7b0f",
+    "key": "/library/people/5d77684c85719b001f3a7b0f",
+    "order": 13,
+    "role": "Badger",
+    "slug": "mark-sheppard",
+    "tag": "Mark Sheppard",
+    "thumb": "https://metadata-static.plex.tv/people/5d77684c85719b001f3a7b0f.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77682a5af944001f1f778b",
+    "key": "/library/people/5d77682a5af944001f1f778b",
+    "order": 14,
+    "role": "Magistrate Higgins",
+    "slug": "gregory-itzin",
+    "tag": "Gregory Itzin",
+    "thumb": "https://metadata-static.plex.tv/f/people/fbd7973f474aac8e039b46227db83471.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77685d0ea56a001e2a3885",
+    "key": "/library/people/5d77685d0ea56a001e2a3885",
+    "order": 15,
+    "role": "Regan Tam",
+    "slug": "isabella-hofmann",
+    "tag": "Isabella Hofmann",
+    "thumb": "https://metadata-static.plex.tv/1/people/15071f14df3ba072d46e7b3915eb59a4.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776826103a2d001f564282",
+    "key": "/library/people/5d776826103a2d001f564282",
+    "order": 16,
+    "role": "Lawrence Dobson",
+    "slug": "carlos-jacott",
+    "tag": "Carlos Jacott",
+    "thumb": "https://metadata-static.plex.tv/0/people/05cca0f0fa7d6a780c90ee76336e9073.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768262ec6b5001f6ba299",
+    "key": "/library/people/5d7768262ec6b5001f6ba299",
+    "order": 17,
+    "role": "Henchman",
+    "slug": "damion-poitier",
+    "tag": "Damion Poitier",
+    "thumb": "https://metadata-static.plex.tv/b/people/bf6d0b9734afb32a0e53ad2ac9e5bc2d.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77682485719b001f3a04e8",
+    "key": "/library/people/5d77682485719b001f3a04e8",
+    "order": 18,
+    "role": "Lund",
+    "slug": "tom-towles",
+    "tag": "Tom Towles",
+    "thumb": "https://metadata-static.plex.tv/7/people/776835ac17545486b7ae7d23a947424b.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776826999c64001ec2c378",
+    "key": "/library/people/5d776826999c64001ec2c378",
+    "order": 19,
+    "role": "Crow",
+    "slug": "andrew-bryniarski",
+    "tag": "Andrew Bryniarski",
+    "thumb": "https://metadata-static.plex.tv/4/people/4ffa741062f5ff131a04f0c1e8b5e359.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768262e80df001ebdce33",
+    "key": "/library/people/5d7768262e80df001ebdce33",
+    "order": 20,
+    "role": "Sheriff Bourne",
+    "slug": "gregg-henry",
+    "tag": "Gregg Henry",
+    "thumb": "https://metadata-static.plex.tv/5/people/55dd0b4369301cf8772905128d84b905.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768285af944001f1f7225",
+    "key": "/library/people/5d7768285af944001f1f7225",
+    "order": 21,
+    "role": "Commander Harken",
+    "slug": "doug-savant",
+    "tag": "Doug Savant",
+    "thumb": "https://metadata-static.plex.tv/b/people/b78ab1b658b4e542c927ae0dcaede540.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776833e6d55c002040c9ec",
+    "key": "/library/people/5d776833e6d55c002040c9ec",
+    "order": 22,
+    "role": "Survivor",
+    "slug": "branden-morgan",
+    "tag": "Branden Morgan",
+    "thumb": "https://metadata-static.plex.tv/4/people/4eaee94325fc9d22d9e22818b596520f.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683d8718ba001e316690",
+    "key": "/library/people/5d77683d8718ba001e316690",
+    "order": 23,
+    "role": "Radio Operator",
+    "slug": "lancer-dean-shull",
+    "tag": "Lancer Dean Shull",
+    "type": "person"
+   },
+   {
+    "id": "5d776824151a60001f24a325",
+    "key": "/library/people/5d776824151a60001f24a325",
+    "order": 24,
+    "role": "Boss",
+    "slug": "benito-martinez",
+    "tag": "Benito Martinez",
+    "thumb": "https://metadata-static.plex.tv/c/people/cb01debc96f930add55651e65797fa2d.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77691947dd6e001f6c3301",
+    "key": "/library/people/5d77691947dd6e001f6c3301",
+    "order": 25,
+    "role": "Bree",
+    "slug": "erik-passoja",
+    "tag": "Erik Passoja",
+    "thumb": "https://metadata-static.plex.tv/5/people/51db52f6f1bf6f57db10fcce0b7e0cdc.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776b6396b655001fe0f301",
+    "key": "/library/people/5d776b6396b655001fe0f301",
+    "order": 26,
+    "role": "Elder Gommen",
+    "slug": "bob-fimiani",
+    "tag": "Bob Fimiani",
+    "type": "person"
+   },
+   {
+    "id": "5d7768378a7581001f12d98e",
+    "key": "/library/people/5d7768378a7581001f12d98e",
+    "order": 27,
+    "role": "Mudder",
+    "slug": "daniel-bess",
+    "tag": "Daniel Bess",
+    "thumb": "https://metadata-static.plex.tv/people/5d7768378a7581001f12d98e.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768285af944001f1f71e0",
+    "key": "/library/people/5d7768285af944001f1f71e0",
+    "order": 28,
+    "role": "Stitch Hessian",
+    "slug": "kevin-gage",
+    "tag": "Kevin Gage",
+    "thumb": "https://metadata-static.plex.tv/c/people/c72e7738f14529d8e66270f6ac66ebca.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768b107c4a5001e67b654",
+    "key": "/library/people/5d7768b107c4a5001e67b654",
+    "order": 29,
+    "role": "Fess Higgins",
+    "slug": "zachary-kranzler",
+    "tag": "Zachary Kranzler",
+    "type": "person"
+   },
+   {
+    "id": "5d77683385719b001f3a336c",
+    "key": "/library/people/5d77683385719b001f3a336c",
+    "order": 30,
+    "role": "Atherton Wing",
+    "slug": "edward-atterton",
+    "tag": "Edward Atterton",
+    "thumb": "https://metadata-static.plex.tv/9/people/9e29539b35dbdf0d01ada0eed079bb05.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768298718ba001e3123c3",
+    "key": "/library/people/5d7768298718ba001e3123c3",
+    "order": 31,
+    "role": "Sir Warwick Harrow",
+    "slug": "larry-drake",
+    "tag": "Larry Drake",
+    "thumb": "https://metadata-static.plex.tv/5/people/5ffbfa30356b44a522b3d6708bc71d91.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5ec4247b3173800041d57e21",
+    "key": "/library/people/5ec4247b3173800041d57e21",
+    "order": 32,
+    "role": "Wright",
+    "slug": "carl-bresk",
+    "tag": "Carl Bresk",
+    "type": "person"
+   },
+   {
+    "id": "5d77684154c0f0001f304e56",
+    "key": "/library/people/5d77684154c0f0001f304e56",
+    "order": 33,
+    "role": "Murphy",
+    "slug": "larry-pennell",
+    "tag": "Larry Pennell",
+    "thumb": "https://metadata-static.plex.tv/8/people/8a9ee7dec9e0948ed50749f5e2ea063b.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77682d54c0f0001f302815",
+    "key": "/library/people/5d77682d54c0f0001f302815",
+    "order": 34,
+    "role": "Gabriel Tam",
+    "slug": "william-converse-roberts",
+    "tag": "William Converse-Roberts",
+    "thumb": "https://metadata-static.plex.tv/7/people/78868a6739a489dbfe406e7edbbfa04d.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776878374a5b001fec692c",
+    "key": "/library/people/5d776878374a5b001fec692c",
+    "order": 35,
+    "role": "Stark",
+    "slug": "john-thaddeus",
+    "tag": "John Thaddeus",
+    "thumb": "https://metadata-static.plex.tv/a/people/a60e56084ddf2eafd560bdc3e2342237.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776831961905001eb931e1",
+    "key": "/library/people/5d776831961905001eb931e1",
+    "order": 36,
+    "role": "Patron",
+    "slug": "gary-werntz",
+    "tag": "Gary Werntz",
+    "thumb": "https://metadata-static.plex.tv/0/people/05d63ed14b1d0929dbd9afea343be2c4.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776834eb5d26001f1e04c9",
+    "key": "/library/people/5d776834eb5d26001f1e04c9",
+    "order": 37,
+    "role": "Marcus Grange / Older Grange",
+    "slug": "andy-rolfes",
+    "tag": "Andy Rolfes",
+    "type": "person"
+   },
+   {
+    "id": "5f3fa5fe864225004278b30b",
+    "key": "/library/people/5f3fa5fe864225004278b30b",
+    "order": 38,
+    "role": "Nathaniel Grange / Younger Grange",
+    "slug": "matthew-ferreira",
+    "tag": "Matthew Ferreira",
+    "type": "person"
+   },
+   {
+    "id": "5d7768472e80df001ebe0897",
+    "key": "/library/people/5d7768472e80df001ebe0897",
+    "order": 39,
+    "role": "Agent McGuinness",
+    "slug": "blake-robbins",
+    "tag": "Blake Robbins",
+    "thumb": "https://metadata-static.plex.tv/4/people/48b4c53828f1f98ce7b9602f0e2894e6.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77682e5af944001f1f8759",
+    "key": "/library/people/5d77682e5af944001f1f8759",
+    "order": 40,
+    "role": "Pompous Doctor",
+    "slug": "tom-virtue",
+    "tag": "Tom Virtue",
+    "thumb": "https://metadata-static.plex.tv/5/people/561c4c88f0c1ac8dc5061d14a6e6984e.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77698496b655001fdd0eb0",
+    "key": "/library/people/5d77698496b655001fdd0eb0",
+    "order": 41,
+    "role": "Receiving Doctor",
+    "slug": "roma-chugani",
+    "tag": "Roma Chugani",
+    "thumb": "https://metadata-static.plex.tv/3/people/3ad46be6ee209b293013779289c4f651.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77684885719b001f3a74db",
+    "key": "/library/people/5d77684885719b001f3a74db",
+    "order": 42,
+    "role": "The Councillor",
+    "slug": "katherine-kendall",
+    "tag": "Katherine Kendall",
+    "thumb": "https://metadata-static.plex.tv/people/5d77684885719b001f3a74db.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768264de0ee001fcc85e9",
+    "key": "/library/people/5d7768264de0ee001fcc85e9",
+    "order": 43,
+    "role": "Bolles",
+    "slug": "rolando-molina",
+    "tag": "Rolando Molina",
+    "thumb": "https://metadata-static.plex.tv/7/people/7087387d9910ce15e24b712e883c7c3f.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776824151a60001f24a340",
+    "key": "/library/people/5d776824151a60001f24a340",
+    "order": 44,
+    "role": "Viktor",
+    "slug": "michael-bentt",
+    "tag": "Michael Bentt",
+    "thumb": "https://metadata-static.plex.tv/1/people/103a44838476a445f202ca5eb3573c01.jpg",
+    "type": "person"
+   },
+   {
+    "id": "62fb7cb4cc979dad53ed89e4",
+    "key": "/library/people/62fb7cb4cc979dad53ed89e4",
+    "order": 45,
+    "role": "Jubal Early",
+    "slug": "richard-brooks-1",
+    "tag": "Richard Brooks",
+    "thumb": "https://metadata-static.plex.tv/e/people/ea9352e0eb3bab582417078d2afb936f.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768317e9a3c0020c6bfbf",
+    "key": "/library/people/5d7768317e9a3c0020c6bfbf",
+    "order": 46,
+    "role": "Dortmunder Captain",
+    "slug": "andy-umberger",
+    "tag": "Andy Umberger",
+    "thumb": "https://metadata-static.plex.tv/a/people/a074cd9cf1a0ccda43d828861a5f9c60.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d9f34f26fc551001ef7f500",
+    "key": "/library/people/5d9f34f26fc551001ef7f500",
+    "order": 47,
+    "role": "Inara's Client",
+    "slug": "philip-sternberg",
+    "tag": "Philip Sternberg",
+    "thumb": "https://metadata-static.plex.tv/d/people/d2c0dae921fca0cf04754ea7ec684b1d.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768258718ba001e3118e3",
+    "key": "/library/people/5d7768258718ba001e3118e3",
+    "order": 48,
+    "role": "Radio Operator",
+    "slug": "colin-patrick-lynch",
+    "tag": "Colin Patrick Lynch",
+    "thumb": "https://metadata-static.plex.tv/people/5d7768258718ba001e3118e3.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77682d7228e5001f1dd99a",
+    "key": "/library/people/5d77682d7228e5001f1dd99a",
+    "order": 49,
+    "role": "Patience",
+    "slug": "bonnie-bartlett",
+    "tag": "Bonnie Bartlett",
+    "thumb": "https://metadata-static.plex.tv/9/people/954ef5303bd7a553baf9074b17c65f65.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776c8b96b655001fe344ed",
+    "key": "/library/people/5d776c8b96b655001fe344ed",
+    "order": 50,
+    "role": "Ensign",
+    "slug": "domingo-vara",
+    "tag": "Domingo Vara",
+    "type": "person"
+   },
+   {
+    "id": "5d7768557228e5001f1e27b3",
+    "key": "/library/people/5d7768557228e5001f1e27b3",
+    "order": 51,
+    "role": "Dortmunder Man",
+    "slug": "stephen-omahoney",
+    "tag": "Stephen O'Mahoney",
+    "thumb": "https://metadata-static.plex.tv/a/people/aab1100df18199108f2f5d87235221b3.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776893ad5437001f749b0b",
+    "key": "/library/people/5d776893ad5437001f749b0b",
+    "order": 52,
+    "role": "Old Man",
+    "slug": "john-f-kearney",
+    "tag": "John F. Kearney",
+    "type": "person"
+   },
+   {
+    "id": "5d776833f59e580021898848",
+    "key": "/library/people/5d776833f59e580021898848",
+    "order": 53,
+    "role": "Slave",
+    "slug": "gabrielle-wagner",
+    "tag": "Gabrielle Wagner",
+    "thumb": "https://metadata-static.plex.tv/people/5d776833f59e580021898848.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776b407a53e9001e71f57d",
+    "key": "/library/people/5d776b407a53e9001e71f57d",
+    "order": 54,
+    "role": "Deputy",
+    "slug": "valerie-red-horse",
+    "tag": "Valerie Red-Horse",
+    "thumb": "https://metadata-static.plex.tv/people/5d776b407a53e9001e71f57d.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776e567a53e9001e773c02",
+    "key": "/library/people/5d776e567a53e9001e773c02",
+    "order": 55,
+    "role": "Ensign",
+    "slug": "lina-patel",
+    "tag": "Lina Patel",
+    "thumb": "https://metadata-static.plex.tv/c/people/c9834f88628c019069bba0d688b0ad51.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776829999c64001ec2cf05",
+    "key": "/library/people/5d776829999c64001ec2cf05",
+    "order": 56,
+    "role": "Officer",
+    "slug": "kevin-will",
+    "tag": "Kevin Will",
+    "thumb": "https://metadata-static.plex.tv/e/people/ee21bf4af8451f8948f676247355011b.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776858961905001eb998fc",
+    "key": "/library/people/5d776858961905001eb998fc",
+    "order": 57,
+    "role": "Fed",
+    "slug": "eric-lange",
+    "tag": "Eric Lange",
+    "thumb": "https://metadata-static.plex.tv/0/people/0cbf24b70683c1c46346eb41923f8f7f.jpg",
+    "type": "person"
+   },
+   {
+    "id": "62fb7cb4aa71b877e94f7981",
+    "key": "/library/people/62fb7cb4aa71b877e94f7981",
+    "order": 58,
+    "role": "Henchman",
+    "slug": "david-reynolds-9",
+    "tag": "David Reynolds",
+    "thumb": "https://metadata-static.plex.tv/7/people/752dbb16506514674cf95307ef51fb0b.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776c84fb0d55001f589ddf",
+    "key": "/library/people/5d776c84fb0d55001f589ddf",
+    "order": 59,
+    "role": "Immigrant Woman",
+    "slug": "rene-hamilton",
+    "tag": "Rene Hamilton",
+    "type": "person"
+   },
+   {
+    "id": "5f3fdf14bf3e560040b27aa1",
+    "key": "/library/people/5f3fdf14bf3e560040b27aa1",
+    "order": 60,
+    "role": "Immigrant Woman #2",
+    "slug": "michelle-ferrara",
+    "tag": "Michelle Ferrara",
+    "type": "person"
+   },
+   {
+    "id": "5e1646a827d563003ed61392",
+    "key": "/library/people/5e1646a827d563003ed61392",
+    "order": 61,
+    "role": "Bandit",
+    "slug": "alex-stemkovsky",
+    "tag": "Alex Stemkovsky",
+    "type": "person"
+   },
+   {
+    "id": "5d7768253c3c2a001fbcac77",
+    "key": "/library/people/5d7768253c3c2a001fbcac77",
+    "order": 62,
+    "role": "Mudder Elder",
+    "slug": "clement-blake",
+    "tag": "Clement Blake",
+    "thumb": "https://metadata-static.plex.tv/8/people/8d7c7db3c6fcd3444fa94e007a209e7b.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768307e9a3c0020c6bd4a",
+    "key": "/library/people/5d7768307e9a3c0020c6bd4a",
+    "order": 63,
+    "role": "Bartender",
+    "slug": "john-jabaley",
+    "tag": "John Jabaley",
+    "thumb": "https://metadata-static.plex.tv/people/5d7768307e9a3c0020c6bd4a.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77682a999c64001ec2d20a",
+    "key": "/library/people/5d77682a999c64001ec2d20a",
+    "order": 64,
+    "role": "Foreman",
+    "slug": "jordan-lund",
+    "tag": "Jordan Lund",
+    "thumb": "https://metadata-static.plex.tv/8/people/8392f36a5ccab3810e3805b3dee48892.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5e164c2efef2d4003e8ade95",
+    "key": "/library/people/5e164c2efef2d4003e8ade95",
+    "order": 65,
+    "role": "Busker",
+    "slug": "ronald-craig-williams-1",
+    "tag": "Ronald Craig Williams",
+    "type": "person"
+   },
+   {
+    "id": "5d776869eb5d26001f1ea2d3",
+    "key": "/library/people/5d776869eb5d26001f1ea2d3",
+    "order": 66,
+    "role": "Well-Dressed Man",
+    "slug": "bob-mccracken",
+    "tag": "Bob McCracken",
+    "thumb": "https://metadata-static.plex.tv/6/people/63ff312bcbc6e2e606d74fb930729058.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776840999c64001ec31864",
+    "key": "/library/people/5d776840999c64001ec31864",
+    "order": 67,
+    "role": "Woman",
+    "slug": "laura-niemi",
+    "tag": "Laura Niemi",
+    "thumb": "https://metadata-static.plex.tv/2/people/2293c11def948eeec0cd21fbc1611bad.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776866eb5d26001f1e9c34",
+    "key": "/library/people/5d776866eb5d26001f1e9c34",
+    "order": 68,
+    "role": "Prod",
+    "slug": "simon-brooke",
+    "tag": "Simon Brooke",
+    "type": "person"
+   },
+   {
+    "id": "5d776833151a60001f24d674",
+    "key": "/library/people/5d776833151a60001f24d674",
+    "order": 69,
+    "role": "Younger Hopeful",
+    "slug": "michael-mcmillian",
+    "tag": "Michael McMillian",
+    "thumb": "https://metadata-static.plex.tv/9/people/955dd53e87eabcb18bb4b8ae379e5cb3.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77687d594b2b001e68db62",
+    "key": "/library/people/5d77687d594b2b001e68db62",
+    "order": 70,
+    "role": "Banning",
+    "slug": "kim-onasch",
+    "tag": "Kim Onasch",
+    "type": "person"
+   },
+   {
+    "id": "5d7768742e80df001ebe42c6",
+    "key": "/library/people/5d7768742e80df001ebe42c6",
+    "order": 71,
+    "role": "Cabott",
+    "slug": "janora-mcduffie",
+    "tag": "Janora McDuffie",
+    "thumb": "https://metadata-static.plex.tv/1/people/1b3d3d17f523a38e190c841fbf8123f3.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776e81f617c9002019323f",
+    "key": "/library/people/5d776e81f617c9002019323f",
+    "order": 72,
+    "role": "Older Farmer",
+    "slug": "casey-piotrowski",
+    "tag": "Casey Piotrowski",
+    "thumb": "https://metadata-static.plex.tv/4/people/49f00125aa9b2a91566c6df60b1f5f9a.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5f3fe69b52f20000414b98a8",
+    "key": "/library/people/5f3fe69b52f20000414b98a8",
+    "order": 73,
+    "role": "Younger Farmer",
+    "slug": "hunter-cochran",
+    "tag": "Hunter Cochran",
+    "type": "person"
+   },
+   {
+    "id": "5d77683d8718ba001e316685",
+    "key": "/library/people/5d77683d8718ba001e316685",
+    "order": 74,
+    "role": "Gentleman",
+    "slug": "roy-werner",
+    "tag": "Roy Werner",
+    "thumb": "https://metadata-static.plex.tv/0/people/0d71ee91a174ad70840c77b9184c5789.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7768518718ba001e318b1f",
+    "key": "/library/people/5d7768518718ba001e318b1f",
+    "order": 75,
+    "role": "Doralee",
+    "slug": "erica-tazel",
+    "tag": "Erica Tazel",
+    "thumb": "https://metadata-static.plex.tv/d/people/d78ffb95b17e7065825605305b03f0d7.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5f3fe314bf3e560040b2c284",
+    "key": "/library/people/5f3fe314bf3e560040b2c284",
+    "order": 76,
+    "role": "Particularly Dressed Man",
+    "slug": "michael-nagy",
+    "tag": "Michael Nagy",
+    "type": "person"
+   },
+   {
+    "id": "5d77686fe6d55c0020412fc4",
+    "key": "/library/people/5d77686fe6d55c0020412fc4",
+    "order": 77,
+    "role": "Crash Team Nurse",
+    "slug": "cate-cohen",
+    "tag": "Cate Cohen",
+    "thumb": "https://metadata-static.plex.tv/people/5d77686fe6d55c0020412fc4.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5f3fb6bb1ae7100041fbd6ca",
+    "key": "/library/people/5f3fb6bb1ae7100041fbd6ca",
+    "order": 78,
+    "role": "Young Intern",
+    "slug": "ira-steck",
+    "tag": "Ira Steck",
+    "type": "person"
+   },
+   {
+    "id": "5e164c4591c2030041228534",
+    "key": "/library/people/5e164c4591c2030041228534",
+    "order": 79,
+    "role": "Patient",
+    "slug": "alex-connie-1",
+    "tag": "Alex Connie",
+    "type": "person"
+   },
+   {
+    "id": "5d77688b33f255001e8594c1",
+    "key": "/library/people/5d77688b33f255001e8594c1",
+    "order": 80,
+    "role": "The Torturer",
+    "slug": "john-dunn",
+    "tag": "John Dunn",
+    "type": "person"
+   },
+   {
+    "id": "5e164c454c78f7003e80b05e",
+    "key": "/library/people/5e164c454c78f7003e80b05e",
+    "order": 81,
+    "role": "Young River",
+    "slug": "skylar-roberge",
+    "tag": "Skylar Roberge",
+    "thumb": "https://metadata-static.plex.tv/f/people/f267bca259fed05d3195ad7fe5285cfa.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776828961905001eb91711",
+    "key": "/library/people/5d776828961905001eb91711",
+    "order": 82,
+    "role": "Bendis",
+    "slug": "eddie-adams-1",
+    "tag": "Eddie Adams",
+    "type": "person"
+   },
+   {
+    "id": "5d77682ceb5d26001f1dedf0",
+    "key": "/library/people/5d77682ceb5d26001f1dedf0",
+    "order": 83,
+    "role": "Young Simon",
+    "slug": "zac-efron",
+    "tag": "Zac Efron",
+    "thumb": "https://metadata-static.plex.tv/c/people/cbe61e16c949752795d4ccd5dec19ece.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5f4005f903883a0040b0d577",
+    "key": "/library/people/5f4005f903883a0040b0d577",
+    "order": 84,
+    "role": "Bellydancer (uncredited)",
+    "slug": "melody-white",
+    "tag": "Melody White",
+    "type": "person"
+   },
+   {
+    "id": "5d77683f6f4521001ea9dd05",
+    "key": "/library/people/5d77683f6f4521001ea9dd05",
+    "order": 85,
+    "role": "Bar Guy, Henchman (uncredited)",
+    "slug": "rick-williamson",
+    "tag": "Rick Williamson",
+    "thumb": "https://metadata-static.plex.tv/f/people/fbfff8e0d29e74ee43818f90b1d47e83.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5f3fdf06bf3e560040b279d7",
+    "key": "/library/people/5f3fdf06bf3e560040b279d7",
+    "order": 86,
+    "role": "Ensign",
+    "slug": "jared-poe",
+    "tag": "Jared Poe",
+    "type": "person"
+   },
+   {
+    "id": "5d77690996b655001fdc8c89",
+    "key": "/library/people/5d77690996b655001fdc8c89",
+    "order": 87,
+    "role": "Rebel Soldier (uncredited)",
+    "slug": "gary-j-wayton",
+    "tag": "Gary J. Wayton",
+    "thumb": "https://metadata-static.plex.tv/people/5d77690996b655001fdc8c89.jpg",
+    "type": "person"
+   },
+   {
+    "id": "694c7940ad5b8676d7c4fbe7",
+    "key": "/library/people/694c7940ad5b8676d7c4fbe7",
+    "order": 88,
+    "role": "Background (uncredited)",
+    "slug": "heath-russell-7",
+    "tag": "Heath Russell",
+    "type": "person"
+   },
+   {
+    "id": "5d77704851dd69001fe574d1",
+    "key": "/library/people/5d77704851dd69001fe574d1",
+    "order": 89,
+    "role": "Mud Man (uncredited)",
+    "slug": "heather-crawford-4",
+    "tag": "Heather Crawford",
+    "type": "person"
+   },
+   {
+    "id": "5f3fea6ece2564003f88c6ab",
+    "key": "/library/people/5f3fea6ece2564003f88c6ab",
+    "order": 90,
+    "role": "Mudwoman (uncredited)",
+    "slug": "tiffany-michelle",
+    "tag": "Tiffany Michelle",
+    "type": "person"
+   },
+   {
+    "id": "5f3fe8e286422500427df011",
+    "key": "/library/people/5f3fe8e286422500427df011",
+    "order": 91,
+    "role": "Mudder (uncredited)",
+    "slug": "lon-moriarty",
+    "tag": "Lon Moriarty",
+    "type": "person"
+   },
+   {
+    "id": "5d7769a2ad5437001f762bde",
+    "key": "/library/people/5d7769a2ad5437001f762bde",
+    "order": 92,
+    "role": "Mud Farmer (uncredited)",
+    "slug": "stephen-silberkraus",
+    "tag": "Stephen Silberkraus",
+    "type": "person"
+   },
+   {
+    "id": "5d77687861141d001fb1b745",
+    "key": "/library/people/5d77687861141d001fb1b745",
+    "order": 93,
+    "role": "Porter",
+    "slug": "joshua-grenrock",
+    "tag": "Joshua Grenrock",
+    "type": "person"
+   },
+   {
+    "id": "5d77685585719b001f3a92d0",
+    "key": "/library/people/5d77685585719b001f3a92d0",
+    "order": 94,
+    "role": "Head Cop",
+    "slug": "joel-steingold",
+    "tag": "Joel Steingold",
+    "thumb": "https://metadata-static.plex.tv/0/people/065d5fa09af10f3dd053f7fc1663369a.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776843103a2d001f56b30c",
+    "key": "/library/people/5d776843103a2d001f56b30c",
+    "order": 95,
+    "role": "Commander",
+    "slug": "ron-ostrow",
+    "tag": "Ron Ostrow",
+    "thumb": "https://metadata-static.plex.tv/people/5d776843103a2d001f56b30c.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5f3fe6a4cae2c60042ea7c4f",
+    "key": "/library/people/5f3fe6a4cae2c60042ea7c4f",
+    "order": 96,
+    "role": "Ruby",
+    "slug": "morina-pierce",
+    "tag": "Morina Pierce",
+    "type": "person"
+   },
+   {
+    "id": "5d77696247dd6e001f6c4be4",
+    "key": "/library/people/5d77696247dd6e001f6c4be4",
+    "order": 97,
+    "role": "Blue Sun Spokesmodel (uncredited)",
+    "slug": "kelli-wheeler",
+    "tag": "Kelli Wheeler",
+    "type": "person"
+   },
+   {
+    "id": "5d776b6ead5437001f79f541",
+    "key": "/library/people/5d776b6ead5437001f79f541",
+    "order": 98,
+    "role": "Vanilla Husband (scenes deleted)",
+    "slug": "adam-pilver",
+    "tag": "Adam Pilver",
+    "thumb": "https://metadata-static.plex.tv/7/people/7ea9d60a081c3644b7b4572d8dd21cd0.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5f3fe69cc63b480040d958cf",
+    "key": "/library/people/5f3fe69cc63b480040d958cf",
+    "order": 99,
+    "role": "Torture Victim",
+    "slug": "johnny-shakespeare",
+    "tag": "Johnny Shakespeare",
+    "type": "person"
+   },
+   {
+    "id": "5ec4151f24bfc80041c3751d",
+    "key": "/library/people/5ec4151f24bfc80041c3751d",
+    "order": 100,
+    "role": "Man",
+    "slug": "jason-van",
+    "tag": "Jason Van",
+    "type": "person"
+   },
+   {
+    "id": "5d77683254f42c001f8c3c81",
+    "key": "/library/people/5d77683254f42c001f8c3c81",
+    "order": 101,
+    "role": "Man",
+    "slug": "jamie-mcshane",
+    "tag": "Jamie McShane",
+    "thumb": "https://metadata-static.plex.tv/2/people/28b331b002bacda6d4476e482af88c0a.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77704ebbb697001f65054e",
+    "key": "/library/people/5d77704ebbb697001f65054e",
+    "order": 102,
+    "role": "Sleeping Soldier (uncredited)",
+    "slug": "michael-keyes",
+    "tag": "Michael Keyes",
+    "type": "person"
+   },
+   {
+    "id": "5dce6ae6124dfe001fcca0a0",
+    "key": "/library/people/5dce6ae6124dfe001fcca0a0",
+    "order": 103,
+    "role": "Crying Soldier (uncredited)",
+    "slug": "greg-wendell-reid",
+    "tag": "Greg Wendell Reid",
+    "thumb": "https://metadata-static.plex.tv/5/people/5759e8fa259ead5914b9fb97bcc8b612.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776c8e96b655001fe3492e",
+    "key": "/library/people/5d776c8e96b655001fe3492e",
+    "order": 104,
+    "role": "Hoodlum (uncredited)",
+    "slug": "rabatan-salem",
+    "tag": "Rabatan Salem",
+    "type": "person"
+   },
+   {
+    "id": "5d7768328718ba001e313dc4",
+    "key": "/library/people/5d7768328718ba001e313dc4",
+    "order": 105,
+    "role": "Two Fry (uncredited)",
+    "slug": "brian-j-williams",
+    "tag": "Brian J. Williams",
+    "thumb": "https://metadata-static.plex.tv/9/people/97b1b529fd4ef1b353fa8bff80c0c7a1.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776825999c64001ec2c019",
+    "key": "/library/people/5d776825999c64001ec2c019",
+    "order": 106,
+    "role": "Bodyguard / Shopper (uncredited)",
+    "slug": "gerard-j-reyes",
+    "tag": "Gerard J. Reyes",
+    "type": "person"
+   },
+   {
+    "id": "5d77688bebdf2200209c1f5f",
+    "key": "/library/people/5d77688bebdf2200209c1f5f",
+    "order": 107,
+    "role": "Captain Sash",
+    "slug": "steven-flynn",
+    "tag": "Steven Flynn",
+    "thumb": "https://metadata-static.plex.tv/3/people/31e5c011721512ee26c41e3a037daa20.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776825880197001ec902f1",
+    "key": "/library/people/5d776825880197001ec902f1",
+    "order": 108,
+    "role": "Marco",
+    "slug": "ilia-volok",
+    "tag": "Ilia Volok",
+    "thumb": "https://metadata-static.plex.tv/8/people/806af00b79d9ccc90a10f5704619ef26.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683c6f4521001ea9d46e",
+    "key": "/library/people/5d77683c6f4521001ea9d46e",
+    "order": 109,
+    "role": "Salesman",
+    "slug": "lyle-kanouse",
+    "tag": "Lyle Kanouse",
+    "thumb": "https://metadata-static.plex.tv/a/people/a2137588b59911a050e6daaa1d168e1f.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d77688996b655001fdbaf91",
+    "key": "/library/people/5d77688996b655001fdbaf91",
+    "order": 110,
+    "role": "Bester",
+    "slug": "dax-griffin",
+    "tag": "Dax Griffin",
+    "thumb": "https://metadata-static.plex.tv/6/people/64e53325927fe099510db92cd3903e73.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5dd8747aedf40c001de9737f",
+    "key": "/library/people/5dd8747aedf40c001de9737f",
+    "order": 111,
+    "role": "Lacey #1",
+    "slug": "roderick-mccarthy",
+    "tag": "Roderick McCarthy",
+    "thumb": "https://metadata-static.plex.tv/6/people/67ae2692f530b39e3d46dd586e109d2d.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d776862f59e58002189cb5b",
+    "key": "/library/people/5d776862f59e58002189cb5b",
+    "order": 112,
+    "role": "Saffron",
+    "slug": "christina-hendricks",
+    "tag": "Christina Hendricks",
+    "thumb": "https://metadata-static.plex.tv/4/people/4ee0c988d3d9fdeb77314918a1c4fcc5.jpg",
+    "type": "person"
+   }
+  ],
+  "SeasonType": [
+   {
+    "id": "tmdbAiring",
+    "source": "tmdb",
+    "tag": "Aired",
+    "title": "The Movie Database (Aired)"
+   },
+   {
+    "id": "tvdbAiring",
+    "source": "tvdb",
+    "tag": "Aired",
+    "title": "TheTVDB (Aired)"
+   },
+   {
+    "id": "tvdbDvd",
+    "source": "tvdb",
+    "tag": "DVD",
+    "title": "TheTVDB (DVD)"
+   },
+   {
+    "id": "tvdbAbsolute",
+    "source": "tvdb",
+    "tag": "Absolute",
+    "title": "TheTVDB (Absolute)"
+   }
+  ],
+  "Similar": [
+   {
+    "guid": "plex://show/5f13ef485d761b0042e9049b",
+    "tag": "Debris"
+   },
+   {
+    "guid": "plex://show/5fd4f9d0618d00002df3959f",
+    "tag": "Ahsoka"
+   },
+   {
+    "guid": "plex://show/5fde3ba5fd2ef4002d761f9a",
+    "tag": "The Book of Boba Fett"
+   },
+   {
+    "guid": "plex://show/5d9c0874705e7a001e6ddd35",
+    "tag": "Samurai Jack"
+   },
+   {
+    "guid": "plex://show/5d9c0876ec357c001f9ad185",
+    "tag": "Andromeda"
+   },
+   {
+    "guid": "plex://show/5d9c087502391c001f58b299",
+    "tag": "Battle of the Planets"
+   },
+   {
+    "guid": "plex://show/5d9c0879d4f2a9001f801bd7",
+    "tag": "Stargate Universe"
+   },
+   {
+    "guid": "plex://show/5d9c0819ba6eb9001fb9bde2",
+    "tag": "Star Trek: Deep Space Nine"
+   },
+   {
+    "guid": "plex://show/5d9c08cdba6eb9001fbaa78e",
+    "tag": "Battlestar Galactica"
+   },
+   {
+    "guid": "plex://show/5e1621e7b0b6c1003fd4b475",
+    "tag": "The Mandalorian"
+   }
+  ],
+  "Studio": [
+   {
+    "tag": "Mutant Enemy Productions"
+   },
+   {
+    "tag": "20th Century Fox Television"
+   }
+  ],
+  "Writer": [
+   {
+    "id": "5d776828880197001ec90e8f",
+    "key": "/library/people/5d776828880197001ec90e8f",
+    "role": "Writer",
+    "slug": "joss-whedon",
+    "tag": "Joss Whedon",
+    "thumb": "https://metadata-static.plex.tv/3/people/35ab0f8e713edf5306373298f75629c0.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5d7769ae7a53e9001e6ed3b4",
+    "key": "/library/people/5d7769ae7a53e9001e6ed3b4",
+    "role": "Writer",
+    "slug": "tim-minear",
+    "tag": "Tim Minear",
+    "thumb": "https://metadata-static.plex.tv/3/people/3f8e6f9871b1f895e2c2d8de196bfdae.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5e1639e7316a39003ef83c01",
+    "key": "/library/people/5e1639e7316a39003ef83c01",
+    "role": "Writer",
+    "slug": "drew-greenberg",
+    "tag": "Drew Greenberg",
+    "type": "person"
+   },
+   {
+    "id": "5d77683161141d001fb14ba1",
+    "key": "/library/people/5d77683161141d001fb14ba1",
+    "role": "Writer",
+    "slug": "ben-edlund",
+    "tag": "Ben Edlund",
+    "thumb": "https://metadata-static.plex.tv/c/people/c9498f9430dd6a652d0a38f7b9f20ba8.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5e16353ccd0850003b75e863",
+    "key": "/library/people/5e16353ccd0850003b75e863",
+    "role": "Writer",
+    "slug": "cheryl-cain-1",
+    "tag": "Cheryl Cain",
+    "type": "person"
+   },
+   {
+    "id": "5d776902fb0d55001f51f855",
+    "key": "/library/people/5d776902fb0d55001f51f855",
+    "role": "Writer",
+    "slug": "jane-espenson",
+    "tag": "Jane Espenson",
+    "thumb": "https://metadata-static.plex.tv/e/people/ebd911e548f2e7a1d271c61303d4ad88.jpg",
+    "type": "person"
+   },
+   {
+    "id": "5f40335804a8650040a0eaca",
+    "key": "/library/people/5f40335804a8650040a0eaca",
+    "role": "Writer",
+    "slug": "jose-molina-5",
+    "tag": "Jose Molina",
+    "type": "person"
+   }
+  ],
+  "addedAt": 1032480000,
+  "art": "https://image.tmdb.org/t/p/original/te4VJNMipsFQofCkiytuyswGDlV.jpg",
+  "audienceRating": 9.6,
+  "audienceRatingImage": "rottentomatoes://image.rating.upright",
+  "banner": "https://artworks.thetvdb.com/banners/graphical/7097-g.jpg",
+  "childCount": 1,
+  "contentRating": "TV-14",
+  "duration": 2700000,
+  "guid": "plex://show/5d9c086c7d06d9001ffd27aa",
+  "imdbRatingCount": 305057,
+  "key": "/library/metadata/5d9c086c7d06d9001ffd27aa/children",
+  "lastEpisodeOriginallyAvailableAt": "2002-12-20",
+  "lastSeasonOriginallyAvailableAt": "2002-09-20",
+  "leafCount": 23,
+  "originallyAvailableAt": "2002-09-20",
+  "publicPagesURL": "https://watch.plex.tv/show/firefly",
+  "rating": 7.7,
+  "ratingImage": "rottentomatoes://image.rating.ripe",
+  "ratingKey": "5d9c086c7d06d9001ffd27aa",
+  "studio": "Mutant Enemy Productions",
+  "summary": "In the year 2517, the universe is a vast frontier where lawlessness reigns and adventure awaits! Join Captain Malcolm Reynolds and his ragtag crew aboard the spaceship Serenity as they navigate the fringes of society, battling the oppressive Alliance and facing off against ruthless bounty hunters.",
+  "tagline": "Meet the most spaced-out crew in the galaxy.",
+  "theme": "https://tvthemes.plexapp.com/78874.mp3",
+  "thumb": "https://image.tmdb.org/t/p/original/vZcKsy4sGAvWMVqLluwYuoi11Kj.jpg",
+  "title": "Firefly",
+  "type": "show",
+  "userState": false,
+  "year": 2002
+ }
+}
