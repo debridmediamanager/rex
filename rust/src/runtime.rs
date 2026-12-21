@@ -50,6 +50,8 @@ mod hubpins;
 mod gates;
 mod i18n;
 mod item_hubs;
+#[cfg(test)]
+mod item_hubs_tests;
 mod listing;
 mod limits;
 mod livetv;

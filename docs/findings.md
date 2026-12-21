@@ -16839,3 +16839,50 @@ channel of five 6.5-8 min films, in order.
   overloaded host), as a live buffer is. Not seen: its picture, which Xvfb's capture does not hold.
 - A rex's transcoder probe (`-readrate`, `-readrate_initial_burst`) ends in the background a few
   seconds after it starts: a channel tuned before then runs on `-re` with no head start.
+
+## Item related shelves: director, actors, network and cross-library collections (2026-12-21)
+
+Measured against a real PMS 1.43.6.11212 across multi-section movie and TV libraries, on
+`/library/metadata/{id}/related` (with and without `includeAugmentations=1&includeExternalMetadata=1&includeMeta=1`),
+`/hubs/metadata/{id}/related`, `/library/metadata/{id}?includeRelated=1` and `/hubs/metadata/{id}/postplay`
+(identical hub lists on the three related paths, with `includeRelated=1` capping at 5 unless
+`includeRelatedCount` is set; `postplay` carries only `movie.similar` and none of the shelves below):
+
+- **Collection shelves replace ONLY `movie.similar`/`tv.similar`, never the person/network shelves.**
+  A collection member carries `collection.related.{section}.{type}` (`1` for movie, `2` for show)
+  in section-id order across every library section holding a plain collection with the same tag
+  name (`<title> Collection` in the item's own section; `Movies in <title> Collection` or
+  `TV Shows in <title> Collection` in other sections), followed by the director/network and actor
+  shelves. Smart collections contribute no shelf. `collectionSort=2` uses
+  `sort=taggingIndex:nullsLast,titleSort` in the hub `key` (and `0` uses
+  `originallyAvailableAt,year:nullsLast`).
+- **Show similarity hub identifier is `tv.similar`** (`context: "hub.tv.similar"`, `title: "Related Shows"`),
+  not `show.similar`.
+- **Movie person shelves** (same library section, excluding the item itself via `&id!={id}`, sorted
+  by default `titleSort` ascending, matching the hub's `key` listing):
+  - `movie.same.director` (`context: "hub.movie.same.director"`, `title: "More by <Director>"`,
+    `key: "/library/sections/{s}/all?director={id}&id!={rk}"`): checks `Director[0]` ONLY (a
+    co-directed film whose first director has 3 other films and third has 12 emits none), threshold
+    **>= 5** other movies (4 -> absent, 5 -> present).
+  - `movie.same.actor.{idx}` (`context: "hub.movie.same.actor"`, `title: "More with <Actor>"`,
+    `key: "/library/sections/{s}/all?actor={id}&id!={rk}"`): checks `Role[0..2]` ONLY (index 2 with
+    47 other movies emits none), preserves the actor's 0-based `Role` index in the identifier even
+    when index 0 did not qualify, threshold **>= 5** other movies (4 -> absent, 5 -> present).
+- **Show network and actor shelves** (same library section, excluding the item itself, sorted by
+  `titleSort` ascending):
+  - `tv.morefromnetwork` (`context: "hub.tv.morefromnetwork"`, `title: "More from <Studio>"`,
+    `key: "/library/sections/{s}/all?type=2&studio={encoded}&id!={rk}"`): uses `studio` (percent-encoding
+    punctuation including `.` and `+`), threshold **>= 2** other shows (1 -> absent, 2 -> present).
+  - `tv.same.actor.{idx}` (`context: "hub.tv.same.actor"`, `title: "More with <Actor>"`,
+    `key: "/library/sections/{s}/all?actor={id}&id!={rk}"`): checks `Role[0..6]` ONLY (index 6 with
+    15 other shows emits none), preserves 0-based `Role` index, threshold **>= 3** other shows
+    (2 -> absent, 3 -> present).
+- **Row shape**: on PMS 1.43.6, `movie.similar`/`tv.similar` carries FULL rows (`Guid`, `Rating`,
+  all `Role`s with ids, Part `Stream`s), while `collection.related`, `movie.same.director`,
+  `movie.same.actor.*`, `tv.morefromnetwork` and `tv.same.actor.*` carry LIGHT grid rows (no `Guid`
+  or `Rating`, 3 text-only `Role`s, no `Stream`s).
+- **Seasons and episodes** return no related shelves.
+- **Localisation**: PMS translates all five templates (`Movies in %s Collection`,
+  `TV Shows in %s Collection`, `More by %s`, `More with %s`, `More from %s`) in all 33 languages
+  held by `data/title_templates.json`; rex's own translations were added and `Localiser::hub_title`
+  matches the most specific template first so `Movies in %s Collection` beats `%s Collection`.

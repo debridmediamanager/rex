@@ -248,25 +248,35 @@ pub(super) struct Localiser<'a> {
 
 impl Localiser<'_> {
     /// `Recently Added in <library>` and friends are localised around the name.
+    /// Prefer a longer prefix first (`More from %s` beats `%s Collection` for a studio
+    /// named `The Criterion Collection`), then a longer suffix (`Movies in %s Collection`
+    /// beats `%s Collection`).
     fn hub_title(&self, title: &str) -> Option<String> {
+        let mut best: Option<((usize, usize), String)> = None;
         for (template, languages) in self.templates?.as_object()? {
-            let (head, tail) = template.split_once("%s")?;
+            let Some((head, tail)) = template.split_once("%s") else {
+                continue;
+            };
             if title.len() > head.len() + tail.len()
                 && title.starts_with(head)
                 && title.ends_with(tail)
             {
+                let rank = (head.len(), tail.len());
+                if best.as_ref().is_some_and(|(prev, _)| *prev >= rank) {
+                    continue;
+                }
                 if let Some(target) = languages
                     .get(self.language)
                     .and_then(Value::as_str)
                     .filter(|t| !t.is_empty())
                 {
-                    return Some(
-                        target.replace("%s", &title[head.len()..title.len() - tail.len()]),
-                    );
+                    let localised =
+                        target.replace("%s", &title[head.len()..title.len() - tail.len()]);
+                    best = Some((rank, localised));
                 }
             }
         }
-        None
+        best.map(|(_, localised)| localised)
     }
 
     fn string(&self, text: &str, attribute: &str, in_row: bool) -> Option<String> {

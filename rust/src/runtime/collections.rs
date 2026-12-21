@@ -8,6 +8,35 @@
 
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CollectionOrder {
+    Release,
+    Alphabetical,
+    Custom,
+}
+
+/// Measured cycle-15 `collectionSort` rules: `2` is custom, any other non-zero integer is
+/// alphabetical, and anything else falls back to release date.
+pub(super) fn collection_order(prefs: &HashMap<String, String>) -> CollectionOrder {
+    let sort = prefs
+        .get("collectionSort")
+        .map(String::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("0");
+    if sort == "2" {
+        return CollectionOrder::Custom;
+    }
+    let digits = sort.trim_start_matches(['+', '-']);
+    if !digits.is_empty()
+        && digits.bytes().all(|byte| byte.is_ascii_digit())
+        && !digits.trim_start_matches('0').is_empty()
+    {
+        CollectionOrder::Alphabetical
+    } else {
+        CollectionOrder::Release
+    }
+}
+
 /// The Plex type number a collection's `ratingCount` carries for its members.
 fn member_type_number(subtype: &str) -> i64 {
     match subtype {
@@ -171,35 +200,26 @@ impl Runtime {
             .iter()
             .filter_map(|key| self.catalog.get(key).cloned())
             .collect();
-        let sort = collection
-            .prefs
-            .get("collectionSort")
-            .cloned()
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "0".to_string());
-        if sort == "2" {
-            return rows;
-        }
-        let digits = sort.trim_start_matches(['+', '-']);
-        let alphabetical = !digits.is_empty()
-            && digits.bytes().all(|b| b.is_ascii_digit())
-            && !digits.trim_start_matches('0').is_empty();
         let mut rows = rows;
-        if alphabetical {
-            rows.sort_by_key(|row| {
-                row.get("titleSort")
-                    .filter(|value| truthy(value))
-                    .or_else(|| row.get("title"))
-                    .map(string_value)
-                    .unwrap_or_default()
-                    .to_lowercase()
-            });
-        } else {
-            rows.sort_by_key(|row| {
-                row.get("originallyAvailableAt")
-                    .map(string_value)
-                    .unwrap_or_default()
-            });
+        match collection_order(&collection.prefs) {
+            CollectionOrder::Custom => return rows,
+            CollectionOrder::Alphabetical => {
+                rows.sort_by_key(|row| {
+                    row.get("titleSort")
+                        .filter(|value| truthy(value))
+                        .or_else(|| row.get("title"))
+                        .map(string_value)
+                        .unwrap_or_default()
+                        .to_lowercase()
+                });
+            }
+            CollectionOrder::Release => {
+                rows.sort_by_key(|row| {
+                    row.get("originallyAvailableAt")
+                        .map(string_value)
+                        .unwrap_or_default()
+                });
+            }
         }
         rows
     }
