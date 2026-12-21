@@ -277,9 +277,20 @@ impl Localiser<'_> {
         } else {
             None
         };
+        // Measured on the Related shelves alone: any other hub keeps a title that only reads like
+        // one of these (a pinned collection a person named "More with Ada").
+        const RELATED_ONLY: [&str; 5] = [
+            "Movies in %s Collection",
+            "TV Shows in %s Collection",
+            "More by %s",
+            "More with %s",
+            "More from %s",
+        ];
         let mut best: Option<((usize, usize), String)> = None;
         for (template, languages) in self.templates?.as_object()? {
-            if allowed.is_some_and(|only| !only.contains(&template.as_str())) {
+            if allowed.is_some_and(|only| !only.contains(&template.as_str()))
+                || (allowed.is_none() && RELATED_ONLY.contains(&template.as_str()))
+            {
                 continue;
             }
             let Some((head, tail)) = template.split_once("%s") else {

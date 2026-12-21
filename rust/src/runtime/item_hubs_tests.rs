@@ -672,3 +672,24 @@ fn shared_user_without_cross_library_access_keeps_related_movies() {
 
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_pinned_collection_named_like_a_related_shelf_keeps_its_name() {
+    let templates = serde_json::from_slice::<Value>(&super::sidecar_bytes("title_templates.json").unwrap()).unwrap();
+    let strings = json!({});
+    let language_enum = |_: &str| None;
+    let localiser = super::i18n::Localiser {
+        strings: &strings,
+        templates: templates.get("templates"),
+        enum_leads: templates.get("enum_leads"),
+        language: "nb",
+        language_enum: &language_enum,
+    };
+    let mut doc = json!({"Hub": [
+        {"hubIdentifier": "custom.collection.1.903", "title": "More with Ada"},
+        {"hubIdentifier": "movie.same.actor.0", "title": "More with Ada"},
+    ]});
+    localiser.walk(&mut doc, None, false);
+    assert_eq!(doc["Hub"][0]["title"], "More with Ada");
+    assert_ne!(doc["Hub"][1]["title"], "More with Ada");
+}
