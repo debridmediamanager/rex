@@ -50,13 +50,15 @@ fn stamped(incomplete: bool, mut answer: Value) -> Value {
 }
 
 /// Extract an `/extras` list only when every page reported by `totalSize` arrived.
+/// An answer with no `MediaContainer`, or a `Metadata` that is no list, is no answer: taken as
+/// an empty one, it would remove every agent clip the title has.
 fn complete_extras(answer: &Value) -> Option<Vec<Value>> {
-    let total = answer.pointer("/MediaContainer/totalSize").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let rows = answer
-        .pointer("/MediaContainer/Metadata")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let container = answer.get("MediaContainer").filter(|container| container.is_object())?;
+    let total = container.get("totalSize").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let rows = match container.get("Metadata") {
+        None => Vec::new(),
+        Some(rows) => rows.as_array()?.clone(),
+    };
     (total == 0 || rows.len() >= total).then_some(rows)
 }
 
@@ -435,6 +437,14 @@ pub(crate) fn relink(items: &mut [Value], catalog: &Path, client: String, name: 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_extras_answer_with_no_container_is_no_answer() {
+        assert_eq!(super::complete_extras(&serde_json::json!({})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"Metadata": {}}})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"size": 0, "totalSize": 0}})), Some(vec![]));
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"totalSize": 2, "Metadata": [{}]}})), None);
+    }
+
     use super::*;
 
     #[test]
