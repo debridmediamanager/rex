@@ -248,25 +248,74 @@ pub(super) struct Localiser<'a> {
 
 impl Localiser<'_> {
     /// `Recently Added in <library>` and friends are localised around the name.
-    fn hub_title(&self, title: &str) -> Option<String> {
+    /// Producers may attach `_titleTemplate` (stripped before serialisation) so an
+    /// own-section collection named `Movies in Ada` keeps `%s Collection` instead of
+    /// matching `Movies in %s Collection`; otherwise known hub families match only
+    /// their own templates.
+    fn hub_title(
+        &self,
+        hub_id: &str,
+        explicit_template: Option<&str>,
+        title: &str,
+    ) -> Option<String> {
+        let single;
+        let allowed: Option<&[&str]> = if let Some(template) = explicit_template {
+            single = [template];
+            Some(&single)
+        } else if hub_id.starts_with("collection.related.") {
+            Some(&[
+                "Movies in %s Collection",
+                "TV Shows in %s Collection",
+                "%s Collection",
+            ])
+        } else if hub_id == "movie.same.director" || hub_id.starts_with("music.recent.artist") {
+            Some(&["More by %s"])
+        } else if hub_id.starts_with("movie.same.actor.") || hub_id.starts_with("tv.same.actor.") {
+            Some(&["More with %s"])
+        } else if hub_id == "tv.morefromnetwork" || hub_id.starts_with("tv.morefromnetwork.") {
+            Some(&["More from %s"])
+        } else {
+            None
+        };
+        // Measured on the Related shelves alone: any other hub keeps a title that only reads like
+        // one of these (a pinned collection a person named "More with Ada").
+        const RELATED_ONLY: [&str; 5] = [
+            "Movies in %s Collection",
+            "TV Shows in %s Collection",
+            "More by %s",
+            "More with %s",
+            "More from %s",
+        ];
+        let mut best: Option<((usize, usize), String)> = None;
         for (template, languages) in self.templates?.as_object()? {
-            let (head, tail) = template.split_once("%s")?;
+            if allowed.is_some_and(|only| !only.contains(&template.as_str()))
+                || (allowed.is_none() && RELATED_ONLY.contains(&template.as_str()))
+            {
+                continue;
+            }
+            let Some((head, tail)) = template.split_once("%s") else {
+                continue;
+            };
             if title.len() > head.len() + tail.len()
                 && title.starts_with(head)
                 && title.ends_with(tail)
             {
+                let rank = (head.len(), tail.len());
+                if best.as_ref().is_some_and(|(prev, _)| *prev >= rank) {
+                    continue;
+                }
                 if let Some(target) = languages
                     .get(self.language)
                     .and_then(Value::as_str)
                     .filter(|t| !t.is_empty())
                 {
-                    return Some(
-                        target.replace("%s", &title[head.len()..title.len() - tail.len()]),
-                    );
+                    let localised =
+                        target.replace("%s", &title[head.len()..title.len() - tail.len()]);
+                    best = Some((rank, localised));
                 }
             }
         }
-        None
+        best.map(|(_, localised)| localised)
     }
 
     fn string(&self, text: &str, attribute: &str, in_row: bool) -> Option<String> {
@@ -326,13 +375,23 @@ impl Localiser<'_> {
         match node {
             Value::Object(object) => {
                 let row = object.contains_key("ratingKey") || attribute == Some("MetadataItem");
-                if object.contains_key("hubIdentifier") {
+                if let Some(hub_id) = object
+                    .get("hubIdentifier")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                {
+                    let explicit_template = object
+                        .get("_titleTemplate")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
                     if let Some(title) = object
                         .get("title")
                         .and_then(Value::as_str)
                         .map(str::to_string)
                     {
-                        if let Some(localised) = self.hub_title(&title) {
+                        if let Some(localised) =
+                            self.hub_title(&hub_id, explicit_template.as_deref(), &title)
+                        {
                             object.insert("title".to_string(), json!(localised));
                         }
                     }

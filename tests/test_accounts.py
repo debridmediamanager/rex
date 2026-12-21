@@ -493,6 +493,11 @@ def share_gaps(server, variant):
         part = int(hidden[0]) * 10
         plain = server.ask(SHARED, "GET", "/library/parts/%d/1789187071/file.mkv" % part)[0]
         padded = server.ask(SHARED, "GET", "/library/parts/0%d/1789187071/file.mkv" % part)[0]
+        # Its shelves name its director, cast and collections (`/hubs/metadata/{id}/related`).
+        shelves = [server.ask(SHARED, "GET", "/hubs/metadata/%s/%s" % (hidden[0], leaf))[0] for leaf in ("related", "postplay")]
+        mine = server.ask(SHARED, "GET", "/hubs/metadata/%s/related" % visible[0])[0] if visible else 200
+        check(variant + ": a hidden row's related and post-play shelves are a 404, a visible one's are not",
+              shelves == [404, 404] and mine == 200, (shelves, mine))
         check(variant + ": a hidden row's part read is a 404 however its id is padded",
               plain == 404 and padded == 404, (plain, padded))
     # A comma list of keys is the owner's edit route as one key is.

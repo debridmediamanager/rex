@@ -407,7 +407,7 @@ pub(super) fn exclude_continue_watching(query: &HashMap<String, String>) -> bool
 }
 
 /// A shelf with no `count=` carries at most SIX rows (measured on the 1.42.2 reference).
-const SHELF_COUNT: i64 = 6;
+pub(super) const SHELF_COUNT: i64 = 6;
 /// `/hubs/home/recentlyAdded?type=2` caps at 50 (cycle 28, the 1.42.2 reference).
 const TV_RECENT_CAP: usize = 50;
 

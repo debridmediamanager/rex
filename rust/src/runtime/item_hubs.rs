@@ -6,6 +6,13 @@ use super::*;
 
 /// Cycle 55: the Related list is capped at 200 rows.
 const SIMILAR_CAP: usize = 200;
+/// Measured on PMS 1.43.6: thresholds and inspected Role slots for person/network shelves.
+const MOVIE_SAME_DIRECTOR_MIN: usize = 5;
+const MOVIE_SAME_ACTOR_MIN: usize = 5;
+const MOVIE_SAME_ACTOR_SLOTS: usize = 2;
+const TV_MORE_FROM_NETWORK_MIN: usize = 2;
+const TV_SAME_ACTOR_MIN: usize = 3;
+const TV_SAME_ACTOR_SLOTS: usize = 6;
 
 fn tag_names(tags: Option<&Value>, limit: Option<usize>) -> HashSet<String> {
     tags.and_then(Value::as_array)
@@ -18,6 +25,74 @@ fn tag_names(tags: Option<&Value>, limit: Option<usize>) -> HashSet<String> {
         .collect()
 }
 
+/// PMS 1.43.6 percent-encodes punctuation including `.` and `+` in `tv.morefromnetwork` keys.
+fn encode_studio_param(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn title_text<'a>(row: &'a RowRef<'_>) -> std::borrow::Cow<'a, str> {
+    let field = row
+        .get("titleSort")
+        .filter(|value| truthy(value))
+        .or_else(|| row.get("title"));
+    match field {
+        Some(Field::Str(text)) => std::borrow::Cow::Borrowed(text),
+        Some(other) => std::borrow::Cow::Owned(string_value(other)),
+        None => std::borrow::Cow::Borrowed(""),
+    }
+}
+
+fn cmp_title_sort(left: &RowRef<'_>, right: &RowRef<'_>) -> std::cmp::Ordering {
+    let (a, b) = (title_text(left), title_text(right));
+    let order = if a.is_ascii() && b.is_ascii() {
+        a.bytes()
+            .map(|byte| byte.to_ascii_lowercase())
+            .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
+    } else {
+        a.to_lowercase().cmp(&b.to_lowercase())
+    };
+    order.then_with(|| left.hot.position.cmp(&right.hot.position))
+}
+
+/// Non-negative shelf limit from `count=`, or `None` when negative (full sort needed).
+fn shelf_limit(count: Option<&String>) -> Option<usize> {
+    let Some(raw) = count.filter(|value| super::resume::int_param(value, Some(32))) else {
+        return Some(super::resume::SHELF_COUNT as usize);
+    };
+    let parsed = raw
+        .trim_start_matches('+')
+        .parse::<i64>()
+        .unwrap_or(super::resume::SHELF_COUNT);
+    (parsed >= 0).then_some(parsed as usize)
+}
+
+/// Put the first `limit` rows in ascending `titleSort` order without sorting the tail.
+fn sort_top_by_title(rows: &mut [RowRef<'_>], count: Option<&String>) {
+    match shelf_limit(count) {
+        Some(0) => {}
+        Some(limit) if rows.len() > limit => {
+            rows.select_nth_unstable_by(limit, cmp_title_sort);
+            rows[..limit].sort_by(cmp_title_sort);
+        }
+        _ => rows.sort_by(cmp_title_sort),
+    }
+}
+
+fn tag_entry_id(tag: &Value, field: &str, name: &str) -> String {
+    tag.get("id")
+        .map(string_value)
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| tag_id(field, name).to_string())
+}
+
 impl Runtime {
     /// Rows a client should offer as "Related".  Cycle 55 REFUTED "the reference
     /// fills this from its metadata agent": the binary counts the item's FIRST THREE
@@ -26,18 +101,24 @@ impl Runtime {
     /// descending, capped at 200 -- which reproduces the 1.42.2 reference's movie 19770
     /// exactly.
     pub(super) fn similar_rows(&self, row: &Value) -> Vec<Value> {
+        self.similar_rows_refs(row, SIMILAR_CAP)
+            .into_iter()
+            .map(|row| row.body().clone())
+            .collect()
+    }
+
+    /// Borrowed `RowRef` form of [`Self::similar_rows`], capped at `cap` so `related_hubs`
+    /// neither clones 200 rows nor sorts the tail past the shelf page.
+    fn similar_rows_refs(&self, row: &Value, cap: usize) -> Vec<RowRef<'_>> {
         let genres = tag_names(row.get("Genre"), Some(3));
         let roles = tag_names(row.get("Role"), Some(4));
-        if genres.is_empty() && roles.is_empty() {
+        if genres.is_empty() && roles.is_empty() || cap == 0 {
             return Vec::new();
         }
         let key = key_of(row).unwrap_or_default();
         let section = string_value(row.get("librarySectionID").unwrap_or(&Value::Null));
-        // The candidates are the library's own TOP-LEVEL rows (`section_items`), so an
-        // episode or a season never has a Related shelf.
+        // Top-level rows only (`section_items`), so seasons and episodes have no Related shelf.
         let candidates = self.section_row_refs(&section);
-        // Each candidate's genres and cast as its search entry holds them, lowercased
-        // (`corpus.rs`): read off the rows, Related read every title of the library.
         let hot = self.catalog.hot();
         let (entries, _) = hot.corpus();
         let wanted = |names: &HashSet<String>| names.iter().filter_map(|name| hot.lower_tag(name)).collect::<HashSet<u32>>();
@@ -60,125 +141,346 @@ impl Runtime {
                 })
             })
             .collect::<Vec<_>>();
-        scored.sort_by(|left, right| {
+        let cmp = |left: &(usize, String, RowRef<'_>), right: &(usize, String, RowRef<'_>)| {
             right
                 .0
                 .cmp(&left.0)
                 .then_with(|| left.1.is_empty().cmp(&right.1.is_empty()))
                 .then_with(|| right.1.cmp(&left.1))
-        });
-        scored
-            .into_iter()
-            .take(SIMILAR_CAP)
-            .map(|(_, _, row)| row.body().clone())
-            .collect()
+                .then_with(|| left.2.hot.position.cmp(&right.2.hot.position))
+        };
+        let cap = cap.min(SIMILAR_CAP);
+        if scored.len() > cap {
+            scored.select_nth_unstable_by(cap, cmp);
+            scored.truncate(cap);
+        }
+        scored.sort_by(cmp);
+        scored.into_iter().map(|(_, _, row)| row).collect()
     }
 
-    /// Cycle 57, measured on plexscratch42 and plexscratch: the
-    /// `collection.related.{section}.1` shelf of a collection member.  It exists only
-    /// while the collection has TWO members or more, and while it exists it REPLACES
-    /// `movie.similar`; a smart collection contributes no shelf.  A real PMS answers only
-    /// the earlier-created of two such collections; rex answers each, in creation order,
-    /// `.1`, `.2` and on, at most ten (findings, "A deliberate deviation: one shelf per
-    /// collection").
+    /// Cycle 57 + PMS 1.43.6: `collection.related.{section}.{type}` shelves for plain
+    /// collections in the item's own section (>= 2 members) and matching tags in other
+    /// sections (`Movies in ...` / `TV Shows in ...`), ordered by section id. Replaces
+    /// `movie.similar`/`tv.similar` only. Deliberate deviation from PMS: emits every
+    /// collection in creation order (max 10), not only the earliest (findings).
     fn collection_related_hubs(
         &self,
         row: &Value,
         query: &HashMap<String, String>,
     ) -> Vec<Value> {
-        let Some(key) = key_of(row) else { return Vec::new(); };
+        let Some(key) = key_of(row) else {
+            return Vec::new();
+        };
+        let row_section = string_value(row.get("librarySectionID").unwrap_or(&Value::Null));
+        let mut own_collections = self
+            .collections
+            .values()
+            .filter(|collection| {
+                !collection.smart
+                    && collection.items.contains(&key)
+                    && self.section(&collection.section).is_some()
+            })
+            .collect::<Vec<_>>();
+        if own_collections.is_empty() {
+            return Vec::new();
+        }
+        own_collections.sort_by_key(|collection| collection.id.parse::<i64>().unwrap_or(i64::MAX));
+        // The other libraries' shelves were measured for films and shows only; a season's or an
+        // episode's collection keeps the one shelf of its own library it always had.
+        let film_or_show = matches!(row.get("type").and_then(Value::as_str), Some("movie" | "show"));
         let mut hubs = Vec::new();
-        let mut collections = self.collections.values().collect::<Vec<_>>();
-        collections.sort_by_key(|collection| collection.id.parse::<i64>().unwrap_or(i64::MAX));
-        for collection in collections {
-            if collection.smart || !collection.items.contains(&key) {
-                continue;
-            }
-            let mut rows = collection
-                .items
-                .iter()
-                .filter_map(|member| self.catalog.get(member).cloned())
+        let mut seen_ids = HashSet::new();
+        let mut per_section: HashMap<&str, usize> = HashMap::new();
+        for own in own_collections {
+            let own_tag = own.tag_name();
+            let mut matched = self
+                .collections
+                .values()
+                .filter(|candidate| {
+                    !candidate.smart
+                        && self.section(&candidate.section).is_some()
+                        && candidate.tag_name().eq_ignore_ascii_case(&own_tag)
+                        && (candidate.id == own.id || (candidate.section != row_section && film_or_show))
+                })
                 .collect::<Vec<_>>();
-            if rows.len() < 2 {
-                continue;
-            }
-            // Release date, then year with nulls last (3, 1, 4 for 2006, 2008, 2010).
-            rows.sort_by_key(|row| {
-                let released = row
-                    .get("originallyAvailableAt")
-                    .map(string_value)
-                    .unwrap_or_default();
-                let year = row.get("year").and_then(Value::as_i64);
+            matched.sort_by_key(|candidate| {
                 (
-                    !released.is_empty(),
-                    released,
-                    year.is_none(),
-                    year.unwrap_or(0),
-                    string_value(
-                        row.get("titleSort")
-                            .or_else(|| row.get("title"))
-                            .unwrap_or(&Value::Null),
-                    )
-                    .to_lowercase(),
+                    candidate.section.parse::<i64>().unwrap_or(i64::MAX),
+                    candidate.id.parse::<i64>().unwrap_or(i64::MAX),
                 )
             });
-            let kind = if collection.subtype.is_empty() {
-                "movie"
-            } else {
-                collection.subtype.as_str()
-            };
-            let type_number = match kind {
-                "show" => 2,
-                "season" => 3,
-                "episode" => 4,
-                _ => 1,
-            };
-            let tag = tag_id(
-                "Collection",
-                if collection.tag.is_empty() {
-                    &collection.title
+            for collection in matched {
+                if !seen_ids.insert(collection.id.as_str()) {
+                    continue;
+                }
+                let min_members = if collection.section == row_section { 2 } else { 1 };
+                if collection.items.len() < min_members {
+                    continue;
+                }
+                let mut rows = collection
+                    .items
+                    .iter()
+                    .filter_map(|member| self.catalog.lazy_get(member))
+                    .filter(|member| self.visible(member))
+                    .collect::<Vec<_>>();
+                if rows.len() < min_members {
+                    continue;
+                }
+                let sort_param = match collections::collection_order(&collection.prefs) {
+                    collections::CollectionOrder::Custom => "taggingIndex:nullsLast,titleSort",
+                    collections::CollectionOrder::Alphabetical => {
+                        sort_top_by_title(&mut rows, query.get("count"));
+                        "titleSort"
+                    }
+                    collections::CollectionOrder::Release => {
+                        // Release date, then year with nulls last (3, 1, 4 for 2006, 2008, 2010).
+                        rows.sort_by_cached_key(|row| {
+                            let released = row
+                                .get("originallyAvailableAt")
+                                .map(string_value)
+                                .unwrap_or_default();
+                            let year = row.get("year").and_then(Field::as_i64);
+                            (
+                                !released.is_empty(),
+                                released,
+                                year.is_none(),
+                                year.unwrap_or(0),
+                                title_text(row).to_lowercase(),
+                            )
+                        });
+                        "originallyAvailableAt,year:nullsLast"
+                    }
+                };
+                let kind = if collection.subtype.is_empty() {
+                    "movie"
                 } else {
-                    &collection.tag
-                },
-            );
-            let section = &collection.section;
-            let mut built = self.hub(
-                &format!("collection.related.{section}.{}", hubs.len() + 1),
-                &format!("{} Collection", collection.title),
-                &rows,
-                query.get("count"),
-                kind,
-                true,
-                vec![
+                    collection.subtype.as_str()
+                };
+                let type_number: usize = match kind {
+                    "show" => 2,
+                    "season" => 3,
+                    "episode" => 4,
+                    _ => 1,
+                };
+                let tag = self.collection_tag_id(collection);
+                let section = collection.section.as_str();
+                let emitted = per_section.entry(section).or_insert(0);
+                let suffix = type_number + *emitted;
+                *emitted += 1;
+                let (title_template, title) = if section == row_section {
+                    ("%s Collection", format!("{} Collection", collection.title))
+                } else if kind == "show" {
                     (
-                        "key",
-                        json!(format!(
-                            "/library/sections/{section}/all?type={type_number}&tagId={tag}&sort=originallyAvailableAt,year:nullsLast"
-                        )),
-                    ),
-                    ("context", json!("hub.collection.related")),
-                ],
-            );
-            let keys = built
-                .get("Metadata")
-                .and_then(Value::as_array)
-                .map(|rows| rows.iter().filter_map(key_of).collect::<Vec<_>>())
-                .unwrap_or_default();
-            built.insert(
-                "hubKey".to_string(),
-                json!(format!("/library/metadata/{}", keys.join(","))),
-            );
-            hubs.push(Value::Object(built));
-            if hubs.len() == 10 {
-                break;
+                        "TV Shows in %s Collection",
+                        format!("TV Shows in {} Collection", collection.title),
+                    )
+                } else {
+                    (
+                        "Movies in %s Collection",
+                        format!("Movies in {} Collection", collection.title),
+                    )
+                };
+                let mut built = self.hub(
+                    &format!("collection.related.{section}.{suffix}"),
+                    &title,
+                    &rows,
+                    query.get("count"),
+                    kind,
+                    false,
+                    vec![
+                        (
+                            "key",
+                            json!(format!(
+                                "/library/sections/{section}/all?type={type_number}&tagId={tag}&sort={sort_param}"
+                            )),
+                        ),
+                        ("context", json!("hub.collection.related")),
+                        ("style", json!("shelf")),
+                        ("_titleTemplate", json!(title_template)),
+                    ],
+                );
+                set_hub_key(&mut built);
+                hubs.push(Value::Object(built));
+                if hubs.len() == 10 {
+                    return hubs;
+                }
             }
         }
         hubs
     }
 
-    /// An item's related shelves, shared by every endpoint that carries them: the
-    /// collection shelf when there is one, else the FULL-row `movie.similar` (or
-    /// `show.similar`) hub.
+    /// Measured on PMS 1.43.6: director/network/actor shelves that follow collection/similar
+    /// on `/related` and `includeRelated=1` (never `postplay`), excluding the item itself.
+    fn person_and_network_hubs(
+        &self,
+        row: &Value,
+        query: &HashMap<String, String>,
+    ) -> Vec<Value> {
+        let kind = match row.get("type").and_then(Value::as_str) {
+            Some("movie") => "movie",
+            Some("show") => "show",
+            _ => return Vec::new(),
+        };
+        let Some(key) = key_of(row) else {
+            return Vec::new();
+        };
+        let section = string_value(row.get("librarySectionID").unwrap_or(&Value::Null));
+        if section.is_empty() {
+            return Vec::new();
+        }
+        // PMS inspects Director[0] only (co-directed films never fall back to Director[1]).
+        let director_target = (kind == "movie").then(|| {
+            row.get("Director")
+                .and_then(Value::as_array)
+                .and_then(|list| list.first())
+                .and_then(|tag| {
+                    let name = tag.get("tag").map(string_value).filter(|n| !n.is_empty())?;
+                    Some((tag_entry_id(tag, "Director", &name), name))
+                })
+        }).flatten();
+        let studio_target = (kind == "show").then(|| {
+            row.get("studio")
+                .map(string_value)
+                .filter(|studio| !studio.is_empty())
+        }).flatten();
+        let actor_slots = if kind == "movie" {
+            MOVIE_SAME_ACTOR_SLOTS
+        } else {
+            TV_SAME_ACTOR_SLOTS
+        };
+        let actor_targets = row
+            .get("Role")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .take(actor_slots)
+            .filter_map(|(index, tag)| {
+                let name = tag.get("tag").map(string_value).filter(|n| !n.is_empty())?;
+                Some((index, tag_entry_id(tag, "Role", &name), name))
+            })
+            .collect::<Vec<_>>();
+        if director_target.is_none() && studio_target.is_none() && actor_targets.is_empty() {
+            return Vec::new();
+        }
+
+        let hot = self.catalog.hot();
+        let (entries, names) = hot.corpus();
+        let director_id = director_target
+            .as_ref()
+            .and_then(|(_, name)| hot.raw_tag(name));
+        let actor_ids = actor_targets
+            .iter()
+            .map(|(_, _, name)| hot.raw_tag(name))
+            .collect::<Vec<_>>();
+
+        let mut director_rows = Vec::new();
+        let mut studio_rows = Vec::new();
+        let mut actor_rows: Vec<Vec<RowRef<'_>>> = vec![Vec::new(); actor_targets.len()];
+        for candidate in self.section_row_refs(&section) {
+            if candidate.get("type").and_then(Field::as_str) != Some(kind)
+                || key_of(&candidate).as_deref() == Some(key.as_str())
+            {
+                continue;
+            }
+            if let Some(studio) = &studio_target {
+                if candidate.get("studio").and_then(Field::as_str) == Some(studio.as_str()) {
+                    studio_rows.push(candidate);
+                }
+            }
+            let Some(entry) = entries.get(candidate.hot.position) else {
+                continue;
+            };
+            if let Some(target) = director_id {
+                if names.tags(entry, 1).iter().any(|(_, id)| *id == target) {
+                    director_rows.push(candidate);
+                }
+            }
+            if !actor_ids.is_empty() {
+                let roles = names.tags(entry, 0);
+                for (slot, target) in actor_ids.iter().enumerate() {
+                    if let Some(target) = *target {
+                        if roles.iter().any(|(_, id)| *id == target) {
+                            actor_rows[slot].push(candidate);
+                        }
+                    }
+                }
+            }
+        }
+
+        let count = query.get("count");
+        let mut hubs = Vec::new();
+        let mut push_shelf = |identifier: &str,
+                              title: &str,
+                              mut rows: Vec<RowRef<'_>>,
+                              min: usize,
+                              key_url: String,
+                              context: &str| {
+            if rows.len() < min {
+                return;
+            }
+            sort_top_by_title(&mut rows, count);
+            let mut built = self.hub(
+                identifier,
+                title,
+                &rows,
+                count,
+                kind,
+                false,
+                vec![
+                    ("key", json!(key_url)),
+                    ("context", json!(context)),
+                    ("style", json!("shelf")),
+                ],
+            );
+            set_hub_key(&mut built);
+            hubs.push(Value::Object(built));
+        };
+
+        if let Some((id, name)) = director_target {
+            push_shelf(
+                "movie.same.director",
+                &format!("More by {name}"),
+                director_rows,
+                MOVIE_SAME_DIRECTOR_MIN,
+                format!("/library/sections/{section}/all?director={id}&id!={key}"),
+                "hub.movie.same.director",
+            );
+        }
+        if let Some(studio) = studio_target {
+            push_shelf(
+                "tv.morefromnetwork",
+                &format!("More from {studio}"),
+                studio_rows,
+                TV_MORE_FROM_NETWORK_MIN,
+                format!(
+                    "/library/sections/{section}/all?type=2&studio={}&id!={key}",
+                    encode_studio_param(&studio)
+                ),
+                "hub.tv.morefromnetwork",
+            );
+        }
+        let (prefix, actor_min) = if kind == "movie" {
+            ("movie", MOVIE_SAME_ACTOR_MIN)
+        } else {
+            ("tv", TV_SAME_ACTOR_MIN)
+        };
+        for ((index, id, name), rows) in actor_targets.into_iter().zip(actor_rows) {
+            push_shelf(
+                &format!("{prefix}.same.actor.{index}"),
+                &format!("More with {name}"),
+                rows,
+                actor_min,
+                format!("/library/sections/{section}/all?actor={id}&id!={key}"),
+                &format!("hub.{prefix}.same.actor"),
+            );
+        }
+        hubs
+    }
+
+    /// An item's related shelves: collection shelves when present else FULL-row
+    /// `movie.similar`/`tv.similar`, followed by person/network shelves when `collections`
+    /// is true (`/related` and `includeRelated=1`, never `postplay`).
     pub(super) fn related_hubs(
         &self,
         row: &Value,
@@ -188,41 +490,53 @@ impl Runtime {
         if let Some(hubs) = self.music_related(row) {
             return hubs;
         }
-        if collections {
-            let shelves = self.collection_related_hubs(row, query);
-            if !shelves.is_empty() {
-                return shelves;
+        let mut hubs = if collections {
+            self.collection_related_hubs(row, query)
+        } else {
+            Vec::new()
+        };
+        if hubs.is_empty() {
+            // Keep one row past the page so `hub()` still sets `more: true` accurately.
+            let cap = shelf_limit(query.get("count"))
+                .map(|limit| limit.saturating_add(1))
+                .unwrap_or(SIMILAR_CAP);
+            let rows = self.similar_rows_refs(row, cap);
+            if !rows.is_empty() {
+                let kind = match row.get("type").and_then(Value::as_str) {
+                    Some("show") => "show",
+                    _ => "movie",
+                };
+                let key = key_of(row).unwrap_or_default();
+                let identifier = if kind == "show" {
+                    "tv.similar"
+                } else {
+                    "movie.similar"
+                };
+                let mut built = self.hub(
+                    identifier,
+                    if kind == "show" {
+                        "Related Shows"
+                    } else {
+                        "Related Movies"
+                    },
+                    &rows,
+                    query.get("count"),
+                    kind,
+                    true,
+                    vec![
+                        ("key", json!(format!("/library/metadata/{key}/similar"))),
+                        ("context", json!(format!("hub.{identifier}"))),
+                        ("style", json!("shelf")),
+                    ],
+                );
+                set_hub_key(&mut built);
+                hubs.push(Value::Object(built));
             }
         }
-        let rows = self.similar_rows(row);
-        if rows.is_empty() {
-            return Vec::new();
+        if collections {
+            hubs.extend(self.person_and_network_hubs(row, query));
         }
-        let kind = match row.get("type").and_then(Value::as_str) {
-            Some("show") => "show",
-            _ => "movie",
-        };
-        let key = key_of(row).unwrap_or_default();
-        let identifier = format!("{kind}.similar");
-        let mut built = self.hub(
-            &identifier,
-            if kind == "show" {
-                "Related Shows"
-            } else {
-                "Related Movies"
-            },
-            &rows,
-            query.get("count"),
-            kind,
-            true,
-            vec![
-                ("key", json!(format!("/library/metadata/{key}/similar"))),
-                ("context", json!(format!("hub.{identifier}"))),
-                ("style", json!("shelf")),
-            ],
-        );
-        set_hub_key(&mut built);
-        vec![Value::Object(built)]
+        hubs
     }
 
     /// `/hubs/metadata/{id}/{related,postplay}` -- the preplay page's shelves.
@@ -327,21 +641,24 @@ impl Runtime {
             .filter(|value| !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()))
             .and_then(|value| value.parse::<usize>().ok())
             .unwrap_or(5);
+        let mut hub_query = query.clone();
+        hub_query.insert("count".to_string(), cap.to_string());
         let trimmed = self
-            .related_hubs(row, query, true)
+            .related_hubs(row, &hub_query, true)
             .into_iter()
             .map(|mut hub| {
-                let rows = hub
-                    .get("Metadata")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                let more =
-                    rows.len() > cap || hub.get("more").and_then(Value::as_bool) == Some(true);
-                let kept = rows.into_iter().take(cap).collect::<Vec<_>>();
-                hub["size"] = json!(kept.len());
+                let mut more = hub.get("more").and_then(Value::as_bool) == Some(true);
+                let len = if let Some(rows) = hub.get_mut("Metadata").and_then(Value::as_array_mut) {
+                    if rows.len() > cap {
+                        rows.truncate(cap);
+                        more = true;
+                    }
+                    rows.len()
+                } else {
+                    0
+                };
+                hub["size"] = json!(len);
                 hub["more"] = json!(more);
-                hub["Metadata"] = Value::Array(kept);
                 hub
             })
             .collect::<Vec<_>>();

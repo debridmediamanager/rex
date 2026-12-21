@@ -51,6 +51,8 @@ mod hubpins;
 mod gates;
 mod i18n;
 mod item_hubs;
+#[cfg(test)]
+mod item_hubs_tests;
 mod listing;
 mod limits;
 mod livetv;
@@ -6700,7 +6702,16 @@ impl Runtime {
 
     /// Owned rows or references (`choose_refs`): a listing sorts references and copies
     /// only the page it answers.
-    fn sort_rows<R: Row>(&self, mut rows: Vec<R>, sort: Option<&str>) -> Result<Vec<R>, u16> {
+    fn sort_rows<R: Row>(&self, rows: Vec<R>, sort: Option<&str>) -> Result<Vec<R>, u16> {
+        self.sort_rows_with_tagging(rows, sort, None)
+    }
+
+    fn sort_rows_with_tagging<R: Row>(
+        &self,
+        mut rows: Vec<R>,
+        sort: Option<&str>,
+        tagging: Option<&HashMap<String, i64>>,
+    ) -> Result<Vec<R>, u16> {
         let Some(sort) = sort else {
             return Ok(rows);
         };
@@ -6708,9 +6719,9 @@ impl Runtime {
             return Err(500);
         }
         // `filters.sort_terms`: comma-separated terms, each `key:modifier...`; the
-        // modifiers are `asc`, `desc`, `nocollate` in any order, and any other one is a
-        // `random` seed.
-        let mut specs: Vec<(String, bool, Option<String>)> = Vec::new();
+        // modifiers are `asc`, `desc`, `nocollate`, `nullsLast` in any order, and any
+        // other one is a `random` seed.
+        let mut specs: Vec<(String, bool, bool, Option<String>)> = Vec::new();
         for spec in sort.split(',') {
             let spec = spec.trim();
             if spec.is_empty() {
@@ -6719,12 +6730,18 @@ impl Runtime {
             let mut pieces = spec.split(':');
             let field = pieces.next().unwrap_or_default();
             let modifiers = pieces.collect::<Vec<_>>();
+            let nulls_last = modifiers.contains(&"nullsLast");
             if field == "random" || field.ends_with(".random") {
                 let seed = modifiers
                     .iter()
                     .find(|modifier| !matches!(**modifier, "asc" | "desc" | "nocollate"))
                     .map(|seed| seed.to_string());
-                specs.push((field.to_string(), modifiers.contains(&"desc"), Some(seed.unwrap_or_default())));
+                specs.push((
+                    field.to_string(),
+                    modifiers.contains(&"desc"),
+                    nulls_last,
+                    Some(seed.unwrap_or_default()),
+                ));
                 continue;
             }
             let allowed = [
@@ -6774,6 +6791,7 @@ impl Runtime {
                 "index",
                 "id",
                 "taggingCreatedAt",
+                "taggingIndex",
                 "unviewedLeafCount",
                 "viewedLeafCount",
             ];
@@ -6782,12 +6800,12 @@ impl Runtime {
                 note_unsupported_sort(field);
                 return Err(500);
             }
-            specs.push((field.to_string(), modifiers.contains(&"desc"), None));
+            specs.push((field.to_string(), modifiers.contains(&"desc"), nulls_last, None));
         }
         // `server.py` `_sorted`: ties break on titleSort ascending -- or, on a season or
         // episode list, on the show/season/episode order -- unless the spec is exactly
         // `titleSort` or names a random key.
-        let any_random = specs.iter().any(|(_, _, seed)| seed.is_some());
+        let any_random = specs.iter().any(|(_, _, _, seed)| seed.is_some());
         let only_title = specs.len() == 1 && specs[0].0 == "titleSort";
         if !specs.is_empty() && !only_title && !any_random {
             let natural = !rows.is_empty()
@@ -6797,6 +6815,7 @@ impl Runtime {
             specs.push((
                 if natural { "_natural" } else { "titleSort" }.to_string(),
                 false,
+                false,
                 None,
             ));
         }
@@ -6805,7 +6824,7 @@ impl Runtime {
         let folded = |value: &Value| string_value(value).to_lowercase();
         // Right to left, relying on the sort being stable: the leftmost key ends up
         // dominant.
-        for (field, descending, seed) in specs.into_iter().rev() {
+        for (field, descending, nulls_last, seed) in specs.into_iter().rev() {
             if let Some(seed) = seed {
                 // Cycle 73: a bare `sort=random` is a fresh order on every request;
                 // only a seed holds one.  The order is the CRC-32 of
@@ -6865,17 +6884,34 @@ impl Runtime {
                 rows.sort_by_cached_key(|row| natural(row));
                 continue;
             }
-            let title_sort = field.rsplit('.').next() == Some("titleSort");
+            let bare = field.rsplit('.').next().unwrap_or(&field);
+            let title_sort = bare == "titleSort";
+            let tagging_index = bare == "taggingIndex";
             // Each row's key once: computing both keys inside the comparator copied them
             // O(n log n) times over a 13,500-episode listing.
             let mut keyed: Vec<(Value, R)> = rows
                 .into_iter()
                 .map(|row| {
-                    let key = self.sort_value(&row, &field);
+                    let key = if tagging_index {
+                        tagging
+                            .and_then(|order| key_of(&row).and_then(|k| order.get(&k).copied()))
+                            .map(Value::from)
+                            .unwrap_or(Value::Null)
+                    } else {
+                        self.sort_value(&row, &field)
+                    };
                     (if title_sort { Value::String(folded(&key)) } else { key }, row)
                 })
                 .collect();
             keyed.sort_by(|(left_value, _), (right_value, _)| {
+                if nulls_last {
+                    match (left_value.is_null(), right_value.is_null()) {
+                        (true, true) => return std::cmp::Ordering::Equal,
+                        (true, false) => return std::cmp::Ordering::Greater,
+                        (false, true) => return std::cmp::Ordering::Less,
+                        (false, false) => {}
+                    }
+                }
                 let ordering = match (left_value, right_value) {
                     // Folded once above.
                     _ if title_sort => left_value.as_str().cmp(&right_value.as_str()),
@@ -6895,6 +6931,30 @@ impl Runtime {
             rows = keyed.into_iter().map(|(_, row)| row).collect();
         }
         Ok(rows)
+    }
+
+    fn collection_tagging_order(
+        &self,
+        section_key: &str,
+        query: &HashMap<String, String>,
+    ) -> Option<HashMap<String, i64>> {
+        let tag_id = query
+            .get("tagId")
+            .or_else(|| query.get("collection"))
+            .and_then(|value| value.trim().parse::<i64>().ok())?;
+        let collection = self.collections.values().find(|collection| {
+            !collection.smart
+                && collection.section == section_key
+                && self.collection_tag_id(collection) == tag_id
+        })?;
+        Some(
+            collection
+                .items
+                .iter()
+                .enumerate()
+                .map(|(index, key)| (key.clone(), index as i64))
+                .collect(),
+        )
     }
 
     /// Resolve the type prefix used by Plex's query grammar (`show.titleSort`,
@@ -17943,7 +18003,18 @@ impl Runtime {
             } else {
                 Some("titleSort")
             });
-        let rows = match self.sort_rows(rows, sort) {
+        let tagging = sort
+            .filter(|spec| {
+                spec.split(',').any(|term| {
+                    term.trim()
+                        .split(':')
+                        .next()
+                        .and_then(|field| field.rsplit('.').next())
+                        == Some("taggingIndex")
+                })
+            })
+            .and_then(|_| self.collection_tagging_order(&section_key, query));
+        let rows = match self.sort_rows_with_tagging(rows, sort, tagging.as_ref()) {
             Ok(rows) => rows,
             Err(status) => {
                 // `section_listing`: the one sorter that names the key it refused.
