@@ -11942,9 +11942,9 @@ impl Runtime {
             .map(String::as_str)
             .filter(|value| !value.is_empty())
             .unwrap_or("http");
-        // `protocol=*` / `*,hls` (Plex for Android, a live HLS channel opened from the library
-        // row) names no protocol a target declares: resolve it to one the profile converts to.
-        // A single concrete value comes back untouched.
+        // `protocol=*` (Plex for Android, a live HLS channel opened from the library row) names no
+        // protocol a target declares: resolved to the one the profile converts to first, as
+        // plexlab does. Anything else, a list included, comes back untouched.
         // The client's X-Plex-Client-Profile-Extra (an `add-transcode-target` on the empty Generic
         // profile, say) is applied once, and that one profile picks the protocol AND decides below.
         let extra = query

@@ -717,29 +717,22 @@ fn declared_protocols(profile: &Profile) -> Vec<&str> {
 }
 
 /// A client may send `protocol=*` (Plex for Android opening a live HLS channel from a library
-/// row) or a list (`*,hls`, `hls,http`), where `conversion` compares the string against a
-/// target's one declared protocol and so finds none: 4005 "No conversion profile found for
-/// protocol *". Resolve such a value to one protocol: the first listed entry the profile
-/// declares, else the profile's first declared protocol, else `hls` for an HLS-container
-/// source, else `http`. A single concrete value (`http`, `hls`, `dash`, ...) is returned
-/// untouched, so every client that works today decides exactly as before.
+/// row), where `conversion` compares the string against a target's one declared protocol and so
+/// finds none: 4005 "No conversion profile found for protocol *". plexlab (1.43.4,
+/// `tests/fixtures/decisions/protocol_wildcard_s1434.json`) converts exactly `*` to the profile's
+/// first declared protocol (hls for Android and for Plex Web), and refuses everything else that
+/// names no protocol of its own -- ` * `, `*,*`, `*,hls`, `hls,http` -- with that 4005, as rex
+/// does by passing them on untouched. With no declared protocol `*` is `hls` for an HLS-container
+/// source and `http` otherwise (not measured: every profile plexlab was asked as declares one).
 pub fn effective_protocol<'a>(
     profile: Option<&'a Profile>,
     requested: &'a str,
     media: Option<&Value>,
 ) -> &'a str {
-    if !requested.contains(['*', ',']) && !requested.contains(char::is_whitespace) {
+    if requested != "*" {
         return requested;
     }
-    let declared = profile.map(declared_protocols).unwrap_or_default();
-    if let Some(listed) = requested
-        .split(',')
-        .map(str::trim)
-        .find(|entry| !entry.is_empty() && *entry != "*" && declared.contains(entry))
-    {
-        return listed;
-    }
-    if let Some(first) = declared.first() {
+    if let Some(first) = profile.map(declared_protocols).unwrap_or_default().first() {
         return first;
     }
     let hls_source = media
@@ -1186,9 +1179,11 @@ mod tests {
             assert_eq!(effective_protocol(Some(android), value, Some(&hls_media)), value);
             assert_eq!(effective_protocol(None, value, None), value);
         }
-        // `*` and lists: the profile's own declared protocol.
-        for value in ["*", "*,*", " * ", "*,hls", "hls,http", "http,hls", "dash,*"] {
-            assert_eq!(effective_protocol(Some(android), value, Some(&file_media)), "hls", "{value}");
+        // `*`: the profile's own declared protocol. A list names no protocol and stays as sent,
+        // refused as plexlab refuses it (`plexlab_converts_exactly_a_bare_wildcard`).
+        assert_eq!(effective_protocol(Some(android), "*", Some(&file_media)), "hls");
+        for value in ["*,*", " * ", "*,hls", "hls,http", "http,hls", "dash,*"] {
+            assert_eq!(effective_protocol(Some(android), value, Some(&file_media)), value, "{value}");
         }
         // no profile: hls for an hls source, else the old default.
         assert_eq!(effective_protocol(None, "*", Some(&hls_media)), "hls");
@@ -1198,6 +1193,27 @@ mod tests {
         let wide = effective_protocol(Some(android), "*", Some(&hls_media));
         assert_eq!(conversion(android, "*", Some(&hls_media)), Outcome::Neither);
         assert_eq!(conversion(android, wide, Some(&hls_media)), Outcome::Convert);
+    }
+
+    const PROTOCOL_WILDCARD: &str = include_str!("../../tests/fixtures/decisions/protocol_wildcard_s1434.json");
+
+    #[test]
+    fn plexlab_converts_exactly_a_bare_wildcard() {
+        let profiles = parse_profiles(PROFILES).expect("profile fixture parses");
+        let fixture: Value = serde_json::from_str(PROTOCOL_WILDCARD).expect("fixture parses");
+        let media = &fixture["item"];
+        let rows = fixture["rows"].as_array().expect("rows");
+        for row in rows {
+            let profile = resolve(&profiles, row["client"].as_str().expect("client")).expect("profile");
+            let sent = row["protocol"].as_str().expect("protocol");
+            let protocol = effective_protocol(Some(profile), sent, Some(media));
+            let converted = row["transcodeDecisionCode"] == 1001;
+            assert_eq!(conversion(profile, protocol, Some(media)) == Outcome::Convert, converted, "{} {sent:?}", row["client"]);
+            if let Some(answered) = row["Media"]["protocol"].as_str().filter(|_| converted) {
+                assert_eq!(protocol, answered, "{} {sent:?}", row["client"]);
+            }
+        }
+        assert_eq!(rows.len(), 20);
     }
 
     /// Review (PR 21, CodeRabbit): the protocol must come from the profile the decision is made

@@ -1,0 +1,1356 @@
+{
+ "_provenance": "plexlab 1.43.4.10903-e5521bd8c, 2026-12-21, recorded by probes/record_protocol_wildcard.py",
+ "item": {
+  "Part": [
+   {
+    "container": "mkv",
+    "videoProfile": "high"
+   }
+  ],
+  "container": "mkv",
+  "videoCodec": "h264",
+  "audioCodec": "aac"
+ },
+ "rows": [
+  {
+   "client": "Android",
+   "protocol": "*",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "*"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex for Android (Mobile)"
+    ],
+    [
+     "X-Plex-Platform",
+     "Android"
+    ]
+   ],
+   "generalDecisionCode": 1001,
+   "transcodeDecisionCode": 1001,
+   "transcodeDecisionText": "Direct play not available; Conversion OK.",
+   "Media": {
+    "protocol": "hls",
+    "container": "mpegts",
+    "videoCodec": "h264",
+    "audioCodec": "aac"
+   }
+  },
+  {
+   "client": "Android",
+   "protocol": " * ",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     " * "
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex for Android (Mobile)"
+    ],
+    [
+     "X-Plex-Platform",
+     "Android"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol  * .",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Android",
+   "protocol": "*,*",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "*,*"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex for Android (Mobile)"
+    ],
+    [
+     "X-Plex-Platform",
+     "Android"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol *,*.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Android",
+   "protocol": "*,hls",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "*,hls"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex for Android (Mobile)"
+    ],
+    [
+     "X-Plex-Platform",
+     "Android"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol *,hls.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Android",
+   "protocol": "hls,http",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "hls,http"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex for Android (Mobile)"
+    ],
+    [
+     "X-Plex-Platform",
+     "Android"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol hls,http.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Android",
+   "protocol": "http,hls",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "http,hls"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex for Android (Mobile)"
+    ],
+    [
+     "X-Plex-Platform",
+     "Android"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol http,hls.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Android",
+   "protocol": "dash,*",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "dash,*"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex for Android (Mobile)"
+    ],
+    [
+     "X-Plex-Platform",
+     "Android"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol dash,*.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Android",
+   "protocol": "hls",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "hls"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex for Android (Mobile)"
+    ],
+    [
+     "X-Plex-Platform",
+     "Android"
+    ]
+   ],
+   "generalDecisionCode": 1001,
+   "transcodeDecisionCode": 1001,
+   "transcodeDecisionText": "Direct play not available; Conversion OK.",
+   "Media": {
+    "protocol": "hls",
+    "container": "mpegts",
+    "videoCodec": "h264",
+    "audioCodec": "aac"
+   }
+  },
+  {
+   "client": "Android",
+   "protocol": "http",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "http"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex for Android (Mobile)"
+    ],
+    [
+     "X-Plex-Platform",
+     "Android"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol http.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Android",
+   "protocol": "dash",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "dash"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex for Android (Mobile)"
+    ],
+    [
+     "X-Plex-Platform",
+     "Android"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol dash.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Web",
+   "protocol": "*",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "*"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex Web"
+    ],
+    [
+     "X-Plex-Platform",
+     "Chrome"
+    ]
+   ],
+   "generalDecisionCode": 1001,
+   "transcodeDecisionCode": 1001,
+   "transcodeDecisionText": "Direct play not available; Conversion OK.",
+   "Media": {
+    "protocol": "hls",
+    "container": "mpegts",
+    "videoCodec": "h264",
+    "audioCodec": "aac"
+   }
+  },
+  {
+   "client": "Web",
+   "protocol": " * ",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     " * "
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex Web"
+    ],
+    [
+     "X-Plex-Platform",
+     "Chrome"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol  * .",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Web",
+   "protocol": "*,*",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "*,*"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex Web"
+    ],
+    [
+     "X-Plex-Platform",
+     "Chrome"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol *,*.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Web",
+   "protocol": "*,hls",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "*,hls"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex Web"
+    ],
+    [
+     "X-Plex-Platform",
+     "Chrome"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol *,hls.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Web",
+   "protocol": "hls,http",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "hls,http"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex Web"
+    ],
+    [
+     "X-Plex-Platform",
+     "Chrome"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol hls,http.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Web",
+   "protocol": "http,hls",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "http,hls"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex Web"
+    ],
+    [
+     "X-Plex-Platform",
+     "Chrome"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol http,hls.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Web",
+   "protocol": "dash,*",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "dash,*"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex Web"
+    ],
+    [
+     "X-Plex-Platform",
+     "Chrome"
+    ]
+   ],
+   "generalDecisionCode": 2000,
+   "transcodeDecisionCode": 4005,
+   "transcodeDecisionText": "Cannot convert this item. No conversion profile found for protocol dash,*.",
+   "Media": {
+    "protocol": null,
+    "container": null,
+    "videoCodec": null,
+    "audioCodec": null
+   }
+  },
+  {
+   "client": "Web",
+   "protocol": "hls",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "hls"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex Web"
+    ],
+    [
+     "X-Plex-Platform",
+     "Chrome"
+    ]
+   ],
+   "generalDecisionCode": 1001,
+   "transcodeDecisionCode": 1001,
+   "transcodeDecisionText": "Direct play not available; Conversion OK.",
+   "Media": {
+    "protocol": "hls",
+    "container": "mpegts",
+    "videoCodec": "h264",
+    "audioCodec": "aac"
+   }
+  },
+  {
+   "client": "Web",
+   "protocol": "http",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "http"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex Web"
+    ],
+    [
+     "X-Plex-Platform",
+     "Chrome"
+    ]
+   ],
+   "generalDecisionCode": 1001,
+   "transcodeDecisionCode": 1001,
+   "transcodeDecisionText": "Direct play not available; Conversion OK.",
+   "Media": {
+    "protocol": null,
+    "container": "mkv",
+    "videoCodec": "h264",
+    "audioCodec": "aac"
+   }
+  },
+  {
+   "client": "Web",
+   "protocol": "dash",
+   "query": [
+    [
+     "path",
+     "/library/metadata/1"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "dash"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "maxVideoBitrate",
+     "2000"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "rex-protocol-probe"
+    ],
+    [
+     "X-Plex-Product",
+     "Plex Web"
+    ],
+    [
+     "X-Plex-Platform",
+     "Chrome"
+    ]
+   ],
+   "generalDecisionCode": 1001,
+   "transcodeDecisionCode": 1001,
+   "transcodeDecisionText": "Direct play not available; Conversion OK.",
+   "Media": {
+    "protocol": "dash",
+    "container": "mp4",
+    "videoCodec": "h264",
+    "audioCodec": "aac"
+   }
+  }
+ ]
+}
