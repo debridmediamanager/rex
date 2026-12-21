@@ -6805,12 +6805,17 @@ impl Runtime {
                 && rows.iter().all(|row| {
                     matches!(row.get("type").and_then(Field::as_str), Some("season" | "episode"))
                 });
-            specs.push((
-                if natural { "_natural" } else { "titleSort" }.to_string(),
-                false,
-                false,
-                None,
-            ));
+            let ends_with_title = specs
+                .last()
+                .is_some_and(|(f, desc, _, _)| f == "titleSort" && !desc);
+            if natural || !ends_with_title {
+                specs.push((
+                    if natural { "_natural" } else { "titleSort" }.to_string(),
+                    false,
+                    false,
+                    None,
+                ));
+            }
         }
         // `server.py` `_sort_key`: `titleSort` alone stays case-FOLDED (every other
         // text key compares raw codepoints, cycle 22).
@@ -6935,10 +6940,23 @@ impl Runtime {
             .get("tagId")
             .or_else(|| query.get("collection"))
             .and_then(|value| value.trim().parse::<i64>().ok())?;
+        let wanted_subtype = query.get("type").and_then(|value| match value.trim() {
+            "1" => Some("movie"),
+            "2" => Some("show"),
+            "3" => Some("season"),
+            "4" => Some("episode"),
+            _ => None,
+        });
         let collection = self.collections.values().find(|collection| {
+            let subtype = if collection.subtype.is_empty() {
+                "movie"
+            } else {
+                collection.subtype.as_str()
+            };
             !collection.smart
                 && collection.section == section_key
                 && self.collection_tag_id(collection) == tag_id
+                && wanted_subtype.is_none_or(|wanted| subtype == wanted)
         })?;
         Some(
             collection
