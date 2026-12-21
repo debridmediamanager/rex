@@ -6727,7 +6727,7 @@ impl Runtime {
             if field == "random" || field.ends_with(".random") {
                 let seed = modifiers
                     .iter()
-                    .find(|modifier| !matches!(**modifier, "asc" | "desc" | "nocollate" | "nullsLast"))
+                    .find(|modifier| !matches!(**modifier, "asc" | "desc" | "nocollate"))
                     .map(|seed| seed.to_string());
                 specs.push((
                     field.to_string(),

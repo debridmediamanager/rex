@@ -735,3 +735,22 @@ fn an_episodes_collection_gets_no_other_librarys_shelf_a_shows_does() {
     assert!(!ids(&runtime, &episode).iter().any(|id| id == "collection.related.1.1"));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_random_sort_with_any_other_modifier_is_still_seeded_by_it() {
+    let items = (1..=12).map(|n| movie_row(&n.to_string(), 1, &format!("Movie {n}"), 2000 + n, &[], &[], &[])).collect();
+    let (runtime, dir) = load_runtime(json!([{"key": "1", "type": "movie", "title": "Movies", "uuid": "m-1"}]), items);
+    let order = || {
+        runtime
+            .sort_rows(runtime.section_rows("1"), Some("random:nullsLast"))
+            .unwrap()
+            .iter()
+            .filter_map(key_of)
+            .collect::<Vec<_>>()
+    };
+    let first = order();
+    for _ in 0..5 {
+        assert_eq!(order(), first);
+    }
+    let _ = fs::remove_dir_all(dir);
+}
