@@ -9,6 +9,16 @@ struct ParentInfo {
     section: Value,
 }
 
+/// A row copied onto a new key (a split, a show its episode moves to) owns none of its
+/// original's clips: it fetches its own agent extras on its first open.
+pub(super) fn forget_extras(row: &mut Value) {
+    if let Some(object) = row.as_object_mut() {
+        object.shift_remove("_extrasFetched");
+        object.shift_remove("_extrasFresh");
+        object.shift_remove("primaryExtraKey");
+    }
+}
+
 pub(super) fn is_trailer(row: &Value) -> bool {
     row.get("extraType")
         .and_then(|value| value.as_i64().or_else(|| string_value(value).trim().parse().ok()))
@@ -41,7 +51,8 @@ pub(super) fn redirect_to_url(url: &str) -> Response {
         status: 302,
         content_type: String::new(),
         body: Vec::new(),
-        headers: vec![("Location".to_string(), url.to_string())],
+        // plexlab's 302 says `Cache-Control: public` (2026-12-21); the envelope would add no-cache.
+        headers: vec![("Location".to_string(), url.to_string()), ("Cache-Control".to_string(), "public".to_string())],
         close: false,
         doc: None,
     }
@@ -352,9 +363,18 @@ impl Runtime {
                 continue;
             };
             if let (Some(old), Some(built_obj)) = (&prev, built.as_object_mut()) {
+                // The artwork pass's own fields too, or an unchanged answer rewrites the row and
+                // restamps its thumb on every refresh.
                 if old.get("_poster_url") == built_obj.get("_poster_url") {
-                    if let Some(thumb) = old.get("thumb").and_then(Value::as_str) {
-                        built_obj.insert("thumb".to_string(), json!(thumb));
+                    for field in ["thumb", "_thumbFor"] {
+                        if let Some(value) = old.get(field) {
+                            built_obj.insert(field.to_string(), value.clone());
+                        }
+                    }
+                }
+                if old.get("art") == built_obj.get("art") {
+                    if let Some(value) = old.get("_artFor") {
+                        built_obj.insert("_artFor".to_string(), value.clone());
                     }
                 }
                 for field in accounts::VIEW_FIELDS.iter().copied().chain(std::iter::once("skipCount")) {
@@ -380,10 +400,11 @@ impl Runtime {
             }
         }
 
-        for (_, stale) in existing {
-            if let Some(stale_key) = key_of(&stale) {
-                changed |= self.catalog.remove(&stale_key).is_some();
-            }
+        // One reindex for them all: each `remove` shifts every index of the catalog.
+        let stale: HashSet<String> = existing.values().filter_map(key_of).collect();
+        if !stale.is_empty() {
+            self.catalog.remove_many(&stale);
+            changed = true;
         }
 
         changed |= self.refresh_primary_extra(parent_key);
@@ -485,16 +506,40 @@ impl Runtime {
         }
     }
 
+    /// Agent clips whose title is gone (a delete, an emptied trash, a library or source removed,
+    /// a show absorbed by a merge): nothing shows a clip without its title, so they are dropped
+    /// at a start instead of in every path that removes a title.
+    pub(super) fn drop_orphan_agent_clips(&mut self) -> bool {
+        let mut orphans = Vec::new();
+        self.catalog.hot().lazy().for_each(|row| {
+            let Some(parent) = row.get("_parentRatingKey").map(string_value) else { return };
+            if self.catalog.position(&parent).is_none() {
+                orphans.extend(key_of(&row));
+            }
+        });
+        let orphans: HashSet<String> = orphans
+            .into_iter()
+            .filter(|key| self.catalog.get(key).is_some_and(|row| row.get("_agentExtra").is_some()))
+            .collect();
+        if orphans.is_empty() {
+            return false;
+        }
+        info!("EXTRAS dropped {} agent clip(s) whose title is gone", orphans.len());
+        self.catalog.remove_many(&orphans);
+        self.dirty = true;
+        true
+    }
+
     pub(super) fn remove_clips(&mut self, parent_key: &str, agent_only: bool) -> bool {
-        let keys: Vec<String> = self
+        let keys: HashSet<String> = self
             .extras_of(parent_key)
             .into_iter()
             .filter(|clip| !agent_only || clip.get("_agentExtra").is_some())
             .filter_map(key_of)
             .collect();
-        let mut changed = false;
-        for key in keys {
-            changed |= self.catalog.remove(&key).is_some();
+        let mut changed = !keys.is_empty();
+        if changed {
+            self.catalog.remove_many(&keys);
         }
         if agent_only {
             let has_flags = self.catalog.get(parent_key).is_some_and(|row| {
@@ -832,6 +877,62 @@ mod tests {
         // A Part not made from an agent answer has no url to play, whatever it carries.
         assert!(part_external_url(&json!({"_url": "https://video.internetvideoarchive.net/video.mp4"})).is_none());
         assert!(part_external_url(&json!({"_ivaAsset": "1", "_url": "https://10.0.0.1/video.mp4"})).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_split_off_version_owns_no_clip_and_fetches_its_own() {
+        let (mut runtime, dir) = test_runtime("split");
+        let media = |id: i64| json!({"id": id, "Part": [{"id": id, "file": format!("/mnt/rex/movies/BBB{id}/BBB.mkv")}]});
+        runtime.catalog.get_mut("1").unwrap()["Media"] = json!([media(11), media(12)]);
+        assert!(runtime.sync_agent_extras("1", &recorded_film_extras()));
+        let trailer = runtime.catalog.get("1").unwrap()["primaryExtraKey"].clone();
+        assert!(trailer.is_string());
+        assert_eq!(runtime.route_split("1").status, 200);
+        let new_row = runtime
+            .catalog
+            .find_where(|row| row.get("type").and_then(Field::as_str) == Some("movie") && key_of(row).as_deref() != Some("1"))
+            .cloned()
+            .expect("a split-off row");
+        // Copied, it claimed the original's trailer and skipped its own fetch for good.
+        assert!(new_row.get("primaryExtraKey").is_none(), "{new_row}");
+        assert!(new_row.get("_extrasFetched").is_none(), "{new_row}");
+        assert_eq!(runtime.catalog.get("1").unwrap()["primaryExtraKey"], trailer);
+        assert_eq!(runtime.extras_of("1").len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_start_drops_agent_clips_whose_title_is_gone_and_keeps_a_sources() {
+        let (mut runtime, dir) = test_runtime("orphans");
+        assert!(runtime.sync_agent_extras("1", &recorded_film_extras()));
+        runtime.catalog.add(json!({
+            "ratingKey": "998", "key": "/library/metadata/998", "guid": "local://998", "type": "clip",
+            "title": "Source Trailer", "index": 0, "extraType": 1, "_parentRatingKey": "1", "_librarySectionID": 1
+        }));
+        let agent_clip = key_of(runtime.extras_of("1").into_iter().find(|clip| clip.get("_agentExtra").is_some()).unwrap()).unwrap();
+        // A delete's path that knows nothing of clips.
+        runtime.catalog.remove("1");
+        assert!(runtime.catalog.get(&agent_clip).is_some());
+        assert!(runtime.drop_orphan_agent_clips());
+        assert!(runtime.catalog.get(&agent_clip).is_none());
+        assert!(runtime.catalog.get("998").is_some());
+        assert!(!runtime.drop_orphan_agent_clips());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unchanged_answer_leaves_a_stamped_clip_as_it_is() {
+        let (mut runtime, dir) = test_runtime("stamped");
+        assert!(runtime.sync_agent_extras("1", &recorded_film_extras()));
+        let clip_key = key_of(runtime.extras_of("1")[0]).unwrap();
+        // What the artwork pass writes on a clip it has drawn.
+        let clip = runtime.catalog.get_mut(&clip_key).unwrap().as_object_mut().unwrap();
+        clip.insert("_thumbFor".to_string(), json!("https://metadata-static.plex.tv/x.jpg"));
+        clip.insert("_artFor".to_string(), json!("/library/metadata/1/art/1700000000"));
+        runtime.dirty = false;
+        assert!(!runtime.sync_agent_extras("1", &recorded_film_extras()));
+        assert!(!runtime.dirty);
         let _ = fs::remove_dir_all(&dir);
     }
 

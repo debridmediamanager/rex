@@ -3998,6 +3998,7 @@ impl Runtime {
                 super::scan::rekey(&mut copy, &keys);
                 let mut copy = copy.remove(0);
                 into(&mut copy);
+                super::agent_extras::forget_extras(&mut copy);
                 if copy.get("guid").and_then(Value::as_str) == Some(format!("local://{old}").as_str()) {
                     copy["guid"] = json!(format!("local://{new}"));
                 }

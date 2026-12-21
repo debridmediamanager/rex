@@ -1252,6 +1252,7 @@ impl Runtime {
         // last save reached it and those read this request (`rows.rs`). The first request's
         // artwork pass looks at every row (`restamp_artwork`): done here, while they are in
         // memory, it reads none of them back from the file.
+        runtime.drop_orphan_agent_clips();
         let dropped = runtime.restamp_artwork() | runtime.drop_list_pick_credentials() | runtime.drop_queue_source_credentials();
         if let Some(path) = runtime.state_path.clone() {
             let clean = runtime.catalog.unchanged();

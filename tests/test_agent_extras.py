@@ -218,9 +218,10 @@ def main():
 
         st, hdrs, _ = raw_request(server.port, "GET", part_key + "&X-Plex-Token=" + server.token,
                                   {"Origin": "https://app.plex.tv"})
-        check("GET /services/iva/assets/... answers 302 with signed IVA Location, no Content-Type, and CORS",
+        check("GET /services/iva/assets/... answers 302 with signed IVA Location, no Content-Type, plexlab's Cache-Control, and CORS",
               st == 302 and hdrs.get("location") == IVA_URL
               and "content-type" not in hdrs
+              and hdrs.get("cache-control") == "public"
               and hdrs.get("access-control-allow-origin") == "https://app.plex.tv",
               (st, hdrs))
         st_head, hdrs_head, body_head = raw_request(server.port, "HEAD", part_key + "&X-Plex-Token=" + server.token)
