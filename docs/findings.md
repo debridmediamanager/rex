@@ -16886,3 +16886,10 @@ Measured against a real PMS 1.43.6.11212 across multi-section movie and TV libra
   `TV Shows in %s Collection`, `More by %s`, `More with %s`, `More from %s`) in all 33 languages
   held by `data/title_templates.json`; rex's own translations were added and `Localiser::hub_title`
   matches the most specific template first so `Movies in %s Collection` beats `%s Collection`.
+- **Checked again on a second server (2026-12-21)**: a claimed PMS 1.43.4.10903 with a 181-film and
+  2-show library, read only. Its 181 films' details loaded into rex as a catalog gave every film the
+  same Related hubs PMS answered (identifier, title, size and `key` of each person shelf; `movie.similar`
+  by presence), where the build before these shelves differed on 44. A co-directed film's later
+  directors, a third-billed actor with five other films (Toy Story 5's Tim Allen) and a director with
+  four others (Justin Lin) made no shelf there either, and both shows answered `tv.similar`. That
+  library holds no collection, so the collection shelves rest on the 1.43.6 measurement above.
