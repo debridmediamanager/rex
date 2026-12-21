@@ -16839,3 +16839,20 @@ channel of five 6.5-8 min films, in order.
   overloaded host), as a live buffer is. Not seen: its picture, which Xvfb's capture does not hold.
 - A rex's transcoder probe (`-readrate`, `-readrate_initial_burst`) ends in the background a few
   seconds after it starts: a channel tuned before then runs on `-re` with no head start.
+
+## Plex's agent extras and `/services/iva/assets` (2026-12-21, rex#41)
+
+plexlab (1.43.4) answers `GET /services/iva/assets/{id}/video.mp4?fmt=&bitrate=` with
+`302 Moved Temporarily`, `Location: https://video.internetvideoarchive.net/video.mp4?cmd=6&publishedid={id}&customerid=...&fmt=...&videokbrate=...&e=...&h=...`,
+`Cache-Control: public` and an empty body. It signs that url itself, a day ahead, for any id at
+all (`1234567`, `abc`) and any `fmt`/`bitrate`, and leaves `videokbrate` out with no `bitrate`;
+`POST` is a 404 and a peer off its networks with no token a 401. rex holds no IVA key, so it
+redirects to the url Plex's agent answered in `/library/metadata/{id}/extras` (the same host; the
+agent's `e=` is year 9999, read live the same day) and answers 404 for an id no clip of a title
+it shows carries. Only `https` urls on `internetvideoarchive.net` are kept from an agent answer.
+
+The agent is asked for a title's extras on Refresh Metadata (plexlab's `updating=1` query,
+`refresh_s1434.json`), on a Fix Match, and on the first detail request that asks for them
+(`includeExtras=1`, `/extras`), never while a push is named: a push names its releases one after
+another, and one more agent call each doubled a first push of thousands of films and added the
+whole timeout per release while the agent hung (`tests/test_agent_extras.py`).
