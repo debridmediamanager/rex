@@ -923,6 +923,8 @@ mod tests {
         // A delete's path that knows nothing of clips.
         runtime.catalog.remove("1");
         assert!(runtime.catalog.get(&agent_clip).is_some());
+        // Listed nowhere until the start that drops it.
+        assert!(runtime.section_clips("1").iter().all(|clip| key_of(clip).as_deref() != Some(agent_clip.as_str())));
         assert!(runtime.drop_orphan_agent_clips());
         assert!(runtime.catalog.get(&agent_clip).is_none());
         assert!(runtime.catalog.get("998").is_some());

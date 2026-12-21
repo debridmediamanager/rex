@@ -2482,7 +2482,9 @@ impl Runtime {
                 && row.get("_librarySectionID").map(string_value).as_deref() == Some(section_key)
             {
                 let parent = row.get("_parentRatingKey").map(string_value).unwrap_or_default();
-                if !parents.contains(&parent) {
+                // A clip whose title went (a delete) stays in the catalog until a start drops it
+                // (`drop_orphan_agent_clips`); a library lists no extra of a title it no longer has.
+                if !parents.contains(&parent) && self.catalog.position(&parent).is_some() {
                     parents.push(parent);
                 }
             }
