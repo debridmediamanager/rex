@@ -223,6 +223,22 @@ fn announced_lan_ipv4(announce: Option<&str>) -> Option<std::net::Ipv4Addr> {
         .find(std::net::Ipv4Addr::is_private)
 }
 
+/// What plex.tv's SERVER record names as rex's public address and port: the IPv4 the provider
+/// points rex-direct's name at and the port the name is announced on, as a PMS with Remote
+/// Access names the IPv4 `v4.plex.tv` saw and its manually specified port
+/// (`tests/fixtures/plextv_remote_access_s1436.json`). The provider's `ip` is the address its
+/// request came from, the same one. None for anything plex.tv could not reach rex at: IPv6 (a
+/// PMS reads only IPv4 there), a private, shared (100.64/10), loopback or link-local address.
+pub(super) fn public_mapping(ip: &str, port: u16) -> Option<(String, u16)> {
+    let ip: std::net::Ipv4Addr = ip.parse().ok()?;
+    let [first, second, ..] = ip.octets();
+    let shared = first == 100 && (64..128).contains(&second);
+    (!(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast()
+        || shared || ip.is_multicast() || first == 0 || first >= 240)
+        && port != 0)
+        .then(|| (ip.to_string(), port))
+}
+
 /// The global IPv6 (2000::/3) this machine reaches the internet from: the source address of a
 /// route to a public IPv6. Connecting a UDP socket sends nothing.
 pub(super) fn public_ipv6() -> Option<std::net::Ipv6Addr> {
@@ -403,6 +419,7 @@ impl RexDirect {
                     name: self.name.clone(),
                 });
         }
+        super::plextv::set_public(plextv, public_mapping(&fresh.ip, self.port));
         if previous.is_none_or(|previous| (&previous.hostname, &previous.ip, &previous.ipv6) != (&fresh.hostname, &fresh.ip, &fresh.ipv6)) {
             let ipv6 = fresh.ipv6.as_ref().map(|ip| format!(" and {ip}")).unwrap_or_default();
             info!("rex-direct: https://{}:{} -> {}{ipv6}", fresh.hostname, self.port, fresh.ip);
@@ -495,6 +512,16 @@ mod tests {
         let line = table.lines().find(|line| line.starts_with(&hex)).expect("one of this machine's addresses");
         let flags = u32::from_str_radix(line.split_whitespace().nth(4).unwrap(), 16).unwrap();
         assert_eq!(flags & 0x01, 0, "{ip} is a temporary (privacy) address");
+    }
+
+    #[test]
+    fn only_a_public_ipv4_is_the_records_public_address() {
+        assert_eq!(public_mapping("84.132.10.20", 32500), Some(("84.132.10.20".to_string(), 32500)));
+        for ip in ["192.168.1.20", "10.0.0.5", "172.20.0.1", "100.101.1.2", "127.0.0.1", "169.254.1.1", "0.0.0.0",
+                   "2a01:4f8:c015:baa3::1", "", "rex.example"] {
+            assert_eq!(public_mapping(ip, 32400), None, "{ip}");
+        }
+        assert_eq!(public_mapping("84.132.10.20", 0), None);
     }
 
     #[test]

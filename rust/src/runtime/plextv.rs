@@ -418,6 +418,10 @@ pub(crate) struct Claim {
     /// The SHA-256 of the last `REX_CLAIM` code sent to plex.tv (`claim_on_start`), which a
     /// restart still carries and must not send again.
     pub tried_claim: Option<String>,
+    /// The public IPv4 and port rex-direct's name points at (`rexdirect::public_mapping`), which
+    /// the SERVER record carries as a real PMS's carries its Remote Access mapping (`publish`).
+    /// Memory only: a start reads it from the provider or the kept answer.
+    pub public: Option<(String, u16)>,
 }
 
 pub(crate) type SharedClaim = Arc<Mutex<Claim>>;
@@ -448,6 +452,7 @@ impl Claim {
             suspected: None,
             suspect_pending: false,
             tried_claim: None,
+            public: None,
         };
         if !claim.path.exists() {
             return claim;
@@ -1481,15 +1486,7 @@ fn publish(claim: &SharedClaim, local_address: &str, sections: &[Value]) -> Resu
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_micros();
-    let body = format!(
-        "<MediaContainer size=\"{}\">\n<Server relay=\"0\" name={} host=\"\" localAddresses={} machineIdentifier={} version={} date=\"{micros}\" />\n{}</MediaContainer>\n",
-        1 + sections.len(),
-        xml_attr(&current.name),
-        xml_attr(local_address),
-        xml_attr(&current.machine),
-        xml_attr(&current.version),
-        section_directories(sections),
-    );
+    let body = server_record(&current, local_address, sections, micros);
     let token = current.token.clone().unwrap_or_default();
     let url = format!("{SERVERS_URL}?{}", urlencode(&[("auth_token", token.clone())]));
     let mut headers = current.pms_headers("PlexMediaServer", true);
@@ -1498,6 +1495,30 @@ fn publish(claim: &SharedClaim, local_address: &str, sections: &[Value]) -> Resu
         Ok((status, _)) | Err(Failure::Http(status, _)) => Ok(status.to_string()),
         Err(Failure::Other(message)) => Err(message),
     }
+}
+
+/// The `servers.xml` body. With a public mapping (`Claim::public`) the `<Server>` carries
+/// `address` after `host` and `port` after `localAddresses`, as a 1.43.6 PMS with Remote Access
+/// on a manually specified port sends them (`tests/fixtures/plextv_remote_access_s1436.json`):
+/// plex.tv then answers 201, sets the record's address, port and host, and lists the server in
+/// `/api/servers`, which it leaves out with neither (rex#40: Trakt's Plex Sync read that record as
+/// "not reachable from the internet"). plex.tv tests nothing: it wrote a port nothing reached.
+/// `relay` stays 0: that PMS's `relay="1" relayProtocols="ssh"` offers Plex's relay, which rex
+/// does not run.
+fn server_record(claim: &Claim, local_address: &str, sections: &[Value], micros: u128) -> String {
+    let (address, port) = match &claim.public {
+        Some((address, port)) => (format!(" address={}", xml_attr(address)), format!(" port=\"{port}\"")),
+        None => (String::new(), String::new()),
+    };
+    format!(
+        "<MediaContainer size=\"{}\">\n<Server relay=\"0\" name={} host=\"\"{address} localAddresses={}{port} machineIdentifier={} version={} date=\"{micros}\" />\n{}</MediaContainer>\n",
+        1 + sections.len(),
+        xml_attr(&claim.name),
+        xml_attr(local_address),
+        xml_attr(&claim.machine),
+        xml_attr(&claim.version),
+        section_directories(sections),
+    )
 }
 
 /// `Claim.subscribe`: one pubsub subscription, read until plex.tv or the network ends
@@ -1665,23 +1686,52 @@ fn register(claim: &SharedClaim, local_address: &str, sections: &[Value], beat: 
 /// `X-Plex-Token: null`, and one more POST brought the token back within seconds
 /// (2026-11-22). The libraries are read at each POST, so a later one never sends an older list.
 /// `REX_SERVERS_REPUBLISH_S` shortens the day for the suite.
-pub(crate) fn republish_daily(claim: SharedClaim, runtime: SharedRuntime) {
+/// `mapped` wakes it early: the public mapping changed (`set_public`), so the record is sent
+/// again at once, as a real PMS publishes a new mapping.
+pub(crate) fn republish_daily(claim: SharedClaim, runtime: SharedRuntime, mapped: Arc<Republish>) {
     let every = std::env::var("REX_SERVERS_REPUBLISH_S")
         .ok()
         .and_then(|seconds| seconds.parse().ok())
         .filter(|seconds| *seconds > 0)
         .unwrap_or(SERVERS_REPUBLISH);
+    // A change before this thread runs was in the start's own record.
+    *mapped.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = false;
     let _ = thread::Builder::new().name("rex-republish-daily".to_string()).spawn(move || loop {
-        thread::sleep(Duration::from_secs(every));
+        let why = {
+            let wanted = mapped.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let (mut wanted, _) = mapped
+                .1
+                .wait_timeout_while(wanted, Duration::from_secs(every), |wanted| !*wanted)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if std::mem::take(&mut *wanted) { "public address changed" } else { "daily" }
+        };
         let (local_address, sections) = {
             let guard = runtime.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             (guard.private_address.clone(), guard.published_sections())
         };
         match publish(&claim, &local_address, &sections) {
-            Ok(status) => info!("servers.xml POST (daily) -> {status}"),
-            Err(message) => error!("the daily servers.xml POST failed: {message}"),
+            Ok(status) => info!("servers.xml POST ({why}) -> {status}"),
+            Err(message) => error!("the {why} servers.xml POST failed: {message}"),
         }
     });
+}
+
+/// The wake-up `republish_daily` waits on beside its day.
+pub(crate) type Republish = (Mutex<bool>, std::sync::Condvar);
+
+/// The public address and port the SERVER record names (`Claim::public`), from rex-direct's
+/// answer; a change sends the record again (`republish_daily`). Answers whether it changed.
+pub(crate) fn set_public(plextv: &PlexTv, public: Option<(String, u16)>) -> bool {
+    {
+        let mut claim = plextv.claim.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if claim.public == public {
+            return false;
+        }
+        claim.public = public;
+    }
+    *plextv.republish.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+    plextv.republish.1.notify_all();
+    true
 }
 
 /// A claimed server's `POST /servers.xml` again, off the request path, after its
@@ -2573,6 +2623,8 @@ pub(crate) struct PlexTv {
     pub webhooks: Webhooks,
     /// A claim exchange is under way: a second claim sent meanwhile is refused, not exchanged.
     pub claiming: std::sync::atomic::AtomicBool,
+    /// Wakes `republish_daily` when the public mapping changes (`set_public`).
+    pub republish: Arc<Republish>,
 }
 
 impl PlexTv {
@@ -2592,13 +2644,14 @@ impl PlexTv {
             access: Arc::new(Access::seeded(&claim_tokens, &claim_grants)),
             webhooks: Webhooks::default(),
             claiming: std::sync::atomic::AtomicBool::new(false),
+            republish: Arc::new((Mutex::new(false), std::sync::Condvar::new())),
         }
     }
 
     /// The account threads `main()` starts for a claimed server, and a claim starts.
     pub(crate) fn start_account(&self, runtime: &SharedRuntime) {
         self.refresh.start(Arc::clone(&self.claim), Arc::clone(runtime));
-        republish_daily(Arc::clone(&self.claim), Arc::clone(runtime));
+        republish_daily(Arc::clone(&self.claim), Arc::clone(runtime), Arc::clone(&self.republish));
         if let Some(sync) = &self.sync {
             sync.start(Arc::clone(&self.claim), Arc::clone(runtime));
         }
@@ -2827,6 +2880,16 @@ impl super::Runtime {
     pub(super) fn myplex_account(&self) -> super::Response {
         let claimed = self.claimed();
         let private = !self.private_address.is_empty();
+        // A real PMS with a mapping answers its public address and port here
+        // (`plextv_remote_access_s1436.json`); rex's is rex-direct's (`Claim::public`).
+        let (public_address, public_port) = self
+            .plextv
+            .claim
+            .lock()
+            .ok()
+            .and_then(|claim| claim.public.clone())
+            .filter(|_| claimed)
+            .unwrap_or_default();
         super::Response::json(
             200,
             json!({"MyPlex": {
@@ -2834,8 +2897,8 @@ impl super::Runtime {
                 "mappingState": "mapped",
                 "mappingError": "",
                 "signInState": if claimed { "ok" } else { "none" },
-                "publicAddress": "",
-                "publicPort": 0,
+                "publicAddress": public_address,
+                "publicPort": public_port,
                 "privateAddress": self.private_address,
                 "privatePort": if private { self.private_port } else { 0 },
                 "subscriptionFeatures": self.owner_features(),
@@ -3122,6 +3185,46 @@ mod tests {
         let count = |key: &str| runtime.catalog.get(key).and_then(|row| row.get("viewCount")).cloned();
         assert_eq!((count("1"), count("2"), count("4")), (Some(json!(1)), Some(json!(1)), None));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// rex#40: the SERVER record names the public address and port as a 1.43.6 PMS with Remote
+    /// Access on a manual port names its own, attribute for attribute in its order; with none it is
+    /// that PMS's record before the mapping, which plex.tv answers 422 and lists nowhere.
+    #[test]
+    fn the_server_record_names_the_public_address_and_port_as_a_mapped_pms_does() {
+        let fixture: Value = serde_json::from_str(include_str!("../../../tests/fixtures/plextv_remote_access_s1436.json")).unwrap();
+        let server = |body: &str| -> Vec<(String, String)> {
+            let element = body.split("<Server ").nth(1).unwrap().split(" />").next().unwrap();
+            let mut pairs = Vec::new();
+            let mut rest = element;
+            while let Some(eq) = rest.find("=\"") {
+                let name = rest[..eq].trim().to_string();
+                let close = rest[eq + 2..].find('"').unwrap();
+                pairs.push((name, rest[eq + 2..eq + 2 + close].to_string()));
+                rest = &rest[eq + 3 + close..];
+            }
+            pairs
+        };
+        let pms = |leg: &str| server(fixture[leg]["servers_xml"]["req_body"].as_str().unwrap());
+        let (mapped, unmapped) = (pms("mapped"), pms("unmapped"));
+        let value = |pairs: &[(String, String)], name: &str| pairs.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone()).unwrap();
+        let path = std::env::temp_dir().join(format!("rex-record-{}", uuid4())).join("claim_state.json");
+        let mut claim = Claim::load(&value(&mapped, "machineIdentifier"), path, &value(&mapped, "name"), &value(&mapped, "version"));
+        let local = value(&mapped, "localAddresses");
+        let names = |pairs: &[(String, String)]| pairs.iter().map(|(key, _)| key.clone()).filter(|key| !key.starts_with("relay")).collect::<Vec<_>>();
+        let ours = server(&server_record(&claim, &local, &[], 1));
+        assert_eq!(names(&ours), names(&unmapped), "no mapping: no address or port, as plex.tv lists nowhere");
+        claim.public = Some((value(&mapped, "address"), value(&mapped, "port").parse().unwrap()));
+        let ours = server(&server_record(&claim, &local, &[], 1));
+        assert_eq!(names(&ours), names(&mapped));
+        for name in ["host", "address", "localAddresses", "port", "machineIdentifier", "name", "version"] {
+            assert_eq!(value(&ours, name), value(&mapped, name), "{name}");
+        }
+        // plex.tv's answer to it carries the address and port, which rex#40's record lacked.
+        let answer = fixture["mapped"]["servers_xml"]["res_body"].as_str().unwrap();
+        assert!(answer.contains(&format!("address=\"{}\" port=\"{}\"", value(&mapped, "address"), value(&mapped, "port"))));
+        assert_eq!(fixture["mapped"]["servers_xml"]["status"], 201);
+        assert_eq!(fixture["unmapped"]["servers_xml"]["status"], 422);
     }
 
     #[test]

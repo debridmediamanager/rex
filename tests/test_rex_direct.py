@@ -232,6 +232,32 @@ def announced(stub):
             for r in stub.taken("/servers.plex.tv/devices/%s" % MACHINE)]
 
 
+def records(stub):
+    """The <Server> element of each servers.xml POST the stub took, as (name, value) pairs in order."""
+    out = []
+    for r in stub.taken("/plex.tv/servers.xml"):
+        element = r["body"].decode(errors="replace").split("<Server ", 1)[-1].split("/>", 1)[0]
+        out.append(re.findall(r'([A-Za-z]+)="([^"]*)"', element))
+    return out
+
+
+def mapping(pairs):
+    """The public address and port a SERVER record names, as a mapped PMS sends them, or None."""
+    names = dict(pairs)
+    return (names["address"], names["port"]) if "address" in names or "port" in names else None
+
+
+def myplex_account(port):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request("GET", "/myplex/account", headers={"X-Plex-Token": SERVER_TOKEN, "Accept": "application/json"})
+        response = conn.getresponse()
+        body = response.read()
+        return json.loads(body).get("MyPlex", {}) if response.status == 200 else {"status": response.status}
+    finally:
+        conn.close()
+
+
 def on_container_network():
     """Whether the default route leaves through a veth inside a container engine's network
     (Docker, Podman or Kubernetes without host networking: its marker), as rex reads it off
@@ -380,6 +406,21 @@ def main():
         got = wait_for(lambda: [uris for uris in announced(stub) if uris == want], 10)
         check("claimed, it announces the rex-direct URL on REX_DIRECT_PORT after --announce-url's, then the "
               "LAN name on rex's own port (LAN clients do not pass the router's forward)", got, announced(stub))
+        # rex#40: plex.tv's SERVER record carries the public address and port only when servers.xml
+        # names them, as a PMS with Remote Access on a manual port does
+        # (tests/fixtures/plextv_remote_access_s1436.json): rex-direct's IP and port.
+        got = wait_for(lambda: [pairs for pairs in records(stub) if mapping(pairs)], 10)
+        check("servers.xml names rex-direct's IP and port as the public address and port (rex#40)",
+              got and mapping(got[0]) == (IP, "32400"), records(stub))
+        fixture = json.load(open(os.path.join(HERE, "fixtures", "plextv_remote_access_s1436.json")))
+        pms = re.findall(r'([A-Za-z]+)="([^"]*)"', fixture["mapped"]["servers_xml"]["req_body"].split("<Server ", 1)[1].split("/>", 1)[0])
+        order = lambda pairs: [name for name, _ in pairs if not name.startswith("relay")]
+        check("...in the attribute order a mapped PMS sends them",
+              got and order(got[0]) == order(pms), (got and order(got[0]), order(pms)))
+        account = myplex_account(instance.port)
+        check("...and /myplex/account answers them as a mapped PMS does",
+              (account.get("mappingState"), account.get("publicAddress"), account.get("publicPort")) == ("mapped", IP, 32400),
+              account)
         kept = os.path.join(first, "rex-direct.json")
         check("the answer is kept in rex-direct.json beside the catalog",
               os.path.exists(kept) and json.load(open(kept)) == json.loads(answer_lan))
@@ -412,6 +453,9 @@ def main():
         want = ["https://%s:%d" % (name, instance.port) for name in (HOSTNAME, LAN_HOSTNAME)] + lan(instance.port)
         got = wait_for(lambda: [uris for uris in announced(stub) if uris == want], 10)
         check("...announcing its LAN address and the kept names on rex's own port", got, announced(stub))
+        got = wait_for(lambda: [pairs for pairs in records(stub) if mapping(pairs)], 10)
+        check("...and naming the kept IP and rex's own port in servers.xml",
+              got and mapping(got[0]) == (IP, str(instance.port)), records(stub))
         instance.stop()
         log = instance.output()
         check("...the failure is a WARN", logged(log, "WARNING", r"rex-direct: registration failed: .*"), log[-3000:])
@@ -546,6 +590,12 @@ def main():
         check("...and registers again a minute on, not 10", posts and 55 <= time.time() - claimed <= 75,
               (len(stub.taken("/api/rex-direct/register")), time.time() - claimed))
         check("...then serves the certificate", wait_for(lambda: served(instance.port, HOSTNAME) == der(direct_crt), 5))
+        sent = records(stub)
+        check("...its claim's servers.xml named no public address before the provider answered",
+              sent and mapping(sent[0]) is None, sent)
+        got = wait_for(lambda: [pairs for pairs in records(stub) if mapping(pairs)], 10)
+        check("...and the answer sends servers.xml again at once, naming it (not a day on)",
+              got and mapping(got[0]) == (IP, str(instance.port)), records(stub))
         instance.stop()
         log = instance.output()
         check("...the 403 is a WARN saying so",

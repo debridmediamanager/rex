@@ -1,0 +1,275 @@
+{
+ "source": "plexinc/pms-docker:1.43.6.11212-fa660d0cd on zen, its plex.tv traffic recorded TLS-decrypted by the harness gateway (harness/Dockerfile.gw, gw-entry.sh, scripts/tap.py; the gateway CA trusted in the container), claimed once to the lab Plex account with a claim token, then Remote Access turned on with a manually specified public port (PUT /:/prefs ManualPortMappingMode=1, ManualPortMappingPort=32451, then PublishServerOnPlexOnlineKey=1) and restarted",
+ "captured": "2026-12-21",
+ "note": "Tokens, the claim token and the account name are REDACTED; the home IP is replaced with 198.51.100.23 everywhere (also inside plex.direct names). The public port was NOT forwarded, so plex.tv could not reach it: what plex.tv wrote and listed came from what PMS said, not from a reachability test. The machineIdentifier is the throwaway probe's, removed from the account afterwards. Times are UTC.",
+ "findings": [
+  "Without a mapping PMS sends <Server relay=\"0\" ... host=\"\" localAddresses=...> with no address or port; plex.tv answers 422, keeps address=\"\" port=\"0\" and leaves the server out of GET /api/servers.",
+  "With the manual port PMS first reads its public IPv4 from GET v4.plex.tv/pms/:/ip, then sends address=\"<public IP>\" after host=\"\" and port=\"<public port>\" after localAddresses; plex.tv answers 201 with the record, address, port and host set, and GET /api/servers lists it at once, although nothing reached the port.",
+  "relay=\"1\" relayProtocols=\"ssh\" accompany Remote Access on; the device PUT that follows adds http://<public IP>:<public port> as its first connection (prefixLength 0) and natLoopbackSupported=0.",
+  "A restart sends the record twice: first without the mapping (422) before the public IP check finishes, then with it (201).",
+  "/myplex/account goes from mappingState=\"unknown\" with no public or private fields to mappingState=\"mapped\" publicAddress publicPort privateAddress privatePort."
+ ],
+ "unmapped": {
+  "servers_xml": {
+   "iso": "2026-12-21T20:10:58",
+   "method": "POST",
+   "host": "servers.plex.tv",
+   "path": "/servers.xml",
+   "query": [
+    [
+     "auth_token",
+     "REDACTED"
+    ]
+   ],
+   "req_headers": [
+    [
+     "user-agent",
+     "PlexMediaServer/1.43.6.11212-fa660d0cd"
+    ],
+    [
+     "x-plex-client-identifier",
+     "8da81aa56c4aec63785e15f5208628b9038c0e2b"
+    ],
+    [
+     "x-plex-version",
+     "1.43.6.11212-fa660d0cd"
+    ],
+    [
+     "x-plex-provides",
+     "server"
+    ],
+    [
+     "x-plex-product",
+     "Plex Media Server"
+    ],
+    [
+     "content-type",
+     "application/xml"
+    ]
+   ],
+   "req_body": "<MediaContainer size=\"2\">\n<Server relay=\"0\" name=\"828bf829455c\" host=\"\" localAddresses=\"192.168.0.2\" machineIdentifier=\"8da81aa56c4aec63785e15f5208628b9038c0e2b\" version=\"1.43.6.11212-fa660d0cd\" date=\"1797883858018854\" />\n<Directory key=\"1\" type=\"movie\" title=\"Movies\" agent=\"tv.plex.agents.movie\" scanner=\"Plex Movie\" language=\"en-US\" metadataAgentProviderGroupId=\"1\" uuid=\"d82dcd47-c80d-45b9-8709-2b272ecb2b9b\" updatedAt=\"1797883815\" createdAt=\"1797883815\" scannedAt=\"1797883815\" content=\"1\" directory=\"1\" contentChangedAt=\"-1\" hidden=\"0\">\n<Location id=\"1\" pathHash=\"67480083d3ab373e93a3633623ce7ba983e17cc1dc4531a2c702666bbb57374b\" />\n</Directory>\n</MediaContainer>\n",
+   "status": 422,
+   "res_body": null
+  }
+ },
+ "mapped": {
+  "public_ip": {
+   "iso": "2026-12-21T20:12:05",
+   "method": "GET",
+   "host": "v4.plex.tv",
+   "path": "/pms/:/ip",
+   "query": [],
+   "req_headers": [
+    [
+     "User-Agent",
+     "PlexMediaServer/1.43.6.11212-fa660d0cd"
+    ]
+   ],
+   "req_body": null,
+   "status": 200,
+   "res_body": "198.51.100.23\n"
+  },
+  "servers_xml": {
+   "iso": "2026-12-21T20:12:17",
+   "method": "POST",
+   "host": "servers.plex.tv",
+   "path": "/servers.xml",
+   "query": [
+    [
+     "auth_token",
+     "REDACTED"
+    ]
+   ],
+   "req_headers": [
+    [
+     "user-agent",
+     "PlexMediaServer/1.43.6.11212-fa660d0cd"
+    ],
+    [
+     "x-plex-client-identifier",
+     "8da81aa56c4aec63785e15f5208628b9038c0e2b"
+    ],
+    [
+     "x-plex-version",
+     "1.43.6.11212-fa660d0cd"
+    ],
+    [
+     "x-plex-provides",
+     "server"
+    ],
+    [
+     "x-plex-product",
+     "Plex Media Server"
+    ],
+    [
+     "content-type",
+     "application/xml"
+    ]
+   ],
+   "req_body": "<MediaContainer size=\"2\">\n<Server relay=\"1\" relayProtocols=\"ssh\" name=\"828bf829455c\" host=\"\" address=\"198.51.100.23\" localAddresses=\"192.168.0.2\" port=\"32451\" machineIdentifier=\"8da81aa56c4aec63785e15f5208628b9038c0e2b\" version=\"1.43.6.11212-fa660d0cd\" date=\"1797883937953615\" />\n<Directory key=\"1\" type=\"movie\" title=\"Movies\" agent=\"tv.plex.agents.movie\" scanner=\"Plex Movie\" language=\"en-US\" metadataAgentProviderGroupId=\"1\" uuid=\"d82dcd47-c80d-45b9-8709-2b272ecb2b9b\" updatedAt=\"1797883815\" createdAt=\"1797883815\" scannedAt=\"1797883815\" content=\"1\" directory=\"1\" contentChangedAt=\"-1\" hidden=\"0\">\n<Location id=\"1\" pathHash=\"67480083d3ab373e93a3633623ce7ba983e17cc1dc4531a2c702666bbb57374b\" />\n</Directory>\n</MediaContainer>\n",
+   "status": 201,
+   "res_body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<MediaContainer friendlyName=\"myPlex\" identifier=\"com.plexapp.plugins.myplex\" machineIdentifier=\"7b4a3988670f11e944352214688a2306521e5971\" size=\"1\">\n  <Server name=\"828bf829455c\" address=\"198.51.100.23\" port=\"32451\" version=\"1.43.6.11212-fa660d0cd\" scheme=\"http\" host=\"198.51.100.23\" localAddresses=\"192.168.0.2\" machineIdentifier=\"8da81aa56c4aec63785e15f5208628b9038c0e2b\" createdAt=\"1797883858\" updatedAt=\"1797883938\" owned=\"1\" synced=\"0\" searchEnabled=\"1\">\n    <Section id=\"147812317\" key=\"1\" type=\"movie\" title=\"Movies\"/>\n  </Server>\n</MediaContainer>\n"
+  },
+  "device_put": {
+   "iso": "2026-12-21T20:12:18",
+   "method": "PUT",
+   "host": "servers.plex.tv",
+   "path": "/api/v2/devices/8da81aa56c4aec63785e15f5208628b9038c0e2b",
+   "query": [
+    [
+     "connections[0][uri]",
+     "http://198.51.100.23:32451"
+    ],
+    [
+     "connections[0][prefixLength]",
+     "0"
+    ],
+    [
+     "connections[1][uri]",
+     "http://192.168.0.2:32400"
+    ],
+    [
+     "connections[1][prefixLength]",
+     "20"
+    ],
+    [
+     "httpsEnabled",
+     "1"
+    ],
+    [
+     "httpsRequired",
+     "0"
+    ],
+    [
+     "dnsRebindingProtection",
+     "0"
+    ],
+    [
+     "natLoopbackSupported",
+     "0"
+    ],
+    [
+     "X-Plex-Token",
+     "REDACTED"
+    ]
+   ],
+   "req_headers": [
+    [
+     "user-agent",
+     "PlexMediaServer/1.43.6.11212-fa660d0cd"
+    ],
+    [
+     "x-plex-client-identifier",
+     "8da81aa56c4aec63785e15f5208628b9038c0e2b"
+    ],
+    [
+     "x-plex-version",
+     "1.43.6.11212-fa660d0cd"
+    ],
+    [
+     "x-plex-provides",
+     "server"
+    ],
+    [
+     "x-plex-product",
+     "Plex Media Server"
+    ]
+   ],
+   "req_body": null,
+   "status": 200,
+   "res_body": null
+  }
+ },
+ "restart": [
+  {
+   "iso": "2026-12-21T20:14:25",
+   "method": "POST",
+   "host": "servers.plex.tv",
+   "path": "/servers.xml",
+   "query": [
+    [
+     "auth_token",
+     "REDACTED"
+    ]
+   ],
+   "req_headers": [
+    [
+     "user-agent",
+     "PlexMediaServer/1.43.6.11212-fa660d0cd"
+    ],
+    [
+     "x-plex-client-identifier",
+     "8da81aa56c4aec63785e15f5208628b9038c0e2b"
+    ],
+    [
+     "x-plex-version",
+     "1.43.6.11212-fa660d0cd"
+    ],
+    [
+     "x-plex-provides",
+     "server"
+    ],
+    [
+     "x-plex-product",
+     "Plex Media Server"
+    ],
+    [
+     "content-type",
+     "application/xml"
+    ]
+   ],
+   "req_body": "<MediaContainer size=\"2\">\n<Server relay=\"1\" relayProtocols=\"ssh\" name=\"828bf829455c\" host=\"\" localAddresses=\"192.168.0.2\" machineIdentifier=\"8da81aa56c4aec63785e15f5208628b9038c0e2b\" version=\"1.43.6.11212-fa660d0cd\" date=\"1797884065235933\" />\n<Directory key=\"1\" type=\"movie\" title=\"Movies\" agent=\"tv.plex.agents.movie\" scanner=\"Plex Movie\" language=\"en-US\" metadataAgentProviderGroupId=\"1\" uuid=\"d82dcd47-c80d-45b9-8709-2b272ecb2b9b\" updatedAt=\"1797883815\" createdAt=\"1797883815\" scannedAt=\"1797883815\" content=\"1\" directory=\"1\" contentChangedAt=\"-1\" hidden=\"0\">\n<Location id=\"1\" pathHash=\"67480083d3ab373e93a3633623ce7ba983e17cc1dc4531a2c702666bbb57374b\" />\n</Directory>\n</MediaContainer>\n",
+   "status": 422,
+   "res_body": null
+  },
+  {
+   "iso": "2026-12-21T20:14:26",
+   "method": "POST",
+   "host": "servers.plex.tv",
+   "path": "/servers.xml",
+   "query": [
+    [
+     "auth_token",
+     "REDACTED"
+    ]
+   ],
+   "req_headers": [
+    [
+     "user-agent",
+     "PlexMediaServer/1.43.6.11212-fa660d0cd"
+    ],
+    [
+     "x-plex-client-identifier",
+     "8da81aa56c4aec63785e15f5208628b9038c0e2b"
+    ],
+    [
+     "x-plex-version",
+     "1.43.6.11212-fa660d0cd"
+    ],
+    [
+     "x-plex-provides",
+     "server"
+    ],
+    [
+     "x-plex-product",
+     "Plex Media Server"
+    ],
+    [
+     "content-type",
+     "application/xml"
+    ]
+   ],
+   "req_body": "<MediaContainer size=\"2\">\n<Server relay=\"1\" relayProtocols=\"ssh\" name=\"828bf829455c\" host=\"\" address=\"198.51.100.23\" localAddresses=\"192.168.0.2\" port=\"32451\" machineIdentifier=\"8da81aa56c4aec63785e15f5208628b9038c0e2b\" version=\"1.43.6.11212-fa660d0cd\" date=\"1797884066860921\" />\n<Directory key=\"1\" type=\"movie\" title=\"Movies\" agent=\"tv.plex.agents.movie\" scanner=\"Plex Movie\" language=\"en-US\" metadataAgentProviderGroupId=\"1\" uuid=\"d82dcd47-c80d-45b9-8709-2b272ecb2b9b\" updatedAt=\"1797883815\" createdAt=\"1797883815\" scannedAt=\"1797883815\" content=\"1\" directory=\"1\" contentChangedAt=\"-1\" hidden=\"0\">\n<Location id=\"1\" pathHash=\"67480083d3ab373e93a3633623ce7ba983e17cc1dc4531a2c702666bbb57374b\" />\n</Directory>\n</MediaContainer>\n",
+   "status": 201,
+   "res_body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<MediaContainer friendlyName=\"myPlex\" identifier=\"com.plexapp.plugins.myplex\" machineIdentifier=\"7b4a3988670f11e944352214688a2306521e5971\" size=\"1\">\n  <Server name=\"828bf829455c\" address=\"198.51.100.23\" port=\"32451\" version=\"1.43.6.11212-fa660d0cd\" scheme=\"http\" host=\"198.51.100.23\" localAddresses=\"192.168.0.2\" machineIdentifier=\"8da81aa56c4aec63785e15f5208628b9038c0e2b\" createdAt=\"1797883858\" updatedAt=\"1797884066\" owned=\"1\" synced=\"0\" searchEnabled=\"1\">\n    <Section id=\"147812317\" key=\"1\" type=\"movie\" title=\"Movies\"/>\n  </Server>\n</MediaContainer>\n"
+  }
+ ],
+ "reads": {
+  "api_servers_machine_unmapped": "<Server name=\"828bf829455c\" address=\"\" port=\"0\" version=\"1.43.6.11212-fa660d0cd\" scheme=\"http\" host=\"\" localAddresses=\"192.168.0.2\" machineIdentifier=\"8da81aa56c4aec63785e15f5208628b9038c0e2b\" ... owned=\"1\" synced=\"0\" searchEnabled=\"1\">",
+  "api_servers_machine_mapped": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<MediaContainer friendlyName=\"myPlex\" identifier=\"com.plexapp.plugins.myplex\" machineIdentifier=\"7b4a3988670f11e944352214688a2306521e5971\" size=\"1\">\n  <Server name=\"828bf829455c\" address=\"198.51.100.23\" port=\"32451\" version=\"1.43.6.11212-fa660d0cd\" scheme=\"http\" host=\"198.51.100.23\" localAddresses=\"192.168.0.2\" machineIdentifier=\"8da81aa56c4aec63785e15f5208628b9038c0e2b\" createdAt=\"1797883858\" updatedAt=\"1797884066\" owned=\"1\" synced=\"0\" searchEnabled=\"1\">\n    <Section id=\"147812317\" key=\"1\" type=\"movie\" title=\"Movies\"/>\n  </Server>\n</MediaContainer>\n",
+  "api_servers_mapped": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<MediaContainer friendlyName=\"myPlex\" identifier=\"com.plexapp.plugins.myplex\" machineIdentifier=\"7b4a3988670f11e944352214688a2306521e5971\" size=\"1\">\n  <Server accessToken=\"REDACTED\" name=\"828bf829455c\" address=\"198.51.100.23\" port=\"32451\" version=\"1.43.6.11212-fa660d0cd\" scheme=\"http\" host=\"198.51.100.23\" localAddresses=\"192.168.0.2\" machineIdentifier=\"8da81aa56c4aec63785e15f5208628b9038c0e2b\" createdAt=\"1797883858\" updatedAt=\"1797884066\" owned=\"1\" synced=\"0\" searchEnabled=\"1\"/>\n</MediaContainer>\n",
+  "myplex_account_mapped": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<MyPlex username=\"REDACTED\" mappingState=\"mapped\" mappingError=\"\" reachabilityPending=\"1\" signInState=\"ok\" publicAddress=\"198.51.100.23\" publicPort=\"32451\" privateAddress=\"192.168.0.2\" privatePort=\"32400\" subscriptionFeatures=\"...\" subscriptionActive=\"1\" subscriptionState=\"Active\">\n</MyPlex>\n",
+  "api_servers_unmapped": "<MediaContainer friendlyName=\"myPlex\" ... size=\"0\"> (no Server: neither the probe nor the account's rex)",
+  "myplex_account_unmapped": "<MyPlex username=\"REDACTED\" mappingState=\"unknown\" mappingError=\"\" reachabilityPending=\"0\" signInState=\"ok\" subscriptionFeatures=\"...\" subscriptionActive=\"1\" subscriptionState=\"Active\">"
+ }
+}

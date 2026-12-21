@@ -12238,7 +12238,8 @@ after the public DNS record appeared, still answered `reachability 0` (in 3 s, t
 and no request reached rex in either window, through Funnel or otherwise: plex.tv does not test
 the announced connections. The
 probe's verdict names `address="" port="0"`; a real PMS's reachability is its public address and
-the port it maps (the 1.42.2 reference's PMS logs a failed UPnP mapping), which rex does not report
+the port it maps (the 1.42.2 reference's PMS logs a failed UPnP mapping), which rex did not report
+(it does since rex#40: "A server record with no public address is 'not reachable'", 2026-12-21)
 and which here is the home IP, not Funnel's. A client off the tailnet uses the announced connection
 whatever the verdict.
 
@@ -16992,3 +16993,46 @@ Plezy 2.26.0 it shows exactly when `/` says `transcoderVideo` true, which rex do
 then asks again with its MPEG-TS fallback, which plays. Timings of the burn against PMS were taken
 on a loaded host (load 13-23 on 2 cores) and with different outputs, so they prove nothing either
 way.
+
+## A server record with no public address is "not reachable" (2026-12-21, rex#40)
+
+Trakt's Plex Sync labelled a claimed rex "Webhook only, not reachable from the internet" while
+rex-direct worked: plex.tv's `GET /api/servers/{machine}` held `address=""` `port="0"`, the
+account's `GET /api/servers` left rex out, and rex's `/myplex/account` answered `publicAddress=""`
+`publicPort=0`. What a real PMS sends, measured on a 1.43.6.11212 PMS on the test host behind the
+harness gateway, claimed once to the lab account (`tests/fixtures/plextv_remote_access_s1436.json`):
+
+- **Without a mapping** its `POST /servers.xml` `<Server>` is `relay host="" localAddresses ...`
+  with no `address` or `port`, exactly rex's; plex.tv answers 422, keeps `address=""` `port="0"`
+  and lists the server nowhere in `/api/servers`. `/myplex/account` is `mappingState="unknown"`
+  with no public or private fields at all.
+- **Remote Access on a manually specified port** (`ManualPortMappingMode=1`,
+  `ManualPortMappingPort`, `PublishServerOnPlexOnlineKey=1`): PMS reads its IPv4 from
+  `GET v4.plex.tv/pms/:/ip`, then sends `address="<public IPv4>"` right after `host=""` and
+  `port="<public port>"` right after `localAddresses`, with `relay="1" relayProtocols="ssh"`.
+  plex.tv answers **201** with the record (`address`, `port`, `host` set) and `/api/servers` lists
+  the server at once. The port was not forwarded and nothing reached it: plex.tv records what it is
+  told and tests nothing for this. The device PUT that follows (now `PUT /api/v2/devices/{id}`
+  with `connections[n][uri]` and `prefixLength`) adds `http://<public>:<port>` first.
+- A restart sends the record twice, unmapped (422) before the public IP check returns, then mapped
+  (201). `/myplex/account` answers `mappingState="mapped"` with `publicAddress`, `publicPort`,
+  `privateAddress`, `privatePort`.
+
+rex now names rex-direct's address and port the same way (`plextv::server_record`,
+`rexdirect::public_mapping`): the provider's `ip` (the address its request came from, so the one
+rex-direct's name points at) when it is a public IPv4, and the port the name is announced on
+(`REX_DIRECT_PORT` or `--port`). No flag: with rex-direct off or no public IPv4 the record is the
+unmapped one, as before. A new or changed answer sends the record again at once
+(`plextv::set_public` waking `republish_daily`). `/myplex/account` answers them. `relay` stays 0 (rex
+runs no relay) and the device PUT is unchanged: plex.tv would make a plain public connection a
+plex.direct name rex has no certificate for, and rex-direct's own name is already announced.
+Checked live the same day on the test host: a rex built from the fix, claimed to the lab
+account, with a loopback stand-in provider answering the home IPv4 (no port forwarded). The claim's
+first `servers.xml` was answered 422 (it creates the record; the probe PMS's first was 422 too) and
+the one sent when rex-direct's answer set the mapping 201; a restart's single one 201. plex.tv's
+record then read `address="<home IP>" port="32452" host="<home IP>"`, `/api/servers` and
+`/pms/servers.xml` listed it, and `/myplex/account` answered `mappingState="mapped"` with the address
+and port. `/api/v2/resources` gained one connection plex.tv made of the record,
+`http://<home IP>:32452` (`local=false`), after rex's LAN and rex-direct ones, as a mapped PMS's
+lists `http://<public>:<port>`: rex answers plain HTTP on that port too. Whether Trakt then syncs
+is not verified: it needs Trakt VIP and a Plex account linked to the server.
