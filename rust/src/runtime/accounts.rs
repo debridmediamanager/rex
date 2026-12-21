@@ -423,6 +423,13 @@ impl Runtime {
                 return Some(Response::error(404, "rex: not shared"));
             }
         }
+        // A hidden row's shelves are its 404 as its `/library/metadata/{id}/related` is: they name
+        // its director, cast and collections.
+        if let Some(key) = path.strip_prefix("/hubs/metadata/").map(|rest| route_id(rest)) {
+            if self.viewer.restricted() && self.catalog.get(&key).is_some_and(|row| !self.visible(row)) {
+                return Some(Response::error(404, "rex: not shared"));
+            }
+        }
         // The row a path, a play's `key` or `path`, or a part's bytes name.
         if self.viewer.restricted()
             && self
