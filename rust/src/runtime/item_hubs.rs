@@ -52,17 +52,16 @@ fn title_text<'a>(row: &'a RowRef<'_>) -> std::borrow::Cow<'a, str> {
 
 fn cmp_title_sort(left: &RowRef<'_>, right: &RowRef<'_>) -> std::cmp::Ordering {
     let (a, b) = (title_text(left), title_text(right));
-    let order = if a.is_ascii() && b.is_ascii() {
+    if a.is_ascii() && b.is_ascii() {
         a.bytes()
             .map(|byte| byte.to_ascii_lowercase())
             .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
     } else {
         a.to_lowercase().cmp(&b.to_lowercase())
-    };
-    order.then_with(|| left.hot.position.cmp(&right.hot.position))
+    }
 }
 
-/// Non-negative shelf limit from `count=`, or `None` when negative (full sort needed).
+/// `None` for negative `count=` (needs the full list to slice from the end).
 fn shelf_limit(count: Option<&String>) -> Option<usize> {
     let Some(raw) = count.filter(|value| super::resume::int_param(value, Some(32))) else {
         return Some(super::resume::SHELF_COUNT as usize);
@@ -74,13 +73,21 @@ fn shelf_limit(count: Option<&String>) -> Option<usize> {
     (parsed >= 0).then_some(parsed as usize)
 }
 
-/// Put the first `limit` rows in ascending `titleSort` order without sorting the tail.
-fn sort_top_by_title(rows: &mut [RowRef<'_>], count: Option<&String>) {
+/// Partial `titleSort` over the visible shelf page, preserving input order on ties.
+fn sort_top_by_title(rows: &mut Vec<RowRef<'_>>, count: Option<&String>) {
     match shelf_limit(count) {
         Some(0) => {}
         Some(limit) if rows.len() > limit => {
-            rows.select_nth_unstable_by(limit, cmp_title_sort);
-            rows[..limit].sort_by(cmp_title_sort);
+            let mut indexed = std::mem::take(rows)
+                .into_iter()
+                .enumerate()
+                .collect::<Vec<_>>();
+            let cmp = |(li, lr): &(usize, RowRef<'_>), (ri, rr): &(usize, RowRef<'_>)| {
+                cmp_title_sort(lr, rr).then_with(|| li.cmp(ri))
+            };
+            indexed.select_nth_unstable_by(limit, cmp);
+            indexed[..limit].sort_by(cmp);
+            *rows = indexed.into_iter().map(|(_, row)| row).collect();
         }
         _ => rows.sort_by(cmp_title_sort),
     }
@@ -158,11 +165,9 @@ impl Runtime {
         scored.into_iter().map(|(_, _, row)| row).collect()
     }
 
-    /// Cycle 57 + PMS 1.43.6: `collection.related.{section}.{type}` shelves for plain
-    /// collections in the item's own section (>= 2 members) and matching tags in other
-    /// sections (`Movies in ...` / `TV Shows in ...`), ordered by section id. Replaces
-    /// `movie.similar`/`tv.similar` only. Deliberate deviation from PMS: emits every
-    /// collection in creation order (max 10), not only the earliest (findings).
+    /// Cycle 57 + PMS 1.43.6: collection shelves across sections, replacing `similar` only.
+    /// Deliberate deviation from PMS: emits every matching collection (max 10), not only the
+    /// earliest (findings).
     fn collection_related_hubs(
         &self,
         row: &Value,
@@ -179,6 +184,7 @@ impl Runtime {
                 !collection.smart
                     && collection.items.contains(&key)
                     && self.section(&collection.section).is_some()
+                    && self.section_granted(&collection.section)
             })
             .collect::<Vec<_>>();
         if own_collections.is_empty() {
@@ -199,6 +205,7 @@ impl Runtime {
                 .filter(|candidate| {
                     !candidate.smart
                         && self.section(&candidate.section).is_some()
+                        && self.section_granted(&candidate.section)
                         && candidate.tag_name().eq_ignore_ascii_case(&own_tag)
                         && (candidate.id == own.id || (candidate.section != row_section && film_or_show))
                 })
@@ -309,8 +316,8 @@ impl Runtime {
         hubs
     }
 
-    /// Measured on PMS 1.43.6: director/network/actor shelves that follow collection/similar
-    /// on `/related` and `includeRelated=1` (never `postplay`), excluding the item itself.
+    /// Measured on PMS 1.43.6: director, network and actor shelves (`/related` and
+    /// `includeRelated=1`, never `postplay`).
     fn person_and_network_hubs(
         &self,
         row: &Value,
@@ -478,9 +485,8 @@ impl Runtime {
         hubs
     }
 
-    /// An item's related shelves: collection shelves when present else FULL-row
-    /// `movie.similar`/`tv.similar`, followed by person/network shelves when `collections`
-    /// is true (`/related` and `includeRelated=1`, never `postplay`).
+    /// Collection shelves (else FULL-row `similar`) followed by person/network shelves
+    /// unless `collections` is false (`postplay`).
     pub(super) fn related_hubs(
         &self,
         row: &Value,

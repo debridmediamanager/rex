@@ -192,7 +192,6 @@ fn movie_director_and_actor_shelves_follow_measured_thresholds_slots_sort_and_po
         items,
     );
 
-    // `/library/metadata/1/related` and `/hubs/metadata/1/related` match identically.
     for path in ["/library/metadata/1/related", "/hubs/metadata/1/related"] {
         let doc = get_json(&mut runtime, path, None);
         let hubs = hubs_of(&doc);
@@ -394,6 +393,8 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
     items.push(show_row("201", 2, "Zeta Show", 2022, "The Criterion Collection", &[], &["Drama"]));
     items.push(show_row("202", 2, "Alpha Show", 2023, "The Criterion Collection", &[], &["Drama"]));
     items.push(show_row("203", 2, "Beta Show", 2024, "The Criterion Collection", &[], &["Drama"]));
+    items.push(show_row("204", 2, "Dune", 1984, "", &[], &["Sci-Fi"]));
+    items.push(show_row("205", 2, "Dune", 2021, "", &[], &["Sci-Fi"]));
 
     let (mut runtime, dir) = load_runtime(
         json!([
@@ -431,7 +432,13 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
             subtype: "show".to_string(),
             smart: false,
             uri: String::new(),
-            items: vec!["201".to_string(), "202".to_string()].into(),
+            items: vec![
+                "201".to_string(),
+                "205".to_string(),
+                "204".to_string(),
+                "202".to_string(),
+            ]
+            .into(),
             prefs: show_prefs,
             extra: Map::from_iter([("guid".to_string(), json!("collection://901"))]),
         },
@@ -452,7 +459,7 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
         },
     );
 
-    for key in ["1", "2", "201", "202"] {
+    for key in ["1", "2", "201", "202", "204", "205"] {
         runtime.tag_collection_member(key, "IMDb Popular");
     }
 
@@ -476,9 +483,6 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
         .as_str()
         .unwrap()
         .ends_with("&sort=taggingIndex:nullsLast,titleSort"));
-    // Clicking the custom-order shelf key resolves `taggingIndex:nullsLast,titleSort`
-    // in the collection's stored order rather than refusing the sort key, including
-    // when `tagId` carries surrounding whitespace (as `filters::compare` accepts).
     let custom_key = mhubs[0]["key"].as_str().unwrap();
     let custom_all = get_json(&mut runtime, custom_key, None);
     let custom_keys = custom_all["MediaContainer"]["Metadata"]
@@ -499,8 +503,6 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
         .filter_map(key_of)
         .collect::<Vec<_>>();
     assert_eq!(padded_keys, vec!["2", "1"]);
-    // `taggingIndex:nullsLast,titleSort` without a collection filter still succeeds
-    // and falls back to `titleSort`.
     let untagged_all = get_json(
         &mut runtime,
         "/library/sections/1/all?type=1&sort=taggingIndex:nullsLast,titleSort",
@@ -513,7 +515,7 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
         .filter_map(key_of)
         .collect::<Vec<_>>();
     assert_eq!(untagged_keys.len(), 7);
-    assert_eq!(untagged_keys[0], "3"); // "Bird 3" before "Movie One"
+    assert_eq!(untagged_keys[0], "3");
 
     let sdoc = get_json(&mut runtime, "/library/metadata/201/related", None);
     let shubs = hubs_of(&sdoc);
@@ -529,9 +531,10 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
             ("tv.morefromnetwork", "More from The Criterion Collection"),
         ]
     );
-    // `collectionSort=1` sorts alphabetically (Alpha Show 202 before Zeta Show 201) and uses `sort=titleSort`.
-    assert_eq!(item_keys(&shubs[1]), vec!["202", "201"]);
+    assert_eq!(item_keys(&shubs[1]), vec!["202", "205", "204", "201"]);
     assert!(shubs[1]["key"].as_str().unwrap().ends_with("&sort=titleSort"));
+    let sdoc_partial = get_json(&mut runtime, "/library/metadata/201/related?count=3", None);
+    assert_eq!(item_keys(&hubs_of(&sdoc_partial)[1]), vec!["202", "205", "204"]);
     let alpha_all = get_json(&mut runtime, shubs[1]["key"].as_str().unwrap(), None);
     let alpha_keys = alpha_all["MediaContainer"]["Metadata"]
         .as_array()
@@ -539,11 +542,10 @@ fn cross_library_collection_shelves_preserve_person_shelves_and_localise_specifi
         .iter()
         .filter_map(key_of)
         .collect::<Vec<_>>();
-    assert_eq!(alpha_keys, vec!["202", "201"]);
+    assert_eq!(alpha_keys.len(), 4);
+    assert_eq!(alpha_keys[0], "202");
+    assert_eq!(alpha_keys[3], "201");
 
-    // Collections whose own title starts with another template's prefix (`More with …`,
-    // `Movies in …`, `TV Shows in …`) still localise with the producer's `%s Collection`
-    // template on own-section shelves, and `_titleTemplate` is stripped on serialisation.
     for (id, name) in [
         ("903", "More with Ada"),
         ("904", "Movies in Ada"),
@@ -613,10 +615,10 @@ fn shared_user_without_cross_library_access_keeps_related_movies() {
         json!([
             {"key": "1", "type": "movie", "title": "Movies", "uuid": "m-1"},
             {"key": "2", "type": "show", "title": "TV Shows", "uuid": "s-2"},
+            {"key": "3", "type": "movie", "title": "Private Movies", "uuid": "m-3"},
         ]),
         items,
     );
-    // Movie 1 is alone in section 1's collection; section 2 holds a same-named collection.
     runtime.collections.insert(
         "900".to_string(),
         Collection {
@@ -649,7 +651,6 @@ fn shared_user_without_cross_library_access_keeps_related_movies() {
     );
 
     let row = runtime.catalog.get("1").unwrap().clone();
-    // Owner sees section 2's cross-library collection shelf.
     let owner_ids = runtime
         .related_hubs(&row, &HashMap::new(), true)
         .iter()
@@ -657,7 +658,7 @@ fn shared_user_without_cross_library_access_keeps_related_movies() {
         .collect::<Vec<_>>();
     assert_eq!(owner_ids, vec!["collection.related.2.2"]);
 
-    // Share with access to section 1 only must fall back to `movie.similar` instead of empty.
+    runtime.collections.get_mut("901").unwrap().items.push("2".to_string());
     runtime.viewer = accounts::Grant {
         id: 2,
         sections: Some(HashSet::from(["1".to_string()])),
@@ -669,6 +670,34 @@ fn shared_user_without_cross_library_access_keeps_related_movies() {
         .filter_map(|h| h["hubIdentifier"].as_str().map(str::to_string))
         .collect::<Vec<_>>();
     assert_eq!(share_ids, vec!["movie.similar"]);
+
+    runtime.collections.remove("900");
+    runtime.collections.insert(
+        "902".to_string(),
+        Collection {
+            id: "902".to_string(),
+            section: "3".to_string(),
+            title: "Franchise".to_string(),
+            tag: "Franchise".to_string(),
+            subtype: "movie".to_string(),
+            smart: false,
+            uri: String::new(),
+            items: vec!["1".to_string()].into(),
+            prefs: HashMap::new(),
+            extra: Map::new(),
+        },
+    );
+    runtime.viewer = accounts::Grant {
+        id: 2,
+        sections: Some(HashSet::from(["1".to_string(), "2".to_string()])),
+        ..accounts::Grant::owner()
+    };
+    let seeded_ids = runtime
+        .related_hubs(&row, &HashMap::new(), true)
+        .iter()
+        .filter_map(|h| h["hubIdentifier"].as_str().map(str::to_string))
+        .collect::<Vec<_>>();
+    assert_eq!(seeded_ids, vec!["movie.similar"]);
 
     let _ = fs::remove_dir_all(dir);
 }

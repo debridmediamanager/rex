@@ -248,10 +248,8 @@ pub(super) struct Localiser<'a> {
 
 impl Localiser<'_> {
     /// `Recently Added in <library>` and friends are localised around the name.
-    /// Producers may attach `_titleTemplate` (stripped before serialisation) so an
-    /// own-section collection named `Movies in Ada` keeps `%s Collection` instead of
-    /// matching `Movies in %s Collection`; otherwise known hub families match only
-    /// their own templates.
+    /// Producers may attach `_titleTemplate` (stripped on serialisation) to pin the exact
+    /// template; otherwise known hub families match only their own templates.
     fn hub_title(
         &self,
         hub_id: &str,
@@ -262,12 +260,6 @@ impl Localiser<'_> {
         let allowed: Option<&[&str]> = if let Some(template) = explicit_template {
             single = [template];
             Some(&single)
-        } else if hub_id.starts_with("collection.related.") {
-            Some(&[
-                "Movies in %s Collection",
-                "TV Shows in %s Collection",
-                "%s Collection",
-            ])
         } else if hub_id == "movie.same.director" || hub_id.starts_with("music.recent.artist") {
             Some(&["More by %s"])
         } else if hub_id.starts_with("movie.same.actor.") || hub_id.starts_with("tv.same.actor.") {
