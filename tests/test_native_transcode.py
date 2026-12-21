@@ -58,6 +58,8 @@ MEDIA = {}
 SLOW_RATE = 2_000_000
 # The times of each file's small range reads (a subtitle line's), by file name.
 SMALL_READS = {}
+# The `stall` file's range reads so far, and the gate they wait on (`early_subtitles`).
+STALL = {"reads": 0, "gate": threading.Event()}
 
 
 class Zurg(http.server.BaseHTTPRequestHandler):
@@ -96,6 +98,12 @@ class Zurg(http.server.BaseHTTPRequestHandler):
             SMALL_READS.setdefault(name, []).append(time.time())
         if name.startswith("lag") and partial and last - first < 8192:
             time.sleep(0.25)
+        # A `stall` file holds its first range read until the test lets it go, as a debrid
+        # source holds a cold file: a DASH start reading its video index off it is preparing
+        # until then.
+        if name.startswith("stall") and partial:
+            STALL["reads"] += 1
+            STALL["gate"].wait(30)
         self.send_response(206 if partial else 200)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(last - first + 1))
@@ -467,6 +475,90 @@ def decision(port, key, session, **extra):
     return status, json.loads(body)["MediaContainer"] if status == 200 else {}
 
 
+def read_subtitles(port, params, found, until="Hello from the SRT", timeout=40):
+    """Read a soft subtitles answer into `found` (status, head, body) until `until` comes."""
+    url = "http://127.0.0.1:%d/video/:/transcode/universal/subtitles?%s" % (port, urllib.parse.urlencode(params))
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url), timeout=timeout) as response:
+            found["status"], found["head"] = response.status, dict(response.headers)
+            deadline = time.time() + timeout
+            while until.encode() not in found.setdefault("body", b"") and time.time() < deadline:
+                chunk = response.read1(65536)
+                if not chunk:
+                    break
+                found["body"] += chunk
+    except urllib.error.HTTPError as error:
+        found["status"] = error.code
+    except Exception as error:  # an answer cut short is what the check reports
+        found["error"] = repr(error)
+
+
+def early_subtitles(port):
+    """Plex Web mounts its subtitle renderer as the decision lands and asks for the soft
+    subtitle beside start.mpd, often before it (its bundle: componentDidMount loads
+    `subtitlesUrl`). PMS 1.43.6 answers 200 text/vtt and sends the lines once the conversion
+    runs, whether the request comes before start.mpd or during it
+    (`web_soft_subtitles_early_s1436.json`). rex answered the first 400, and the second, which
+    came while its DASH start was still reading the video index, with an empty 200 that ended
+    when the start replaced its preparing session: Plex Web took that as the whole subtitle and
+    drew none for the rest of the play (rex#23)."""
+    recorded = json.load(open(os.path.join(ROOT, "tests/fixtures/transcode/web_soft_subtitles_early_s1436.json")))
+    for case in ("late", "race"):
+        events = recorded["cases"][case]
+        head = next(event for event in events if event[1] == "subtitles head")
+        lines = sum(event[3] for event in events if event[1] == "subtitles chunk")
+        check("reference, %s: the early subtitles request is answered 200 text/vtt chunked with %s's lines" % (case, case),
+              head[2:] == [200, "text/vtt", "chunked"] and lines > 0, str(events[:4]))
+    # Before start.mpd: the decision, the subtitles request, start.mpd two seconds later.
+    label = "s-srt-early"
+    params = dash_query("9", label, directStream="1", subtitles="auto")
+    decision(port, "9", label, directStream="1", subtitles="auto", protocol="dash")
+    found = {}
+    reader = threading.Thread(target=read_subtitles, args=(port, params, found))
+    reader.start()
+    time.sleep(2)
+    get(port, "/video/:/transcode/universal/start.mpd", params)
+    get(port, "/video/:/transcode/universal/session/%s/0/header" % label)
+    get(port, "/video/:/transcode/universal/session/%s/0/0.m4s" % label)
+    reader.join(45)
+    check("%s: a subtitles request before start.mpd is answered 200 and gets the line once the run starts" % label,
+          found.get("status") == 200 and found.get("head", {}).get("Content-Type") == "text/vtt"
+          and re.search(rb"Dialogue: 0,0:00:00\.50,0:00:29\.00,Default,,0,0,0,,Hello from the SRT", found.get("body", b"")) is not None,
+          "%s %r" % (found.get("status"), found.get("body", b"")[-120:] or found.get("error")))
+    get(port, "/video/:/transcode/universal/stop", [("session", label)])
+    # During start.mpd, from a source that answers each read late: the start is still reading
+    # its video index (a preparing session) when the subtitles request comes.
+    label = "s-srt-stall"
+    params = dash_query("24", label, directStream="1", subtitles="auto")
+    decision(port, "24", label, directStream="1", subtitles="auto", protocol="dash")
+    starter = threading.Thread(target=get, args=(port, "/video/:/transcode/universal/start.mpd", params))
+    starter.start()
+    # The start is reading the index (held at the source): the session is preparing.
+    deadline = time.time() + 20
+    while STALL["reads"] == 0 and time.time() < deadline:
+        time.sleep(0.05)
+    found = {}
+    reader = threading.Thread(target=read_subtitles, args=(port, params, found))
+    reader.start()
+    # The subtitles answer is under way before the start finishes.
+    deadline = time.time() + 20
+    while "status" not in found and "error" not in found and time.time() < deadline:
+        time.sleep(0.05)
+    held = STALL["reads"] > 0 and starter.is_alive()
+    seen = "reads %d, start still running %s, subtitles head %s" % (STALL["reads"], starter.is_alive(), found.get("status"))
+    STALL["gate"].set()
+    starter.join(60)
+    get(port, "/video/:/transcode/universal/session/%s/0/header" % label)
+    get(port, "/video/:/transcode/universal/session/%s/0/0.m4s" % label)
+    reader.join(45)
+    check("%s: the subtitles request came while the start was still reading the index" % label, held, seen)
+    check("%s: a subtitles request while the DASH start reads its index gets the line, not an empty answer" % label,
+          found.get("status") == 200
+          and re.search(rb"Dialogue: 0,0:00:00\.50,0:00:29\.00,Default,,0,0,0,,Hello from the SRT", found.get("body", b"")) is not None,
+          "%s %r" % (found.get("status"), found.get("body", b"")[-120:] or found.get("error")))
+    get(port, "/video/:/transcode/universal/stop", [("session", label)])
+
+
 def walk(port, scratch, label, key, expect_video, expect_audio, size, duration=DURATION, muxer="mpegts", **extra):
     session = "s-" + label
     mkv = muxer == "mkv"
@@ -817,6 +909,11 @@ def run(scratch):
                     "-c:s", "srt", MEDIA["srt.mkv"]], check=True)
     streams = probe(MEDIA["srt.mkv"])["streams"]
     items.append(row("9", "Srt", "srt.mkv", streams, os.path.getsize(MEDIA["srt.mkv"]), DURATION,
+                     subtitle=next(s for s in streams if s["codec_type"] == "subtitle"), subtitle_codec="srt"))
+    # The same file from a source that answers each read late (`stall`): Plex Web's subtitles
+    # request lands while its DASH start still reads the video index (rex#23).
+    MEDIA["stallsrt.mkv"] = MEDIA["srt.mkv"]
+    items.append(row("24", "Stallsrt", "stallsrt.mkv", streams, os.path.getsize(MEDIA["srt.mkv"]), DURATION,
                      subtitle=next(s for s in streams if s["codec_type"] == "subtitle"), subtitle_codec="srt"))
     # The same box drawn by an embedded ASS track, which an MPEG-TS client gets burned.
     script = os.path.join(scratch, "box.ass")
@@ -1242,6 +1339,7 @@ def run(scratch):
             get(port, "/video/:/transcode/universal/stop", [("session", label)])
         status, _, _ = get(port, "/video/:/transcode/universal/subtitles", [("session", "s-srt-dash")])
         check("s-srt-dash: a stopped session's subtitles are the measured 400", status == 400, str(status))
+        early_subtitles(port)
         # Asked to burn (`subtitles=burn`, Plex Web's "Always" burn setting), the SRT is burned.
         status, container = decision(port, "9", "s-srt-burn", directStream="1", subtitles="burn")
         part = container.get("Metadata", [{}])[0].get("Media", [{}])[0].get("Part", [{}])[0]

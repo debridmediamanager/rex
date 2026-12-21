@@ -1,0 +1,312 @@
+{
+ "_provenance": "Recorded 2026-12-21 by probes/record_early_subtitles.py against Plex Media Server 1.43.6.11212-fa660d0cd, unclaimed, over loopback with its .LocalAdminToken. The item is a generated 600 s 1080p H.264 mkv with two AC3 tracks and two embedded SRTs, the first default and selected (rex#23's shape). Times are seconds since the case's first request; each chunk event counts the ASS headers and Dialogue lines in it.",
+ "query": [
+  [
+   "hasMDE",
+   "1"
+  ],
+  [
+   "path",
+   "/library/metadata/<ratingKey>"
+  ],
+  [
+   "mediaIndex",
+   "0"
+  ],
+  [
+   "partIndex",
+   "0"
+  ],
+  [
+   "protocol",
+   "dash"
+  ],
+  [
+   "fastSeek",
+   "1"
+  ],
+  [
+   "directPlay",
+   "0"
+  ],
+  [
+   "directStream",
+   "1"
+  ],
+  [
+   "subtitleSize",
+   "100"
+  ],
+  [
+   "audioBoost",
+   "100"
+  ],
+  [
+   "location",
+   "lan"
+  ],
+  [
+   "addDebugOverlay",
+   "0"
+  ],
+  [
+   "autoAdjustQuality",
+   "0"
+  ],
+  [
+   "directStreamAudio",
+   "1"
+  ],
+  [
+   "autoAdjustSubtitle",
+   "1"
+  ],
+  [
+   "mediaBufferSize",
+   "102400"
+  ],
+  [
+   "session",
+   "<session>"
+  ],
+  [
+   "subtitles",
+   "auto"
+  ],
+  [
+   "Accept-Language",
+   "en"
+  ],
+  [
+   "X-Plex-Client-Profile-Extra",
+   "append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264%2Chevc&audioCodec=aac&protocol=dash)"
+  ],
+  [
+   "X-Plex-Incomplete-Segments",
+   "1"
+  ],
+  [
+   "X-Plex-Product",
+   "Plex Web"
+  ],
+  [
+   "X-Plex-Version",
+   "4.162.1"
+  ],
+  [
+   "X-Plex-Client-Identifier",
+   "recordearly"
+  ],
+  [
+   "X-Plex-Platform",
+   "Chrome"
+  ],
+  [
+   "X-Plex-Platform-Version",
+   "158.0"
+  ],
+  [
+   "X-Plex-Features",
+   "external-media,indirect-media,hub-style-list"
+  ],
+  [
+   "X-Plex-Model",
+   "standalone"
+  ],
+  [
+   "X-Plex-Device",
+   "Windows"
+  ],
+  [
+   "X-Plex-Device-Name",
+   "Chrome"
+  ],
+  [
+   "X-Plex-Language",
+   "en"
+  ]
+ ],
+ "cases": {
+  "nodecision": [
+   [
+    1.9,
+    "subtitles head",
+    200,
+    "text/vtt",
+    "chunked"
+   ],
+   [
+    2.0,
+    "subtitles chunk",
+    1,
+    1
+   ],
+   [
+    6.0,
+    "transcode sessions",
+    1
+   ],
+   [
+    26.2,
+    "subtitles cut by the stop"
+   ]
+  ],
+  "nostart": [
+   [
+    0.2,
+    "decision"
+   ],
+   [
+    4.1,
+    "subtitles head",
+    200,
+    "text/vtt",
+    "chunked"
+   ],
+   [
+    4.2,
+    "subtitles chunk",
+    1,
+    1
+   ],
+   [
+    6.2,
+    "transcode sessions",
+    1
+   ],
+   [
+    26.4,
+    "subtitles cut by the stop"
+   ]
+  ],
+  "late": [
+   [
+    0.4,
+    "decision"
+   ],
+   [
+    3.3,
+    "subtitles head",
+    200,
+    "text/vtt",
+    "chunked"
+   ],
+   [
+    3.4,
+    "subtitles chunk",
+    1,
+    1
+   ],
+   [
+    6.4,
+    "transcode sessions",
+    1
+   ],
+   [
+    6.4,
+    "start.mpd",
+    200
+   ],
+   [
+    6.7,
+    "subtitles chunk",
+    0,
+    5
+   ],
+   [
+    7.7,
+    "subtitles chunk",
+    0,
+    2
+   ],
+   [
+    8.0,
+    "subtitles chunk",
+    0,
+    1
+   ],
+   [
+    9.9,
+    "segments 0-3 fetched"
+   ],
+   [
+    10.0,
+    "subtitles chunk",
+    0,
+    2
+   ],
+   [
+    29.9,
+    "subtitles cut by the stop"
+   ]
+  ],
+  "race": [
+   [
+    0.2,
+    "decision"
+   ],
+   [
+    0.9,
+    "start.mpd",
+    200
+   ],
+   [
+    3.9,
+    "subtitles head",
+    200,
+    "text/vtt",
+    "chunked"
+   ],
+   [
+    4.0,
+    "subtitles chunk",
+    1,
+    1
+   ],
+   [
+    4.2,
+    "subtitles chunk",
+    0,
+    2
+   ],
+   [
+    6.3,
+    "subtitles chunk",
+    0,
+    3
+   ],
+   [
+    9.0,
+    "subtitles chunk",
+    0,
+    2
+   ],
+   [
+    9.4,
+    "subtitles chunk",
+    0,
+    1
+   ],
+   [
+    11.2,
+    "segments 0-3 fetched"
+   ],
+   [
+    11.3,
+    "subtitles chunk",
+    0,
+    2
+   ],
+   [
+    17.2,
+    "transcode sessions",
+    1
+   ],
+   [
+    36.3,
+    "subtitles still open",
+    "TimeoutError"
+   ]
+  ]
+ }
+}

@@ -1616,7 +1616,39 @@ impl std::fmt::Debug for Transcoder {
 
 /// A soft subtitle's stream the router accepted, served outside the runtime lock.
 pub(crate) struct SubtitleStream {
-    pub session: Arc<Session>,
+    pub transcoder: Arc<Transcoder>,
+    /// The client's `session`: the conversion whose subtitle is read, once it runs.
+    pub id: String,
+    /// The account that asked; another account's session of the same id is not read.
+    pub account: i64,
+    /// The playback and Part the answer is for: a start of the same id for another title or
+    /// client is not read.
+    pub expect: (String, String),
+    /// The session found when the request came, if any. `None`, or one still `preparing`
+    /// (its DASH timing being read off the source), and the answer waits for the start.
+    pub session: Option<Arc<Session>>,
+}
+
+/// How long a subtitles answer asked for before its conversion starts waits for the start.
+/// Plex Web asks as its decision lands, beside (often before) `start.mpd`
+/// (`web_soft_subtitles_early_s1436.json`); its XHR has no deadline of its own.
+const SUBTITLE_START_WAIT: Duration = Duration::from_secs(30);
+
+impl SubtitleStream {
+    /// The running session of this id the answer reads: started, not stopped, this account's,
+    /// for the expected playback and Part. After `previous` ended, only the session that took
+    /// over its directory (`DashStart::start`): a stop and a later start of the same id is
+    /// another playback, which this answer does not carry on into.
+    fn running(&self, previous: Option<&Arc<Session>>) -> Option<Arc<Session>> {
+        self.transcoder.session(&self.id).filter(|session| {
+            !session.preparing
+                && !session.stopped.load(Ordering::SeqCst)
+                && session.plan.account == self.account
+                && session.plan.playback == self.expect.0
+                && session.plan.part_id == self.expect.1
+                && previous.is_none_or(|previous| !Arc::ptr_eq(previous, session) && previous.dir == session.dir)
+        })
+    }
 }
 
 /// Send a session's soft subtitle as its runs write it, as the reference answers Plex Web's
@@ -1624,8 +1656,16 @@ pub(crate) struct SubtitleStream {
 /// then each `Dialogue` line once, chunked as the conversion reaches it, the answer held open
 /// while the session lives. A seek's run writes its own file from its own start; the lines it
 /// shares with an earlier run's are sent once. Ends with the session or the client.
+///
+/// Asked for before the conversion runs -- after the decision but before `start.mpd`, or while
+/// a DASH start is still reading its timing (`preparing`) -- the answer waits for the start,
+/// as the reference's does (`web_soft_subtitles_early_s1436.json`), and follows the session
+/// that replaces a preparing one. It used to answer 400 before the start, and to end at once,
+/// with no line, when the preparing session it had found was swapped for the started one:
+/// a 2xx that Plex Web's loader takes as the whole subtitle, so none ever showed (rex#23).
 pub(crate) fn serve_subtitles<S: Write>(stream: &mut S, response: &Response, plan: SubtitleStream, envelope: &super::wire::Wire, socket: Option<(std::net::TcpStream, bool)>) -> Result<u64, String> {
-    let SubtitleStream { session } = plan;
+    let mut session = plan.session.clone().filter(|session| !session.preparing && !session.stopped.load(Ordering::SeqCst));
+    let waiting_until = Instant::now() + SUBTITLE_START_WAIT;
     super::wire::write_enveloped_head(stream, response, envelope, false, None)?;
     let hung_up = Arc::new(AtomicBool::new(false));
     let streaming = Arc::new(AtomicBool::new(true));
@@ -1659,9 +1699,33 @@ pub(crate) fn serve_subtitles<S: Write>(stream: &mut S, response: &Response, pla
     let mut written = 0_u64;
     let mut reader = SubtitleReader::default();
     let mut client_gone = false;
+    let mut dir = session.as_ref().map(|session| session.dir.clone());
     while !hung_up.load(Ordering::SeqCst) {
+        if session.as_ref().is_none_or(|session| session.stopped.load(Ordering::SeqCst)) {
+            match plan.running(session.as_ref()) {
+                // The start this answer waited for, or the started session that replaced the
+                // preparing one (`DashStart::start`, same directory).
+                Some(next) if next.plan.soft_subtitle.is_some() => {
+                    if dir.as_ref() != Some(&next.dir) {
+                        reader.moved();
+                        dir = Some(next.dir.clone());
+                    }
+                    session = Some(next);
+                }
+                // Started burning, or with no subtitle: nothing to send.
+                Some(_) => break,
+                // Ended, and nothing took its place.
+                None if session.is_some() => break,
+                None if Instant::now() >= waiting_until => break,
+                None => {
+                    thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
+            }
+        }
+        let Some(current) = session.as_ref() else { break };
         // Each run writes a file of its own, so the run alone says which file grows.
-        let out = reader.poll(&session.dir, session.run.load(Ordering::SeqCst));
+        let out = reader.poll(&current.dir, current.run.load(Ordering::SeqCst));
         if !out.is_empty() {
             if !send(stream, &out) {
                 client_gone = true;
@@ -1669,8 +1733,9 @@ pub(crate) fn serve_subtitles<S: Write>(stream: &mut S, response: &Response, pla
             }
             written += out.len() as u64;
         }
-        if session.stopped.load(Ordering::SeqCst) {
-            break;
+        if current.stopped.load(Ordering::SeqCst) {
+            // Read what it wrote last above; look once for what replaced it.
+            continue;
         }
         thread::sleep(Duration::from_millis(250));
     }
@@ -1730,6 +1795,14 @@ struct SubtitleFile {
 }
 
 impl SubtitleReader {
+    /// The answer now reads another session's directory: its files are new to it, while the
+    /// header and the lines already sent stay sent.
+    pub(crate) fn moved(&mut self) {
+        self.files.clear();
+        self.run = None;
+        self.recheck = 0;
+    }
+
     /// Read what the session's subtitle files gained, under run `run`, and answer the bytes
     /// to send: the header once, then the new lines.
     pub(crate) fn poll(&mut self, dir: &std::path::Path, run: u64) -> Vec<u8> {
@@ -3542,7 +3615,7 @@ impl std::fmt::Debug for SegmentPlan {
 
 impl std::fmt::Debug for SubtitleStream {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("SubtitleStream").field("session", &self.session.id).finish()
+        formatter.debug_struct("SubtitleStream").field("session", &self.id).field("started", &self.session.is_some()).finish()
     }
 }
 
@@ -4417,6 +4490,21 @@ impl Runtime {
         Value::Object(media)
     }
 
+    /// The Media a conversion of `key` reads, cut to the asked Part (`mediaIndex`, `partIndex`,
+    /// each the first when out of range), with those two indexes.
+    fn conversion_media(&self, key: &str, query: &HashMap<String, String>) -> Option<(Value, usize, usize)> {
+        let row = self.catalog.get(key)?.clone();
+        let media_rows = row.get("Media").and_then(Value::as_array).cloned().unwrap_or_default();
+        let index = query.get("mediaIndex").and_then(|value| value.parse::<usize>().ok()).filter(|index| *index < media_rows.len()).unwrap_or(0);
+        let mut media = media_rows.get(index).cloned()?;
+        let parts = media.get("Part").and_then(Value::as_array).cloned().unwrap_or_default();
+        let part_index = query.get("partIndex").and_then(|value| value.parse::<usize>().ok()).filter(|index| *index < parts.len()).unwrap_or(0);
+        if let (Some(object), Some(part)) = (media.as_object_mut(), parts.get(part_index)) {
+            object.insert("Part".to_string(), json!([part]));
+        }
+        Some((media, index, part_index))
+    }
+
     /// The `/video/:/transcode/universal/*` leaves once there is an encoder; `None` hands
     /// the request back to the encoder-less answers.
     pub(super) fn route_universal(&mut self, segments: &[&str], query: &HashMap<String, String>, request: &Request) -> Option<Response> {
@@ -4424,18 +4512,56 @@ impl Runtime {
         let leaf = segments.get(4).copied().unwrap_or_default();
         // A soft subtitle's stream (`Plan::soft_subtitle`), asked for with the start's own query.
         // Any other session, an unknown one, or one burning its subtitle keeps the measured 400.
+        // A session this account decided with `subtitles=auto` and has not started yet is
+        // answered as the reference answers it, 200 and the lines once the start comes:
+        // Plex Web asks as its decision lands, beside `start.mpd`
+        // (`web_soft_subtitles_early_s1436.json`, rex#23). The reference starts the conversion
+        // for such a request itself, even with no decision; rex waits for the client's start
+        // (`SUBTITLE_START_WAIT`) and wants the decision, as its start does.
         if leaf == "subtitles" && segments.len() == 5 && matches!(request.method.as_str(), "GET" | "HEAD") {
-            let session = query.get("session").and_then(|id| transcoder.session(id)).filter(|session| session.plan.soft_subtitle.is_some())?;
-            if session.plan.account != self.viewer.id {
-                return None;
-            }
+            let id = query.get("session").filter(|id| !id.is_empty())?.clone();
+            let (session, expect) = match transcoder.session(&id) {
+                Some(session) => {
+                    if session.plan.soft_subtitle.is_none() || session.plan.account != self.viewer.id {
+                        return None;
+                    }
+                    let expect = (session.plan.playback.clone(), session.plan.part_id.clone());
+                    (Some(session), expect)
+                }
+                None => {
+                    if query.get("subtitles").map(String::as_str) != Some("auto") {
+                        return None;
+                    }
+                    let protocol = match query.get("protocol").map(String::as_str) {
+                        Some("dash") => "dash",
+                        Some("hls") | None => "hls",
+                        _ => return None,
+                    };
+                    let key = self.decision_target(query, request).ok()?;
+                    let playback = self.playback_session(query, &request.headers);
+                    if !self.decided_sessions.contains(&(sessions::account_session_id(self.viewer.id, &playback), key.clone())) {
+                        return None;
+                    }
+                    // Only a conversion that keeps this subtitle soft is waited for, the one its
+                    // start would run: a burn or a direct play has no subtitles answer.
+                    let profile = ["X-Plex-Client-Profile-Name", "X-Plex-Platform", "X-Plex-Device"]
+                        .iter()
+                        .filter_map(|name| query.get(*name).or_else(|| request.headers.get(&name.to_ascii_lowercase())))
+                        .find(|name| self.decision_profiles.contains_key(name.as_str()))
+                        .cloned()?;
+                    let (media, _, _) = self.conversion_media(&key, query)?;
+                    let plan = self.transcode_plan(query, &request.headers, &key, &media, &profile, protocol)?;
+                    plan.soft_subtitle?;
+                    (None, (plan.playback, plan.part_id))
+                }
+            };
             // The reference's head (`web_soft_subtitles_s1436.json`): ASS, named `text/vtt`, chunked.
             let mut response = Response::bytes(200, "text/vtt");
             response.headers.push(("Transfer-Encoding".to_string(), "chunked".to_string()));
             response.headers.push(("Cache-Control".to_string(), "no-cache".to_string()));
             response.close = true;
             if request.method == "GET" {
-                self.pending_subtitles = Some(SubtitleStream { session });
+                self.pending_subtitles = Some(SubtitleStream { transcoder, id, account: self.viewer.id, expect, session });
             }
             return Some(response);
         }
@@ -4487,15 +4613,7 @@ impl Runtime {
                     .filter_map(|name| query.get(*name).or_else(|| request.headers.get(&name.to_ascii_lowercase())))
                     .find(|name| self.decision_profiles.contains_key(name.as_str()))
                     .cloned()?;
-                let row = self.catalog.get(&key)?.clone();
-                let media_rows = row.get("Media").and_then(Value::as_array).cloned().unwrap_or_default();
-                let index = query.get("mediaIndex").and_then(|value| value.parse::<usize>().ok()).filter(|index| *index < media_rows.len()).unwrap_or(0);
-                let mut media = media_rows.get(index).cloned()?;
-                let parts = media.get("Part").and_then(Value::as_array).cloned().unwrap_or_default();
-                let part_index = query.get("partIndex").and_then(|value| value.parse::<usize>().ok()).filter(|index| *index < parts.len()).unwrap_or(0);
-                if let (Some(object), Some(part)) = (media.as_object_mut(), parts.get(part_index)) {
-                    object.insert("Part".to_string(), json!([part]));
-                }
+                let (media, index, part_index) = self.conversion_media(&key, query)?;
                 let plan = if segments.first() == Some(&"music") {
                     self.music_plan(query, &request.headers, &key, &media, protocol)?
                 } else {
