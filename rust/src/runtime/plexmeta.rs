@@ -54,12 +54,18 @@ fn stamped(incomplete: bool, mut answer: Value) -> Value {
 /// an empty one, it would remove every agent clip the title has.
 fn complete_extras(answer: &Value) -> Option<Vec<Value>> {
     let container = answer.get("MediaContainer").filter(|container| container.is_object())?;
-    let total = container.get("totalSize").and_then(Value::as_u64).unwrap_or(0) as usize;
+    // A count it carries must be a number, and as many rows as it names must be there: an answer
+    // saying one and listing none is cut short, not empty.
+    let count = |name: &str| match container.get(name) {
+        None => Some(0),
+        Some(value) => value.as_u64().map(|count| count as usize),
+    };
+    let claimed = count("totalSize")?.max(count("size")?);
     let rows = match container.get("Metadata") {
         None => Vec::new(),
         Some(rows) => rows.as_array()?.clone(),
     };
-    (total == 0 || rows.len() >= total).then_some(rows)
+    (rows.len() >= claimed && rows.iter().all(Value::is_object)).then_some(rows)
 }
 
 /// A library's language as a PMS hands it to Plex's agent: the tag and the country its region names
@@ -443,6 +449,10 @@ mod tests {
         assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"Metadata": {}}})), None);
         assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"size": 0, "totalSize": 0}})), Some(vec![]));
         assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"totalSize": 2, "Metadata": [{}]}})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"size": 1}})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"totalSize": "x", "Metadata": []}})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"size": 1, "Metadata": ["x"]}})), None);
+        assert_eq!(super::complete_extras(&serde_json::json!({"MediaContainer": {"size": 1, "totalSize": 1, "Metadata": [{"a": 1}]}})).map(|rows| rows.len()), Some(1));
     }
 
     use super::*;
