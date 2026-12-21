@@ -65,9 +65,14 @@ fn show_row(
 }
 
 fn load_runtime(sections: Value, items: Vec<Value>) -> (Runtime, PathBuf) {
+    // A counter as well: two tests starting in the same clock tick (macOS counts microseconds)
+    // shared one directory and read each other's catalog.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "rex-item-hubs-{}-{}",
+        "rex-item-hubs-{}-{}-{}",
         std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
