@@ -16910,3 +16910,61 @@ Measured against a real PMS 1.43.6.11212 across multi-section movie and TV libra
   directors, a third-billed actor with five other films (Toy Story 5's Tim Allen) and a director with
   four others (Justin Lin) made no shelf there either, and both shows answered `tv.similar`. That
   library holds no collection, so the collection shelves rest on the 1.43.6 measurement above.
+## rex#23 again: subtitles that never showed, on current main (2026-12-21)
+
+fz6's last report (nightly 2026.11.14, 2-core N100 LXC, CPU only, jellyfin-ffmpeg 8.1.3): an mkv
+with two AC3 tracks and two SRTs (the first default) showed no subtitles in Plex Web at Original,
+with or without the GPU, nor in Plezy at 720p 3 Mbps, while PMS showed them; Plezy's direct play
+did. Rebuilt on the test host as a generated 600 s 1080p H.264 mkv of the same layout, served by a
+plain range server, on the 11-14 nightly, the 12-20 nightly (main 57c39c87) and PMS 1.43.6.
+
+**What a host with fonts shows.** Both nightlies burn the SRT into Plezy's 720p conversion (its
+2.26.0 request: `subtitles=burn` after `PUT /library/parts/<id>?subtitleStreamID=`, fMP4 first,
+then its MPEG-TS fallback) and 11-14 into Plex Web's DASH conversion: "Main line 4 at 13 s" in the
+frame at 13.8 s, mkvmerge's muxing too. 12-20 sends Plex Web the soft subtitle (card 683). So
+neither the file's layout nor the cue reads lose the text.
+
+**Subtitles burned with no font.** libass finds its fonts through fontconfig. On a host with none
+-- `debian:12-slim`, as a minimal Debian or Ubuntu LXC template is, with the portable
+jellyfin-ffmpeg 8.1.3 docs/setup.md gives "any other Linux" -- FFmpeg logs `Failed to load
+fontconfig fonts!` and `fontselect: failed to find any fallback with glyph 0x0 for font: (Arial,
+400, 0)`, and the picture plays on with no line. The 12-20 nightly in that container read all 150
+cues ("150 cues read, 0 unreadable") and burned nothing into Plezy's 720p. Every path that burns
+is one: Plex Web's conversion before card 683, GPU or not, Plezy's quality presets, an ASS for Plex
+Web. jellyfin-ffmpeg's `.deb` pulls `fonts-dejavu-core` in through its libraries (Ubuntu 22.04 and
+rex's own Docker image have `/usr/share/fonts/truetype`), and PMS carries its own
+(`Resources/Fonts`, Noto, its image has no `/usr/share/fonts`). `fontsdir=` on the filter alone
+does not help: the style's Arial still finds no fallback. A `FONTCONFIG_FILE` naming a directory
+with one font does. rex now carries DejaVu Sans (`data/DejaVuSans.ttf`, its licence beside it),
+writes it under the transcode directory at start with a fontconfig file that includes the host's
+`/etc/fonts/fonts.conf` and font directories first, and starts its FFmpegs with `FONTCONFIG_FILE`
+naming it (`provide_fonts`; Linux only, and not when `FONTCONFIG_FILE` is set). Whether fz6's
+container had no fonts is not known; it is the one cause found that loses every burned line.
+
+**Plex Web's soft subtitle asked for before its conversion runs.** Plex Web 4.162.1 mounts its
+subtitle renderer as the decision lands and loads `subtitlesUrl` in `componentDidMount`; a failed
+load is retried every 3 s (`retryTimeout`), and after three failures it decides again with the
+burn forced, while any 2xx counts as the whole subtitle (`readyState` 4, status 2xx resets the
+error count). PMS 1.43.6 answers that request 200 `text/vtt` chunked, its header at once and the
+lines as the conversion runs, whether it comes before `start.mpd` or during it
+(`tests/fixtures/transcode/web_soft_subtitles_early_s1436.json`, `probes/record_early_subtitles.py`;
+it even starts the conversion for a request with no decision). rex 57c39c87 answered the first 400
+(a 3 s delay, then a burn after three), and the second, arriving while its DASH start read the
+video index off a slow source (a `preparing` session), 200 with nothing: the start replaced that
+session, the answer saw it stopped and ended, and Plex Web drew no subtitle for the rest of the
+play. Measured with each source read held 1.5 s: the answer ended at 6.1 s, as `start.mpd`
+returned, with no byte of subtitle. Now an answer for a session this account decided with
+`subtitles=auto` waits up to 30 s for the start, follows the started session that replaces a
+preparing one, and sends the header and lines once the run writes them
+(`test_native_transcode.py` `early_subtitles`, a `stall` source for the second). rex still wants
+the decision before it answers.
+
+**Not reproduced.** Plezy's direct-play buffer stuck at 1 s: mpv 0.38 (Plezy's desktop player)
+filled its 150 MB cache (220 s of this file) in 4 s from rex in proxy mode, in `--part-mode
+redirect` behind a source that redirects, and from PMS alike. Plezy's missing Quality entry: in
+Plezy 2.26.0 it shows exactly when `/` says `transcoderVideo` true, which rex does with an FFmpeg
+(both nightlies), and Play Version offered 720p from the same gate. Plezy's fMP4 request
+(`container=mp4`) is answered MPEG-TS with AAC where PMS answers fMP4 and copies the AC3; Plezy
+then asks again with its MPEG-TS fallback, which plays. Timings of the burn against PMS were taken
+on a loaded host (load 13-23 on 2 cores) and with different outputs, so they prove nothing either
+way.
