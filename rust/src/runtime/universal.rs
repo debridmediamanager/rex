@@ -4155,7 +4155,19 @@ impl Runtime {
         // reading the whole file first, and both apps list it.
         // Plex HTPC on a Raspberry Pi names its http target's container `matroska`.
         let matroska = wire == Protocol::Http || (wire == Protocol::Hls && target.get("container").and_then(Value::as_str) == Some("mkv"));
-        let fmp4 = wire == Protocol::Hls && target.get("container").and_then(Value::as_str) == Some("mp4");
+        // fMP4 only for a recorded file, with an FFmpeg that can keep it on the title's clock
+        // (`Hardware::hls_fmp4`): a live channel, a source's own HLS playlist and a channel of the
+        // library keep MPEG-TS, measured nowhere in MP4, and the decision then says `mpegts`,
+        // which Plezy answers with its own MPEG-TS fallback. Decided here, before the audio, so
+        // an MPEG-TS answer copies what MPEG-TS copies.
+        let recorded = part.get("duration").and_then(Value::as_i64).or_else(|| media.get("duration").and_then(Value::as_i64)).unwrap_or(0) > 0;
+        let fmp4 = wire == Protocol::Hls
+            && target.get("container").and_then(Value::as_str) == Some("mp4")
+            && hardware.hls_fmp4
+            && recorded
+            && row.get("_channel").filter(|channel| super::livetv::scheduled(channel)).is_none()
+            && part.get("container").and_then(Value::as_str) != Some("hls")
+            && media.get("container").and_then(Value::as_str) != Some("hls");
         let subtitle_codecs = list(target.get("subtitleCodec"));
         // A VobSub goes into Matroska segments that list it -- an embedded one copied, a source's
         // pair muxed from its `.idx` -- as the reference does for Plex for Android's and iOS's
@@ -4438,12 +4450,6 @@ impl Runtime {
             .and_then(Value::as_i64)
             .or_else(|| media.get("duration").and_then(Value::as_i64))
             .unwrap_or(0);
-        // fMP4 only for a recorded file: a live channel, a source's own HLS playlist and a channel
-        // of the library keep MPEG-TS, measured nowhere in MP4, and the decision then says
-        // `mpegts`, which Plezy answers with its own MPEG-TS fallback.
-        let fmp4 = fmp4 && hardware.hls_fmp4 && duration_ms > 0 && playout.is_none()
-            && part.get("container").and_then(Value::as_str) != Some("hls")
-            && media.get("container").and_then(Value::as_str) != Some("hls");
         Some(Plan {
             rating_key: key.to_string(),
             part_id: part.get("id").map(string_value).unwrap_or_default(),
