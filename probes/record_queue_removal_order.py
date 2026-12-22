@@ -10,6 +10,7 @@ or with `DELETE /playQueues/{id}/items/{item}`:
   marker    add one row with next=1 (the marker), remove it from the library, then shuffle
   member    add two rows with next=1, remove the first (not the marker), then the marker
   itemdel   shuffle, delete a queue item (not the selected one), unshuffle
+  itemlib   shuffle, delete a queue item, then its row from the library, unshuffle
 
     record_queue_removal_order.py <server> <token> <season ratingKey> --out FILE
 
@@ -107,6 +108,14 @@ def main():
             call("library delete %s (marker)" % second, "DELETE", "/library/metadata/%s" % second, client, leg)
             read("read after marker delete")
             call("shuffle", "PUT", "/playQueues/%s/shuffle" % queue, client, leg)
+        elif leg == "itemlib":
+            shuffled = call("shuffle", "PUT", "/playQueues/%s/shuffle" % queue, client, leg)
+            row = shuffled["MediaContainer"]["Metadata"][-1]
+            call("item delete %s" % row["playQueueItemID"], "DELETE", "/playQueues/%s/items/%s" % (queue, row["playQueueItemID"]), client, leg)
+            call("library delete %s" % row["ratingKey"], "DELETE", "/library/metadata/%s" % row["ratingKey"], client, leg)
+            read("read after both deletes")
+            call("unshuffle", "PUT", "/playQueues/%s/unshuffle" % queue, client, leg)
+            read("read after unshuffle")
         elif leg == "itemdel":
             shuffled = call("shuffle", "PUT", "/playQueues/%s/shuffle" % queue, client, leg)
             victim = shuffled["MediaContainer"]["Metadata"][-1]["playQueueItemID"]

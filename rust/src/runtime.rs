@@ -13808,6 +13808,11 @@ impl Runtime {
     /// surviving row -- not the first -- or, with nothing after it, to no selection.
     pub(super) fn drop_from_queues(&mut self, gone: &[String]) {
         for queue in self.queues.values_mut() {
+            // PMS 1.43.6 (`tests/fixtures/queue_removal_order_s1436.jsonl`): a row the library lost
+            // is gone from the order an unshuffle restores too, even one a queue item's own
+            // DELETE had already taken out of the list (that row alone would come back), with no
+            // version step for a queue it no longer listed.
+            queue.natural.retain(|key| !gone.contains(key));
             let removed = queue
                 .items
                 .iter()
@@ -13834,13 +13839,10 @@ impl Runtime {
                 }
             }
             queue.items.retain(|item| !gone.contains(&item.rating_key));
-            // PMS 1.43.6 (`tests/fixtures/queue_removal_order_s1436.jsonl`): a row the library
-            // lost is gone from the order an unshuffle restores too (a queue item's own DELETE
-            // is not: that row comes back), and the Up Next marker moves to the tail of what is
-            // left of the block, or goes with its last row, which lets the queue shuffle again.
-            // rex kept both: an unshuffle brought the dead row back, and the marker named an item
-            // no longer queued, refusing every shuffle.
-            queue.natural.retain(|key| !gone.contains(key));
+            // The Up Next marker moves to the tail of what is left of the block, or goes with its
+            // last row, which lets the queue shuffle again (same fixture). rex kept the natural
+            // order and the marker: an unshuffle brought the dead row back, and the marker named
+            // an item no longer queued, refusing every shuffle.
             if queue.last_added.is_some() {
                 queue.last_added = if queue.items.iter().any(|item| item.added) { queue_block_tail(queue) } else { None };
             }

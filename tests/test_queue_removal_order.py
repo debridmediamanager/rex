@@ -8,7 +8,7 @@ re-read here so a re-recorded fixture cannot drift silently:
 - A row the library loses (`DELETE /library/metadata/{key}`) is gone from the order an unshuffle
   restores: shuffle, delete, unshuffle lists the survivors only.
 - A queue item's own `DELETE /playQueues/{id}/items/{item}` is not: after an unshuffle that row
-  is queued again.
+  is queued again, unless the library then loses it too.
 - The Up Next marker (`playQueueLastAddedItemID`) moves to the tail of what is left of the
   block when its row goes, and is gone with the block's last row; the queue then shuffles.
 
@@ -62,6 +62,12 @@ def reference(recorded):
     after = step("itemdel", "unshuffle")
     check("reference: an unshuffle after a queue item's DELETE queues that row again",
           victim in rows(after) and after["playQueueTotalCount"] == len(itemdel[0][2]["Metadata"]), rows(after))
+    both = recorded["itemlib"]
+    gone_key = [label for label, _, _ in both if label.startswith("library delete")][0].split()[-1]
+    restored = step("itemlib", "read after unshuffle")
+    check("reference: a queue item's DELETE then the library's leaves the row out of the unshuffle",
+          gone_key not in rows(restored) and restored["playQueueTotalCount"] == len(rows(restored))
+          and step("itemlib", "read after both deletes")["playQueueVersion"] == 3, rows(restored))
     marker = recorded["marker"]
     check("reference: the marker is gone with its only row, and the queue shuffles",
           step("marker", "add next")["playQueueLastAddedItemID"]
@@ -110,6 +116,22 @@ def rex():
         listed = [str(row["ratingKey"]) for row in after.get("Metadata") or []]
         check("a queue item's own DELETE: an unshuffle queues its row again",
               status == 200 and str(last["ratingKey"]) in listed and len(listed) == 7, listed)
+
+        client = "order-itemlib"
+        queue = make(port, SHOW, client)
+        status, shuffled = body(port, "PUT", "/playQueues/%s/shuffle" % queue, client)
+        last = shuffled["Metadata"][-1]
+        request(port, "DELETE", "/playQueues/%s/items/%s" % (queue, last["playQueueItemID"]), client)
+        version = read(port, queue, client).get("version")
+        request(port, "DELETE", "/library/metadata/%s" % last["ratingKey"])
+        after_delete = read(port, queue, client).get("version")
+        status, after = body(port, "PUT", "/playQueues/%s/unshuffle" % queue, client)
+        listed = [str(row["ratingKey"]) for row in after.get("Metadata") or []]
+        check("a queue item's DELETE, then its row's library delete: the unshuffle leaves it out",
+              status == 200 and str(last["ratingKey"]) not in listed and after.get("playQueueTotalCount") == len(listed),
+              (listed, after.get("playQueueTotalCount")))
+        check("... and the library delete does not step a queue that no longer listed the row",
+              version == after_delete, (version, after_delete))
 
         client = "order-marker"
         queue = make(port, SHOW, client)
