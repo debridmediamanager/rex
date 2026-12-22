@@ -17132,7 +17132,10 @@ live channel, a source's own HLS playlist and a library channel stay MPEG-TS, an
 fallback for them. So does an FFmpeg whose HLS muxer has no `-hls_segment_options` (4.4.2, the
 oldest rex accepts; `Hardware::hls_fmp4`). Without `frag_discont` a run from 6 s wrote its first
 `tfdt` at 12 s with `-output_ts_offset` and at 0 without it, on 4.4.2 and 8.1.3 alike. A copy goes
-into fMP4 too: Original after a refused file copies the HEVC and the AC3. No bundled profile declares
+into fMP4 too: Original after a refused file copies the HEVC and the AC3. Left as it was for
+MPEG-TS: a copy's playlist names 10 s segments while the muxer cuts on the source's keyframes, so a
+source whose keyframes are further apart numbers its segments out of step. The DASH copy reads its
+index for this; HLS copies, MPEG-TS and now fMP4, do not. No bundled profile declares
 an `mp4` HLS target, so only a client that asks for one, as Plezy does, gets it.
 
 ## A play queue's order after the library loses a row (2026-12-22)
@@ -17143,7 +17146,9 @@ The same PMS, a season of eight episodes, each leg its own queue
 - Shuffle, then delete a row from the library, then unshuffle: the deleted row stays out of the
   restored order, total 7.
 - A queue item's own `DELETE /playQueues/{id}/items/{item}`, then an unshuffle: that row is queued
-  again. Only the library's removal takes it out of the natural order.
+  again. Only the library's removal takes it out of the natural order, and it does so for a row an
+  item DELETE had already taken off the list too, with no version step there (a later leg, same
+  fixture).
 - The Up Next marker (`playQueueLastAddedItemID`) moves to the tail of what is left of the block when
   its row goes, and is gone with the block's last row. The queue then shuffles again (200).
 
