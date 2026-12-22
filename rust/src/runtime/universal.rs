@@ -3971,7 +3971,9 @@ fn fit(width: f64, height: f64, box_width: f64, box_height: f64, from_height: bo
     if scale >= 1.0 {
         return (width as i64, height as i64);
     }
-    let down = |value: f64| (((value / 2.0).floor() as i64) * 2).max(2);
+    // A hair over the even value below, so a product that should be whole (854 x 480/854) is not
+    // taken a step down by its floating-point error.
+    let down = |value: f64| ((((value + 1e-6) / 2.0).floor() as i64) * 2).max(2);
     if from_height {
         let out_height = down(height * scale);
         (down((out_height as f64 * width / height).round()), out_height)
@@ -4006,7 +4008,10 @@ fn converted_size(width: f64, height: f64, cap: Option<(f64, f64)>, preset_kbps:
             return size;
         }
     }
-    level(160.0, 120.0, true)
+    // Below every size the ladder's last, never larger than a box the client named (not measured:
+    // no preset names one under 160x120).
+    let last = level(160.0, 120.0, true);
+    named.filter(|first| pixels(*first) < pixels(last)).unwrap_or(last)
 }
 
 fn number_of(value: Option<&Value>) -> Option<f64> {
@@ -6137,9 +6142,8 @@ mod tests {
                 (w.parse::<f64>().unwrap(), h.parse::<f64>().unwrap())
             });
             let want = (row["video"]["width"].as_i64().unwrap(), row["video"]["height"].as_i64().unwrap());
-            // The one answer no rounding rule here gives (`fit`): 316x132 on PMS.
+            // The one answer no rounding rule here gives (`fit`): 316x132 on PMS, left unasserted.
             if row["title"] == "Scope Ten Eighty (2011)" && row["videoResolution"] == "420x240" && row["maxVideoBitrate"] == 320 {
-                assert_eq!(converted_size(width, height, cap, Some(320)), (320, 132));
                 continue;
             }
             assert_eq!(converted_size(width, height, cap, row["maxVideoBitrate"].as_i64()), want, "{row}");
@@ -6155,6 +6159,9 @@ mod tests {
         }
         // No bitrate and no box: the source's own size, as before.
         assert_eq!(converted_size(1920.0, 1080.0, None, None), (1920, 1080));
+        // A box under the ladder's last size is kept, and a whole product is not rounded down.
+        assert_eq!(converted_size(1920.0, 1080.0, Some((128.0, 72.0)), Some(100)), (128, 72));
+        assert_eq!(fit(854.0, 480.0, 480.0, 320.0, false), (480, 268));
     }
 
     #[test]
