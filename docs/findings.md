@@ -16973,7 +16973,8 @@ Plex Web closed its subtitles, sent the new decision and then the subtitles requ
 session. On the fixed build it was answered 200 at once. The device rows for the test server and
 the browser were deleted from the account afterwards.
 
-**Bitrate presets keep the source's size (found on the way, not changed).** Plex Web's quality
+**Bitrate presets keep the source's size (found on the way; matched since, see "Quality presets
+size the picture" below).** Plex Web's quality
 presets send `maxVideoBitrate` and a bitrate `add-limitation` in its profile extra, with no
 `videoResolution`. PMS 1.43.6 then scales this 1080p source down with the bitrate: 10 and 8 Mbps
 1080p, 6 and 4 Mbps 1280x720, 3, 2 and 1.5 Mbps 720x404, 1 Mbps and 720 kbps 480x270, 320 kbps
@@ -16990,7 +16991,8 @@ redirect` behind a source that redirects, and from PMS alike. Plezy's missing Qu
 Plezy 2.26.0 it shows exactly when `/` says `transcoderVideo` true, which rex does with an FFmpeg
 (both nightlies), and Play Version offered 720p from the same gate. Plezy's fMP4 request
 (`container=mp4`) is answered MPEG-TS with AAC where PMS answers fMP4 and copies the AC3; Plezy
-then asks again with its MPEG-TS fallback, which plays. Timings of the burn against PMS were taken
+then asks again with its MPEG-TS fallback, which plays (matched since: "Plezy's fragmented-MP4
+conversion" below). Timings of the burn against PMS were taken
 on a loaded host (load 13-23 on 2 cores) and with different outputs, so they prove nothing either
 way.
 
@@ -17065,5 +17067,122 @@ allowed insecure connections may use it and send its token in cleartext, the map
 with `REX_PUBLISH_PUBLIC_ADDRESS=1` (`rexdirect::publish_public_address`; docs/setup.md and
 docs/rex-direct-api.md). `tests/test_rex_direct.py` checks the default sends no address or port and
 leaves `/myplex/account` at `""`/0, and the opted-in legs check the mapping, its retry and the account.
-Not yet measured: whether a PMS with Secure connections set to Required (`httpsRequired=1` in its
-device PUT) still gets the plain connection listed, which could make the mapping safe by default.
+Measured since: `httpsRequired=1` cannot make the mapping safe by default ("rex#40 again" below).
+
+## Quality presets size the picture (2026-12-22, rex#23 follow-up)
+
+A throwaway unclaimed PMS 1.43.6.11212 on the test host, offline, with eight generated films
+(libx264 with noise so the bitrate holds, 5.1 AC3): 16:9 at 2160p, 1080p 24 and 60 fps and 720p,
+2.40:1 (1920x800), 4:3 (1440x1080), 3:2 SD (720x480) and 9:16 (1080x1920). Plex Web 4.162.1's decision
+was asked for each at 19 bitrates in four forms, then each step bisected to the kbps
+(`tests/fixtures/transcode/bitrate_presets_s1436.json`, `probes/record_bitrate_presets.py`):
+
+- **`maxVideoBitrate` sizes the picture; the add-limitation alone does not.** `maxVideoBitrate` alone
+  answers every size Plex Web's preset (both) answers. The `video.bitrate` add-limitation alone
+  keeps the source's size and holds only the video's bitrate to it.
+- **A ladder, chosen by the output's pixels.** The sizes are 3840x2160, 1920x1080, 1280x720, 720x480,
+  480x320 and 320x240 boxes (the long side across a portrait source's), never enlarged, then 160x120.
+  The largest whose output the bitrate affords wins. What it affords rises with the output's pixels
+  alone; the frame rate, the source's size and its shape change nothing. At 1080p a 16:9 output needs
+  6632 kbps, 720p 3003, 720x404 1021, 480x270 509 and 320x180 282. 2.40:1 at 1920x800 needs 4940, 4:3 at
+  1440x1080 5000, and 4K at 2160p 21,269. The sizes to 1080p lie within a few kbps of 3.15 kbps per
+  thousand pixels plus 100. 2160p does not: 21,269 where the line gives 26,228. A request without
+  Plex Web's profile extra measured 26,228, so the client's profile moves at least that step. The
+  table is Plex Web's, measured with its profile only.
+- **Rounding.** A ladder size scales both sides and takes each down to even: 2.40:1 at 720p is
+  1280x532, and 16:9 in the 720x480 box is 720x404. A box the client names (`videoResolution`), and
+  the last 160x120, take the height down to even and the width from it, rounded and then down to even.
+  So 2.40:1 is 1276x532 in 1280x720, 16:9 is 718x404 in 720x480, and 9:16 is 608x1080 in 1920x1080.
+  2.40:1 and 3:2 come out 158 wide at 160x120. With a named box the bitrate still applies: a box the
+  bitrate cannot afford falls to the ladder. One answer of the 544 fits no rule here: 2.40:1 at
+  320 kbps in Plex Web's older 420x240 box is 316x132, which rex gives as 320x132.
+
+rex encoded the source's full size at every bitrate, so a 1080p film at 3 Mbps was a whole 1080p
+encode where PMS encodes 720x404. It now sizes as above (`universal::converted_size`,
+`PRESET_THRESHOLDS`, measured points interpolated, the line outside them), and the segments come
+out at that size (`test_native_transcode.py` `preset-3000`, `preset-1000`). PMS's own video bitrates
+per size (it sends 2000 kbps for SD at any cap above 2.5 Mbps, for example) were recorded and not
+matched. rex keeps the cap less the audio. Nor is PMS's copy rule under `maxVideoBitrate`: it
+converts the 8.8 Mbps SD film at 12000 and 10000 kbps, and copies it only at 20000. rex copies a
+source whose bitrate fits the cap. The 1.43.4 recording of Plex Web 4.160 at 1280x720 and 2000 kbps
+(`scratch_q720_2mbps.json`) answers 720x404, which is what this ladder gives for a 1080p 16:9 source.
+
+## Plezy's fragmented-MP4 conversion (2026-12-22)
+
+Plezy 2.26.0 first asks for an HLS target in `container=mp4`, with video av1,hevc,h264 and audio
+aac,ac3,eac3,mp3, and falls back to MPEG-TS when the decision's Media does not answer `mp4`. The same
+throwaway PMS (its network on only while it fetched its libx264 encoder) answered a 1080p H.264 film
+with 5.1 AC3 at 640 kbps (`tests/fixtures/transcode/plezy_fmp4_s1436.json`, `probes/record_plezy_fmp4.py`):
+
+- The decision's Media and Part say `container="mp4"`, `protocol="hls"` and `optimizedForStreaming`.
+  The video at Plezy's 720p 3 Mbps is converted to 1280x720 at exactly 3000 kbps. The AC3 is copied
+  at 640, so the Media's bitrate is 3640. Its MPEG-TS fallback copies the AC3 too.
+- The media playlist is the Matroska one's shape: `#EXT-X-VERSION:7` and `#EXT-X-MAP:URI="header"`,
+  then `00000.ts` and on. `header` is `ftyp`+`moov`, served `application/octet-stream`. Each segment is
+  `sidx`, `sidx`, `moof`, `mdat`, served `video/MP2T` under its `.ts` name.
+
+rex answered MPEG-TS, and fitted the AC3 into the 3000 kbps along with the video, so it converted the
+AC3 to stereo AAC. Now an HLS target in `mp4` converts to fragmented MP4 through FFmpeg's HLS muxer
+(`Plan::fmp4`): `init-0.m4s` is the header, and `frag_discont` with the offset keeps a restart on the
+title's clock. FFmpeg puts a `styp` before the two `sidx`, which the reference does not. The profile's
+`video.bitrate` limitation now holds only the video, and still refuses a copy above it: PMS copies a
+720p film at 15.8 Mbps under a 20000 limitation and converts it under 12000. `maxVideoBitrate` and
+the server's stream limits still hold the whole output (`test_native_transcode.py` `plezy-fmp4`). A
+live channel, a source's own HLS playlist and a library channel stay MPEG-TS, and Plezy takes its
+fallback for them. So does an FFmpeg whose HLS muxer has no `-hls_segment_options` (4.4.2, the
+oldest rex accepts; `Hardware::hls_fmp4`). Without `frag_discont` a run from 6 s wrote its first
+`tfdt` at 12 s with `-output_ts_offset` and at 0 without it, on 4.4.2 and 8.1.3 alike. A copy goes
+into fMP4 too: Original after a refused file copies the HEVC and the AC3. No bundled profile declares
+an `mp4` HLS target, so only a client that asks for one, as Plezy does, gets it.
+
+## A play queue's order after the library loses a row (2026-12-22)
+
+The same PMS, a season of eight episodes, each leg its own queue
+(`tests/fixtures/queue_removal_order_s1436.jsonl`, `probes/record_queue_removal_order.py`):
+
+- Shuffle, then delete a row from the library, then unshuffle: the deleted row stays out of the
+  restored order, total 7.
+- A queue item's own `DELETE /playQueues/{id}/items/{item}`, then an unshuffle: that row is queued
+  again. Only the library's removal takes it out of the natural order.
+- The Up Next marker (`playQueueLastAddedItemID`) moves to the tail of what is left of the block when
+  its row goes, and is gone with the block's last row. The queue then shuffles again (200).
+
+rex's `drop_from_queues` changed neither, so an unshuffle brought the dead row back (listed or not,
+`playQueueTotalCount` counted it). A marker naming an item no longer queued refused every shuffle
+with 404. Both now follow the reference (`tests/test_queue_removal_order.py`).
+
+## A bare `start` with a protocol list or `*` (2026-12-22, rex#21)
+
+A decision for a live HLS item resolves `protocol=http,hls` or `*` to `http` for a profile that
+converts on http (Roku, Chromecast, Plex Desktop). The client then asks for the Matroska stream at the
+extensionless `/start` with the protocol it sent. rex's start took only a literal `http` there and
+answered 404. It now resolves the protocol as the decision did (`universal::bare_start_http`,
+`decision::effective_protocol` on the same profile, extra and Part; `test_http_mkv.py`). Not measured
+against a PMS: none holds an HLS-source item.
+
+## rex#40 again: `httpsRequired` does not reach a rex's resource (2026-12-22)
+
+Plex Web falls back to an insecure connection only while the resource's `httpsRequired` is false,
+so the question was whether rex sending `httpsRequired=1` in its device PUT, beside the opt-in
+public address, would keep clients off the plain `http://<public ip>:<port>` that plex.tv lists. One
+test rex (1.43.6 identity, rex-direct on, `REX_PUBLISH_PUBLIC_ADDRESS=1`) and the throwaway PMS
+1.43.6 from the sections above were each claimed once to the lab account, then removed.
+
+- **What the PMS does.** Secure connections set to Required (`secureConnections=0`): PMS PUTs
+  `servers.plex.tv/api/v2/devices/{id}` with `httpsRequired=1`. Within 10 s
+  `/api/v2/resources` reads `httpsRequired: true`, and its only connection is its own
+  `https://<ip>.<hash>.plex.direct:32400`. Under Preferred it reads false.
+- **What rex gets.** rex's legacy `servers.plex.tv/devices/{id}` PUT with `httpsRequired=1` changed
+  nothing: the resource stayed `httpsRequired: false`. The same PUT in the PMS's own `/api/v2/devices`
+  form changed nothing either. Neither did that form copied exactly from the PMS (one LAN
+  connection, `prefixLength` 16, nothing else). Each time the plain public connection stayed listed.
+  The connections themselves were taken each time.
+- **Inference, not measured:** plex.tv honours `httpsRequired` only for a server holding a plex.direct
+  certificate Plex issued, which a PMS has and rex has not. rex-direct's certificates are DMM's.
+
+So `httpsRequired=1` does not keep a client off the plain connection, and the mapping stays opt-in.
+Making it the default would list a plain `http://<public ip>:<port>` for every rex-direct user with
+nothing to stop a client allowed insecure connections. rex sends `httpsRequired=0` as before. Not
+tried: a native client against the test rex (the Windows host was down, and Plex Web on
+app.plex.tv cannot open `http://` from its https page at all).
+
