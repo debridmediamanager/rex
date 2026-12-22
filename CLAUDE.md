@@ -650,6 +650,7 @@ python3 tests/test_parity_inner_token.py    # a query-string token reaches the t
 python3 tests/test_parity_cycle83_*.py      # cycle 83's territory findings (xa, xb, xn, cp)
 python3 tests/test_followups_f{a,b,c,d}.py  # parity follow-ups, each against its measurement
 python3 tests/test_merge_unpaired.py        # a show merge moves the episodes the target has no partner for (1.43.4)
+python3 tests/test_queue_removal_order.py   # a row the library loses leaves a play queue's unshuffle order and Up Next marker (1.43.6)
 ```
 
 The native-only suites, all black-box unless noted:

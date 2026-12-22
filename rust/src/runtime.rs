@@ -13834,6 +13834,16 @@ impl Runtime {
                 }
             }
             queue.items.retain(|item| !gone.contains(&item.rating_key));
+            // PMS 1.43.6 (`tests/fixtures/queue_removal_order_s1436.jsonl`): a row the library
+            // lost is gone from the order an unshuffle restores too (a queue item's own DELETE
+            // is not: that row comes back), and the Up Next marker moves to the tail of what is
+            // left of the block, or goes with its last row, which lets the queue shuffle again.
+            // rex kept both: an unshuffle brought the dead row back, and the marker named an item
+            // no longer queued, refusing every shuffle.
+            queue.natural.retain(|key| !gone.contains(key));
+            if queue.last_added.is_some() {
+                queue.last_added = if queue.items.iter().any(|item| item.added) { queue_block_tail(queue) } else { None };
+            }
         }
     }
 
