@@ -527,6 +527,21 @@ def guard(port, scratch, live_key, file_key, interlaced_live, interlaced_file, l
         check("Roku asking %s on a live channel takes its first entry" % protocol,
               container.get("generalDecisionCode") == 1001 and media.get("protocol") in ((None, "http") if wanted is None else (wanted,)),
               "%s %s %s" % (container.get("generalDecisionCode"), media.get("protocol"), media.get("container")))
+    # A list or `*` the decision resolved to http, then the stream asked at the bare `start` with
+    # the protocol the client sent (rex#21): the start resolves it as the decision did, and plays.
+    for name, protocol in (("Roku", "http,hls"), ("Chromecast", "*"), ("Plex Desktop", "*")):
+        if name not in PROFILES:
+            continue
+        session = "cast-start-%s-%s" % (re.sub(r"\W", "", name), re.sub(r"\W", "", protocol) or "any")
+        query = profile_query(name, protocol, live_key, session)
+        container = decide(port, query)
+        media = container.get("Metadata", [{}])[0].get("Media", [{}])[0]
+        resolved = container.get("generalDecisionCode") == 1001 and media.get("protocol") in (None, "http")
+        status, headers, data = read_stream(port, query, 600_000, 25, os.path.join(scratch, session + ".mkv"))
+        check("%s asking %s on a live channel: the bare start answers the Matroska stream it was decided" % (name, protocol),
+              resolved and status == 200 and data[:4] == b"\x1a\x45\xdf\xa3" and decodes(os.path.join(scratch, session + ".mkv")),
+              "decision %s %s, start %s %d bytes" % (container.get("generalDecisionCode"), media.get("protocol"), status, len(data)))
+        get(port, "/video/:/transcode/universal/stop", [("session", session)])
     for name in ("Chromecast", "Plex Desktop", "Roku"):
         if name not in PROFILES:
             continue

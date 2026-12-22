@@ -4591,6 +4591,35 @@ impl Runtime {
         Some((media, index, part_index))
     }
 
+    /// Whether a bare `start` asks for the http stream: `protocol=http`, or a protocol list or
+    /// `*` that `decision::effective_protocol` resolves to http for this client's profile (its
+    /// extra applied) and the Part asked for, exactly as the decision resolved it.
+    fn bare_start_http(&self, query: &HashMap<String, String>, request: &Request) -> bool {
+        let Some(protocol) = query.get("protocol") else { return false };
+        if protocol == "http" {
+            return true;
+        }
+        if !(protocol == "*" || protocol.contains(',')) {
+            return false;
+        }
+        let Ok(key) = self.decision_target(query, request) else { return false };
+        let Some(name) = ["X-Plex-Client-Profile-Name", "X-Plex-Platform", "X-Plex-Device"]
+            .iter()
+            .filter_map(|name| query.get(*name).or_else(|| request.headers.get(&name.to_ascii_lowercase())))
+            .find(|name| self.decision_profiles.contains_key(name.as_str()))
+        else {
+            return false;
+        };
+        let Some((media, _, _)) = self.conversion_media(&key, query) else { return false };
+        let extra = query
+            .get("X-Plex-Client-Profile-Extra")
+            .or_else(|| request.headers.get("x-plex-client-profile-extra"))
+            .map_or("", String::as_str);
+        let Some(profile) = decision::resolve(&self.decision_profiles, name) else { return false };
+        let profile = decision::with_extra(profile, extra);
+        decision::effective_protocol(Some(&profile), protocol, Some(&media)) == "http"
+    }
+
     /// The `/video/:/transcode/universal/*` leaves once there is an encoder; `None` hands
     /// the request back to the encoder-less answers.
     pub(super) fn route_universal(&mut self, segments: &[&str], query: &HashMap<String, String>, request: &Request) -> Option<Response> {
@@ -4682,7 +4711,9 @@ impl Runtime {
             // Plex Desktop names no extension for `http` (its web client's `{dash: ".mpd",
             // hls: ".m3u8", http: ""}`); a bare `start` for any other protocol stays refused.
             // Plezy's music quality presets ask for one MP3 at `start.mp3` (plexav, `plezy_http_mp3.json`).
-            "start.m3u8" | "start.mpd" | "start" | "start.mp3" if leaf != "start" || query.get("protocol").map(String::as_str) == Some("http") => {
+            // A list or `*` the decision resolved to http comes back with the protocol as sent
+            // (rex#21's cast case): resolved here as the decision resolved it (`bare_start_http`).
+            "start.m3u8" | "start.mpd" | "start" | "start.mp3" if leaf != "start" || self.bare_start_http(query, request) => {
                 let protocol = match leaf {
                     "start.mpd" => "dash",
                     "start" | "start.mp3" => "http",
