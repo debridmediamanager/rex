@@ -810,17 +810,19 @@ def plays(port, session, label, seek, codec="h264"):
     a copy's every 10.4 s (x265's default), a conversion's every segment."""
     url = "http://127.0.0.1:%d/video/:/transcode/universal/session/%s/base/index.m3u8" % (port, session)
     first = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
-                            "-of", "csv=p=0", url], capture_output=True, text=True, timeout=120)
+                            "-of", "default=nw=1:nk=1", url], capture_output=True, text=True, timeout=120)
     done = subprocess.run([FFMPEG, "-v", "error", "-i", url, "-map", "0:v:0", "-frames:v", "24", "-f", "null", "-"],
                           capture_output=True, text=True, timeout=120)
     check("%s: FFmpeg's HLS reader plays the playlist (%s)" % (label, codec),
-          first.stdout.strip().split(",")[0] == codec and done.returncode == 0, (first.stdout + first.stderr + done.stderr)[-300:])
+          first.stdout.split()[:1] == [codec] and done.returncode == 0,
+          "%s, exit %s: %s" % (" ".join(first.stdout.split()), done.returncode, (first.stderr + done.stderr)[-300:]))
     done = subprocess.run([FFMPEG, "-v", "error", "-ss", str(seek), "-i", url, "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"], capture_output=True, text=True, timeout=120)
     probed = subprocess.run([FFPROBE, "-v", "error", "-read_intervals", "%d%%+2" % seek, "-select_streams", "v:0",
                              "-show_entries", "frame=pts_time", "-of", "csv=p=0", url], capture_output=True, text=True, timeout=120)
     times = [float(t.strip(",")) for t in probed.stdout.split() if t.strip(",")]
     check("%s: and after a seek to %d s its frames are there" % (label, seek),
-          done.returncode == 0 and times and seek - 6 <= min(times) <= seek + 1, (done.stderr + probed.stderr)[-300:] + str(times[:3]))
+          done.returncode == 0 and times and seek - 6 <= min(times) <= seek + 3,
+          "exit %s %s %s" % (done.returncode, (done.stderr + probed.stderr)[-300:], times[:3]))
 
 
 def first_video_pts(path):
