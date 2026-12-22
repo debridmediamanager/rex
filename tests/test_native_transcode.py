@@ -671,7 +671,7 @@ def walk(port, scratch, label, key, expect_video, expect_audio, size, duration=D
           and row_.get("Media", [{}])[0].get("container") == muxer, "")
     output = row_.get("Media", [{}])[0].get("bitrate", 0)
     check("%s: its Session bandwidth is ~1.05x the output" % label,
-          row_.get("Session", {}).get("bandwidth") == round(output * 1.05), "%s for %s kbps" % (row_.get("Session", {}).get("bandwidth"), output))
+          row_.get("Session", {}).get("bandwidth") == int(output * 1.05 + 0.5), "%s for %s kbps" % (row_.get("Session", {}).get("bandwidth"), output))
     status, _, _ = get(port, "/video/:/transcode/universal/ping", [("session", session)])
     check("%s: ping a live session is 200" % label, status == 200, str(status))
     status, _, _ = get(port, "/video/:/transcode/universal/stop", [("session", session)])
@@ -1167,6 +1167,14 @@ def run(scratch):
         check("slow: the first segment comes while the run is still reading",
               ttfs < whole * 0.6, "%.2fs, the whole file takes %.1fs" % (ttfs, whole))
         walk(port, scratch, "convert", "3", "transcode", "transcode", (1280, 720))
+        # Plex Web's quality presets name a bitrate alone, and PMS 1.43.6 picks the picture's size by
+        # it (`bitrate_presets_s1436.json`): this 720p film is 720x404 at 3 Mbps and 480x270 at 1 Mbps.
+        # rex kept 1280x720 at every bitrate (rex#23).
+        for kbps, size in (("3000", (720, 404)), ("1000", (480, 270))):
+            preset = ("add-limitation(scope=videoCodec&scopeName=*&type=upperBound&name=video.bitrate&value=%s&replace=true)+"
+                      "append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264&audioCodec=aac&protocol=hls)" % kbps)
+            walk(port, scratch, "preset-%s" % kbps, "3", "transcode", "transcode", size,
+                 maxVideoBitrate=kbps, **{"X-Plex-Client-Profile-Extra": preset})
         # Plex for iOS and Plex for Android (Mobile) name the empty Generic profile and bring
         # their whole HLS target in X-Plex-Client-Profile-Extra, which a real 1.42.2 converts to (rex#5).
         # Their targets take AC3, so convert.mkv's 5.1 AC3 is copied beside a converted picture, and

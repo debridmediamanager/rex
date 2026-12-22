@@ -1008,7 +1008,10 @@ def http_matrix(port, scratch, channels, files, log):
             subtitle = next((s for s in found["streams"] if s["codec_type"] == "subtitle"), {})
             check("srt.mkv: the selected SRT is carried in the Matroska", subtitle.get("codec_name") == "subrip", str(subtitle.get("codec_name")))
         if name == "pgs.mkv":
-            bright = nt.luma(path, 2, nt.BOX)
+            # The box sits where the 1280x720 source draws it, scaled to the picture: at 1500 kbps
+            # PMS's ladder makes this 720x404 (`bitrate_presets_s1436.json`).
+            scale = (video.get("width") or 1280) / 1280
+            bright = nt.luma(path, 2, tuple(int(value * scale) for value in nt.BOX))
             check("pgs.mkv: the selected PGS box is burned in", bright > 200, "%.0f" % bright)
         if name == "twoaudio.mkv":
             check("twoaudio.mkv: the selected second track (AC3 5.1) is the one streamed",

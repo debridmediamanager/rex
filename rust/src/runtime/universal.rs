@@ -3888,8 +3888,83 @@ pub(crate) fn profile_extra_codecs(extra: &str, protocol: Protocol) -> (Vec<Stri
     (video, audio)
 }
 
-fn even(value: f64) -> i64 {
-    ((value / 2.0).round() as i64 * 2).max(2)
+/// The smallest `maxVideoBitrate` (kbps) at which PMS 1.43.6 converts to a picture of this many
+/// pixels, measured to the kbps on films of six shapes (16:9 at 2160p, 1080p 24 and 60 fps, 720p,
+/// 2.40:1, 4:3, 3:2 SD and 9:16; `tests/fixtures/transcode/bitrate_presets_s1436.json`). It rises
+/// with the output's pixels alone: the frame rate, the source's size and its orientation change
+/// nothing. Between the measured sizes it is interpolated; below them it follows the line the
+/// sizes to 1080p lie close to, 3.15 kbps per thousand pixels plus 100, which also holds where Plex
+/// Web's older presets name a box (a 4:3 film at 212x160 for 208 kbps, a 3:2 one not at 240x160).
+/// 2160p lies off it (21,269, where the line says 26,228; a request without Plex Web's profile
+/// extra measured 26,228), so it is kept as measured.
+const PRESET_THRESHOLDS: [(f64, f64); 19] = [
+    (42_240.0, 236.0), (57_600.0, 282.0), (67_840.0, 317.0), (76_800.0, 343.0), (96_000.0, 404.0),
+    (129_600.0, 509.0), (136_320.0, 530.0), (153_600.0, 584.0), (216_000.0, 782.0), (290_880.0, 1021.0),
+    (307_200.0, 1068.0), (345_600.0, 1189.0), (680_960.0, 2254.0), (691_200.0, 2278.0), (921_600.0, 3003.0),
+    (1_536_000.0, 4940.0), (1_555_200.0, 5000.0), (2_073_600.0, 6632.0), (8_294_400.0, 21269.0),
+];
+
+fn preset_threshold(pixels: f64) -> f64 {
+    let line = |pixels: f64| pixels * 0.00315 + 100.0;
+    let (first, last) = (PRESET_THRESHOLDS[0], PRESET_THRESHOLDS[PRESET_THRESHOLDS.len() - 1]);
+    if pixels < first.0 || pixels > last.0 {
+        return line(pixels);
+    }
+    PRESET_THRESHOLDS
+        .windows(2)
+        .find(|pair| pixels <= pair[1].0)
+        .map(|pair| pair[0].1 + (pixels - pair[0].0) / (pair[1].0 - pair[0].0) * (pair[1].1 - pair[0].1))
+        .unwrap_or(last.1)
+}
+
+/// A source of `width` x `height` fitted into a `box_width` x `box_height` box, never enlarged.
+/// PMS rounds two ways (the same fixture): a size of its own ladder scales both sides and takes
+/// each down to even (2.40:1 in 1280x720 is 1280x532, 16:9 in 720x480 720x404), while a box the
+/// client named, and the ladder's last 160x120, takes the height down to even and the width from
+/// it, rounded and then down to even (1276x532, 718x404, 9:16 in 1920x1080 608x1080; 2.40:1 and
+/// 3:2 at 158 wide in 160x120). One answer of the 544 is off by 4: 2.40:1 at 320 kbps in Plex
+/// Web's older 420x240 box is 316x132 on PMS, 320x132 here.
+fn fit(width: f64, height: f64, box_width: f64, box_height: f64, from_height: bool) -> (i64, i64) {
+    let scale = (box_width / width).min(box_height / height);
+    if scale >= 1.0 {
+        return (width as i64, height as i64);
+    }
+    let down = |value: f64| (((value / 2.0).floor() as i64) * 2).max(2);
+    if from_height {
+        let out_height = down(height * scale);
+        (down((out_height as f64 * width / height).round()), out_height)
+    } else {
+        (down(width * scale), down(height * scale))
+    }
+}
+
+/// The converted picture's size. A client's `videoResolution` is a box the picture fits in. A
+/// `maxVideoBitrate` (Plex Web's quality presets send it alone) picks, as PMS 1.43.6 does, the
+/// largest size its ladder (2160p, 1080p, 720p, 480, 320 and 240 lines, the long side across a
+/// portrait source's) or the client's box offers that the bitrate affords (`preset_threshold`),
+/// else 160x120: at 3 Mbps a 1080p film is 720x404, where rex used to encode all 1920x1080
+/// (rex#23). An add-limitation of the bitrate alone sizes nothing (measured, same fixture).
+fn converted_size(width: f64, height: f64, cap: Option<(f64, f64)>, preset_kbps: Option<i64>) -> (i64, i64) {
+    let named = cap.map(|(w, h)| fit(width, height, w, h, true));
+    let Some(kbps) = preset_kbps else {
+        return named.unwrap_or((width as i64, height as i64));
+    };
+    let portrait = height > width;
+    let level = |long: f64, short: f64, from_height: bool| {
+        let (w, h) = if portrait { (short, long) } else { (long, short) };
+        fit(width, height, w, h, from_height)
+    };
+    let pixels = |(w, h): (i64, i64)| (w * h) as f64;
+    let ladder = [(3840.0, 2160.0), (1920.0, 1080.0), (1280.0, 720.0), (720.0, 480.0), (480.0, 320.0), (320.0, 240.0)];
+    let candidates = named
+        .into_iter()
+        .chain(ladder.iter().map(|(long, short)| level(*long, *short, false)).filter(|size| named.is_none_or(|first| pixels(*size) < pixels(first))));
+    for size in candidates {
+        if preset_threshold(pixels(size)) <= kbps as f64 {
+            return size;
+        }
+    }
+    level(160.0, 120.0, true)
 }
 
 fn number_of(value: Option<&Value>) -> Option<f64> {
@@ -4133,6 +4208,8 @@ impl Runtime {
         if let Some(value) = query.get("maxVideoBitrate") {
             if !value.parse::<i64>().is_ok_and(|value| (0..=1_000_000).contains(&value)) { return None; }
         }
+        // The client's own `maxVideoBitrate` (a quality preset), which alone sizes the picture.
+        let preset_kbps = query.get("maxVideoBitrate").and_then(|value| value.parse::<i64>().ok()).filter(|value| *value > 0);
         let max_kbps = query.get("maxVideoBitrate").and_then(|value| value.parse::<i64>().ok()).filter(|value| *value > 0)
             .into_iter().chain(self.stream_bitrate_limit(query)).chain(decision::video_bitrate_cap(profile)).min();
         let cap = query.get("videoResolution").and_then(|value| {
@@ -4244,13 +4321,7 @@ impl Runtime {
                 && decision::video_copy_limitation(profile, &codec, media).is_none()
                 && max_kbps.is_none_or(|max| source_bitrate > 0 && source_bitrate.saturating_add(audio.as_ref().map_or(0, |audio| audio.bitrate)) <= max)
                 && fits;
-            let (out_width, out_height) = match cap {
-                Some((w, h)) if !copy && !fits => {
-                    let scale = (w / width).min(h / height).min(1.0);
-                    (even(width * scale), even(height * scale))
-                }
-                _ => (width as i64, height as i64),
-            };
+            let (out_width, out_height) = if copy { (width as i64, height as i64) } else { converted_size(width, height, cap, preset_kbps) };
             let audio_out = audio.as_ref().map_or(0, |audio| audio.bitrate);
             let bitrate = if copy {
                 source_bitrate
@@ -5974,6 +6045,46 @@ mod tests {
         let picked = listed(&mut runtime, "/:/prefs");
         assert_eq!((picked["value"].clone(), picked["default"].clone()), (json!("mediacodec"), json!("")));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Every decision PMS 1.43.6 answered Plex Web's quality presets with, and each step down its
+    /// ladder to the kbps (`bitrate_presets_s1436.json`): the converted picture's size.
+    #[test]
+    fn bitrate_presets_size_the_picture_as_pms_does() {
+        let fixture: Value = serde_json::from_str(include_str!("../../../tests/fixtures/transcode/bitrate_presets_s1436.json")).unwrap();
+        let source = |title: &str| {
+            let media = &fixture["sources"][title];
+            (media["width"].as_f64().unwrap(), media["height"].as_f64().unwrap())
+        };
+        let mut checked = 0;
+        for row in fixture["rows"].as_array().unwrap() {
+            if row["status"] != 200 || row["video"]["decision"] != "transcode" {
+                continue;
+            }
+            let (width, height) = source(row["title"].as_str().unwrap());
+            let cap = row["videoResolution"].as_str().map(|size| {
+                let (w, h) = size.split_once('x').unwrap();
+                (w.parse::<f64>().unwrap(), h.parse::<f64>().unwrap())
+            });
+            let want = (row["video"]["width"].as_i64().unwrap(), row["video"]["height"].as_i64().unwrap());
+            // The one answer no rounding rule here gives (`fit`): 316x132 on PMS.
+            if row["title"] == "Scope Ten Eighty (2011)" && row["videoResolution"] == "420x240" && row["maxVideoBitrate"] == 320 {
+                assert_eq!(converted_size(width, height, cap, Some(320)), (320, 132));
+                continue;
+            }
+            assert_eq!(converted_size(width, height, cap, row["maxVideoBitrate"].as_i64()), want, "{row}");
+            checked += 1;
+        }
+        assert!(checked > 450, "{checked}");
+        for step in fixture["thresholds"].as_array().unwrap() {
+            let (width, height) = source(step["title"].as_str().unwrap());
+            let lowest = step["lowest"].as_i64().unwrap();
+            let size = |value: &Value| (value[0].as_i64().unwrap(), value[1].as_i64().unwrap());
+            assert_eq!(converted_size(width, height, None, Some(lowest)), size(&step["size"]), "{step}");
+            assert_eq!(converted_size(width, height, None, Some(lowest - 1)), size(&step["below"]), "{step}");
+        }
+        // No bitrate and no box: the source's own size, as before.
+        assert_eq!(converted_size(1920.0, 1080.0, None, None), (1920, 1080));
     }
 
     #[test]
