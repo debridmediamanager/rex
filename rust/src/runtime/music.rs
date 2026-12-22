@@ -1446,6 +1446,7 @@ impl Runtime {
             }),
             subtitle: None,
             matroska: wire == Protocol::Hls && target.get("container").map(String::as_str) == Some("mkv"),
+            fmp4: false,
             text_subtitle: None,
             text_to_srt: false,
             sidecar: None,

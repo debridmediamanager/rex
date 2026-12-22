@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import socketserver
+import struct
 import subprocess
 import sys
 import tempfile
@@ -683,6 +684,159 @@ def walk(port, scratch, label, key, expect_video, expect_audio, size, duration=D
     return ttfs
 
 
+def mp4_boxes(data):
+    out, at = [], 0
+    while at + 8 <= len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        out.append(kind.decode("latin-1"))
+        if size < 8:
+            break
+        at += size
+    return out
+
+
+def fmp4(port, scratch):
+    """Plezy's first conversion request, an HLS target in `container=mp4`, replayed from the
+    reference (`plezy_fmp4_s1436.json`): PMS 1.43.6 answers fragmented MP4 behind an `EXT-X-MAP`
+    header and copies the AC3, holding only the video to its 3000 kbps limitation. rex answered
+    MPEG-TS with stereo AAC, and Plezy asked again with its MPEG-TS fallback."""
+    recorded = json.load(open(os.path.join(ROOT, "tests/fixtures/transcode/plezy_fmp4_s1436.json")))
+    case = recorded["cases"]["p720-3mbps"]
+    # An FFmpeg whose HLS muxer has no `-hls_segment_options` (4.4) cannot keep fMP4 on the title's
+    # clock: the decision says mpegts, and Plezy takes its own MPEG-TS fallback.
+    muxer = subprocess.run([FFMPEG, "-hide_banner", "-h", "muxer=hls"], capture_output=True, text=True).stdout
+    if "-hls_segment_options" not in muxer:
+        status, _, body = get(port, "/video/:/transcode/universal/decision",
+                              [(name, "/library/metadata/3" if name == "path" else "s-plezy-fmp4-old" if name == "session" else value)
+                               for name, value in case["query"]])
+        media = json.loads(body)["MediaContainer"].get("Metadata", [{}])[0].get("Media", [{}])[0] if status == 200 else {}
+        check("plezy-fmp4: with an FFmpeg too old for fMP4 HLS the decision answers mpegts", media.get("container") == "mpegts",
+              json.dumps(media.get("container")))
+        return
+    theirs = case["exchanges"][0]["body"]["MediaContainer"]["Metadata"][0]["Media"][0]
+    reference = {e["path"].rsplit("/", 1)[-1]: e for e in case["exchanges"][1:]}
+    session = "s-plezy-fmp4"
+    query = [(name, "/library/metadata/3" if name == "path" else session if name == "session" else value)
+             for name, value in case["query"]]
+    status, _, body = get(port, "/video/:/transcode/universal/decision", query)
+    media = json.loads(body)["MediaContainer"].get("Metadata", [{}])[0].get("Media", [{}])[0] if status == 200 else {}
+    part = media.get("Part", [{}])[0]
+    streams = {s.get("streamType"): s for s in part.get("Stream", [])}
+    check("plezy-fmp4: the decision answers %s/%s as the reference's" % (theirs["container"], theirs["protocol"]),
+          (media.get("container"), media.get("protocol"), part.get("container")) == (theirs["container"], theirs["protocol"], "mp4")
+          and media.get("optimizedForStreaming") is True and part.get("optimizedForStreaming") is True,
+          json.dumps({k: media.get(k) for k in ("container", "protocol", "optimizedForStreaming")}))
+    check("plezy-fmp4: the AC3 5.1 is copied and the video held to its 3000 kbps limitation",
+          (streams.get(2, {}).get("decision"), streams.get(2, {}).get("codec"), streams.get(2, {}).get("channels")) == ("copy", "ac3", 6)
+          and streams.get(1, {}).get("decision") == "transcode"
+          and streams.get(1, {}).get("bitrate") == next(s for s in theirs["Part"][0]["Stream"] if s["streamType"] == 1)["bitrate"],
+          json.dumps({k: {n: v.get(n) for n in ("decision", "codec", "channels", "bitrate")} for k, v in streams.items()}))
+    status, _, master = get(port, "/video/:/transcode/universal/start.m3u8", query)
+    status, headers, body = get(port, "/video/:/transcode/universal/session/%s/base/index.m3u8" % session)
+    playlist = body.decode("utf-8", "replace")
+    want = reference["index.m3u8"]["body"]
+    check("plezy-fmp4: the media playlist opens as the reference's (version 7, the header as EXT-X-MAP)",
+          status == 200 and playlist.split("#EXT-X-TARGETDURATION")[0] == want.split("#EXT-X-TARGETDURATION")[0]
+          and playlist.rstrip().endswith("#EXT-X-ENDLIST"), playlist[:120])
+    base = "/video/:/transcode/universal/session/%s/base/" % session
+    status_h, headers_h, header = get(port, base + "header")
+    check("plezy-fmp4: the header is an MP4 init (ftyp, moov), application/octet-stream",
+          status_h == 200 and mp4_boxes(header) == reference["header"]["boxes"]
+          and headers_h.get("Content-Type") == "application/octet-stream", "%s %s %s" % (status_h, headers_h.get("Content-Type"), mp4_boxes(header)))
+    status, headers, first = get(port, base + "00000.ts")
+    check("plezy-fmp4: segment 0 is MP4 fragments (moof, mdat), served video/MP2T as the reference's",
+          status == 200 and headers.get("Content-Type") == "video/MP2T" and "moof" in mp4_boxes(first) and "mdat" in mp4_boxes(first),
+          "%s %s %s" % (status, headers.get("Content-Type"), mp4_boxes(first)))
+    path = os.path.join(scratch, "plezy-fmp4-0.mp4")
+    open(path, "wb").write(header + first)
+    info = probe(path) if status == 200 else {"streams": [], "format": {}}
+    video = next((s for s in info["streams"] if s["codec_type"] == "video"), {})
+    audio = next((s for s in info["streams"] if s["codec_type"] == "audio"), {})
+    check("plezy-fmp4: header + segment 0 decode as h264 1280x720 and AC3 5.1",
+          (video.get("codec_name"), video.get("width"), video.get("height"), audio.get("codec_name"), audio.get("channels")) == ("h264", 1280, 720, "ac3", 6)
+          and decodes(path), json.dumps([video.get("codec_name"), video.get("width"), audio.get("codec_name"), audio.get("channels")]))
+    names = [line for line in playlist.splitlines() if line and not line.startswith("#")]
+    length = int(re.search(r"TARGETDURATION:(\d+)", playlist).group(1)) if "TARGETDURATION" in playlist else 4
+    starts = {}
+    for index in (1, len(names) - 2):
+        status, _, data = get(port, base + "%05d.ts" % index)
+        path = os.path.join(scratch, "plezy-fmp4-%d.mp4" % index)
+        open(path, "wb").write(header + data)
+        starts[index] = first_video_pts(path) if status == 200 else None
+    check("plezy-fmp4: segment 1 and a far seek's segment start on the title's clock",
+          all(pts is not None and abs(pts - index * length) < 1.6 for index, pts in starts.items()),
+          json.dumps({str(k): v for k, v in starts.items()}))
+    plays(port, session, "plezy-fmp4", seek=length * (len(names) - 3))
+    get(port, "/video/:/transcode/universal/stop", [("session", session)])
+
+    # Original after a refused file (directStream=1): the HEVC and the AC3 copied into the fMP4.
+    original = recorded["cases"]["original"]
+    session = "s-plezy-fmp4-copy"
+    query = [(name, "/library/metadata/3" if name == "path" else session if name == "session" else value)
+             for name, value in original["query"]]
+    status, _, body = get(port, "/video/:/transcode/universal/decision", query)
+    media = json.loads(body)["MediaContainer"].get("Metadata", [{}])[0].get("Media", [{}])[0] if status == 200 else {}
+    streams = {s.get("streamType"): s.get("decision") for s in media.get("Part", [{}])[0].get("Stream", [])}
+    check("plezy-fmp4 original: mp4, the HEVC and AC3 copied (the reference copies its H.264 and AC3)",
+          media.get("container") == "mp4" and (streams.get(1), streams.get(2)) == ("copy", "copy"), json.dumps([media.get("container"), streams]))
+    get(port, "/video/:/transcode/universal/start.m3u8", query)
+    plays(port, session, "plezy-fmp4 original", seek=15, codec="hevc")
+    get(port, "/video/:/transcode/universal/stop", [("session", session)])
+
+    # The limitation holds the video alone, and still makes a source above it convert.
+    session = "s-plezy-fmp4-limit"
+    extra = dict(case["query"])["X-Plex-Client-Profile-Extra"].replace("value=3000", "value=100")
+    query = [(name, "/library/metadata/1" if name == "path" else session if name == "session" else
+              extra if name == "X-Plex-Client-Profile-Extra" else "1" if name == "directStream" else value)
+             for name, value in case["query"]]
+    status, _, body = get(port, "/video/:/transcode/universal/decision", query)
+    media = json.loads(body)["MediaContainer"].get("Metadata", [{}])[0].get("Media", [{}])[0] if status == 200 else {}
+    video = next((s for s in media.get("Part", [{}])[0].get("Stream", []) if s.get("streamType") == 1), {})
+    check("plezy-fmp4: a 100 kbps limitation converts an H.264 above it even with directStream=1",
+          (video.get("decision"), video.get("bitrate")) == ("transcode", 100), json.dumps({k: video.get(k) for k in ("decision", "bitrate")}))
+
+    # A live channel keeps MPEG-TS, which Plezy answers with its own fallback.
+    session = "s-plezy-fmp4-live"
+    query = [(name, "/library/metadata/18" if name == "path" else session if name == "session" else value)
+             for name, value in case["query"]]
+    status, _, body = get(port, "/video/:/transcode/universal/decision", query)
+    media = json.loads(body)["MediaContainer"].get("Metadata", [{}])[0].get("Media", [{}])[0] if status == 200 else {}
+    check("plezy-fmp4: a live channel asked in mp4 is answered mpegts", media.get("container") == "mpegts", json.dumps(media.get("container")))
+
+
+def plays(port, session, label, seek, codec="h264"):
+    """FFmpeg's own HLS reader takes the session's playlist, header and segments over HTTP, from
+    the start and after a seek, and decodes the picture. A seek lands on the keyframe before it:
+    a copy's every 10.4 s (x265's default), a conversion's every segment."""
+    url = "http://127.0.0.1:%d/video/:/transcode/universal/session/%s/base/index.m3u8" % (port, session)
+    first = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+                            "-of", "csv=p=0", url], capture_output=True, text=True, timeout=120)
+    done = subprocess.run([FFMPEG, "-v", "error", "-i", url, "-map", "0:v:0", "-frames:v", "24", "-f", "null", "-"],
+                          capture_output=True, text=True, timeout=120)
+    check("%s: FFmpeg's HLS reader plays the playlist (%s)" % (label, codec),
+          first.stdout.strip().split(",")[0] == codec and done.returncode == 0, (first.stdout + first.stderr + done.stderr)[-300:])
+    done = subprocess.run([FFMPEG, "-v", "error", "-ss", str(seek), "-i", url, "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"], capture_output=True, text=True, timeout=120)
+    probed = subprocess.run([FFPROBE, "-v", "error", "-read_intervals", "%d%%+2" % seek, "-select_streams", "v:0",
+                             "-show_entries", "frame=pts_time", "-of", "csv=p=0", url], capture_output=True, text=True, timeout=120)
+    times = [float(t.strip(",")) for t in probed.stdout.split() if t.strip(",")]
+    check("%s: and after a seek to %d s its frames are there" % (label, seek),
+          done.returncode == 0 and times and seek - 6 <= min(times) <= seek + 1, (done.stderr + probed.stderr)[-300:] + str(times[:3]))
+
+
+def first_video_pts(path):
+    done = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                           "-read_intervals", "%+#1", "-of", "csv=p=0", path], capture_output=True, text=True)
+    try:
+        return float(done.stdout.split()[0].strip(","))
+    except (IndexError, ValueError):
+        return None
+
+
+def decodes(path):
+    done = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"], capture_output=True)
+    return done.returncode == 0
+
+
 def reaches_end(port, scratch, label, key, **extra):
     """A converted title plays to its end: every segment its playlist lists is made and holds
     picture. FraMeSToR's Monk S01E01 stops its picture 1.6 s before its container's duration, so a
@@ -1192,6 +1346,7 @@ def run(scratch):
         names = ("X-Plex-Client-Profile-Name", "X-Plex-Client-Profile-Extra")
         walk(port, scratch, "plezy-ts", "3", "transcode", "copy", (1280, 720), directStream="0",
              **{name: plezy["plezy-ts"][name] for name in names})
+        fmp4(port, scratch)
         # Its video list too: at Original quality the HEVC is copied, as it is for `hevc,h264`.
         status, container = decision(port, "3", "s-plezy-original", **{name: plezy["plezy-mp4-original"][name] for name in names})
         part = container.get("Metadata", [{}])[0].get("Media", [{}])[0].get("Part", [{}])[0]

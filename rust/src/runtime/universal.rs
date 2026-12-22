@@ -154,6 +154,11 @@ pub(crate) struct Hardware {
     /// carry a WebVTT rendition at extensionless URLs, and jellyfin-ffmpeg 8.1.3 failed every run
     /// of them ("detected format webvtt ... mismatches allowed extensions", 2026-10-24).
     pub hls_lenient: bool,
+    /// The HLS muxer takes `-hls_segment_options`, which fragmented-MP4 HLS needs for
+    /// `frag_discont`: without it a run from 6 s wrote its first `tfdt` at 12 s with the offset
+    /// and at 0 without (FFmpeg 4.4.2 lacks the option; 8.1.3 and 9.1 have it, 2026-12-22). Without
+    /// it an `mp4` HLS target is answered in MPEG-TS, which Plezy follows with its own fallback.
+    pub hls_fmp4: bool,
     /// FFmpeg takes `-readrate` (5.0 and later; 4.4 has only `-re`, the same pace) and
     /// `-readrate_initial_burst` (6.1 and later): a scheduled channel's tune makes its first
     /// segments at once rather than in real time from the first (`playout.rs`).
@@ -166,7 +171,7 @@ pub(crate) struct Hardware {
 
 impl Hardware {
     fn software() -> Self {
-        Self { accel: Accel::None, decode: HashSet::new(), encode: false, tonemapx: false, opencl_tonemap: false, bounded_http: false, alpha_subtitles: false, hls_lenient: false, readrate: false, readrate_burst: false, filters: HashSet::new(), name: None }
+        Self { accel: Accel::None, decode: HashSet::new(), encode: false, tonemapx: false, opencl_tonemap: false, bounded_http: false, alpha_subtitles: false, hls_lenient: false, hls_fmp4: false, readrate: false, readrate_burst: false, filters: HashSet::new(), name: None }
     }
 
     /// `HardwareDevicePath`'s option for the device the probe found, listed after `:Auto` as the
@@ -298,6 +303,10 @@ pub(crate) struct Plan {
     /// HLS in Matroska segments behind an `EXT-X-MAP` header, for a target whose container is
     /// `mkv` (Plex for Android and iOS: `subtitles_s1422.json`), carrying `text_subtitle`.
     pub matroska: bool,
+    /// HLS in fragmented-MP4 segments behind an `EXT-X-MAP` header (`ftyp`/`moov`), for a target
+    /// whose container is `mp4` (Plezy's first: `plezy_fmp4_s1436.json`). Named `NNNNN.ts` and
+    /// served as `video/MP2T` all the same, as the reference serves them.
+    pub fmp4: bool,
     /// The selected embedded text subtitle's ffprobe index, copied into the Matroska segments.
     pub text_subtitle: Option<i64>,
     /// It is an MP4's timed text (`mov_text`), which Matroska cannot hold: converted to SRT.
@@ -477,6 +486,8 @@ impl Plan {
     pub fn container(&self) -> &'static str {
         if self.matroska {
             "mkv"
+        } else if self.fmp4 {
+            "mp4"
         } else if self.protocol == Protocol::Http {
             // Only a track's `container=mp3` target streams over http outside Matroska (Plezy's).
             "mp3"
@@ -717,7 +728,7 @@ impl Plan {
         let length = self.segment_seconds() as i64;
         let count = self.segment_count();
         // Matroska segments are headerless clusters; the header is its own URI.
-        let map = if self.matroska { "#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"header\"\n" } else { "" };
+        let map = if self.matroska || self.fmp4 { "#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"header\"\n" } else { "" };
         let mut out = format!(
             "#EXTM3U\n{map}#EXT-X-TARGETDURATION:{length}\n#EXT-X-ALLOW-CACHE:NO\n#EXT-X-MEDIA-SEQUENCE:0\n"
         );
@@ -739,7 +750,7 @@ impl Plan {
     /// ended, so the player keeps reloading it as an HLS live stream.
     pub fn live_playlist(&self, first: i64, last: i64, ended: bool) -> String {
         let length = self.segment_seconds();
-        let map = if self.matroska { "#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"header\"\n" } else { "" };
+        let map = if self.matroska || self.fmp4 { "#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"header\"\n" } else { "" };
         let mut out = format!("#EXTM3U\n{map}#EXT-X-TARGETDURATION:{length}\n#EXT-X-ALLOW-CACHE:NO\n#EXT-X-MEDIA-SEQUENCE:{first}\n");
         for index in first..=last {
             out.push_str(&format!("#EXTINF:{length}, nodesc\n{index:05}.ts\n"));
@@ -1268,6 +1279,32 @@ pub(crate) fn ffmpeg_run_args(plan: &Plan, path: Path, hardware: &Hardware, star
             "-init_seg_name", "init-$RepresentationID$.m4s",
             "-media_seg_name", "chunk-$RepresentationID$-$Number%05d$.m4s",
             &manifest,
+        ]);
+        soft_subtitle_output(&mut args, plan, run, offset, dir);
+        return args;
+    }
+    if plan.fmp4 {
+        // FFmpeg's HLS muxer in fragmented MP4: `init-0.m4s` (`ftyp`/`moov`, the `EXT-X-MAP`
+        // header) beside `%05d.ts` segments of `styp`/`sidx`/`moof`/`mdat`, which the segment
+        // muxer cannot split from a shared header. As DASH's runs, `frag_discont` and the
+        // offset keep `tfdt` on the title's clock, and a run that would go negative is shifted up.
+        if offset > 0 {
+            push(&mut args, &["-output_ts_offset", &offset.to_string()]);
+        }
+        let position = args.iter().rposition(|arg| arg == "-avoid_negative_ts").map(|at| at + 1);
+        if let Some(position) = position {
+            args[position] = "make_non_negative".to_string();
+        }
+        // The muxer puts the init beside its playlist, found by the playlist's last '/'.
+        let slash = |path: std::path::PathBuf| {
+            let path = path.to_string_lossy().into_owned();
+            if cfg!(windows) { path.replace('\\', "/") } else { path }
+        };
+        push(&mut args, &[
+            "-f", "hls", "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init-0.m4s",
+            "-hls_time", &length.to_string(), "-hls_list_size", "0", "-start_number", &start.to_string(),
+            "-hls_segment_options", "movflags=+frag_discont",
+            "-hls_segment_filename", &slash(dir.join("%05d.ts")), &slash(dir.join(format!("fmp4-{run}.m3u8"))),
         ]);
         soft_subtitle_output(&mut args, plan, run, offset, dir);
         return args;
@@ -2311,7 +2348,7 @@ impl Transcoder {
         thread::spawn(move || {
             let found = probing.probe();
             info!(
-                "transcoder: {} ({}), hardware {} encode={} tonemapx={} opencl_tonemap={} bounded_http={} alpha_subtitles={} hls_lenient={} decode=[{}]",
+                "transcoder: {} ({}), hardware {} encode={} tonemapx={} opencl_tonemap={} bounded_http={} alpha_subtitles={} hls_lenient={} hls_fmp4={} decode=[{}]",
                 probing.ffmpeg.display(),
                 probing.root.display(),
                 found.accel.name(),
@@ -2321,6 +2358,7 @@ impl Transcoder {
                 found.bounded_http,
                 found.alpha_subtitles,
                 found.hls_lenient,
+                found.hls_fmp4,
                 {
                     let mut names = found.decode.iter().cloned().collect::<Vec<_>>();
                     names.sort();
@@ -2424,6 +2462,10 @@ impl Transcoder {
         found.hls_lenient = {
             let help = Command::new(&self.ffmpeg).args(["-hide_banner", "-h", "demuxer=hls"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
             help.is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("-extension_picky"))
+        };
+        found.hls_fmp4 = {
+            let help = Command::new(&self.ffmpeg).args(["-hide_banner", "-h", "muxer=hls"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+            help.is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("-hls_segment_options"))
         };
         let options = Command::new(&self.ffmpeg).args(["-hide_banner", "-h", "long"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
         let options = options.map(|output| String::from_utf8_lossy(&output.stdout).to_string()).unwrap_or_default();
@@ -4113,6 +4155,7 @@ impl Runtime {
         // reading the whole file first, and both apps list it.
         // Plex HTPC on a Raspberry Pi names its http target's container `matroska`.
         let matroska = wire == Protocol::Http || (wire == Protocol::Hls && target.get("container").and_then(Value::as_str) == Some("mkv"));
+        let fmp4 = wire == Protocol::Hls && target.get("container").and_then(Value::as_str) == Some("mp4");
         let subtitle_codecs = list(target.get("subtitleCodec"));
         // A VobSub goes into Matroska segments that list it -- an embedded one copied, a source's
         // pair muxed from its `.idx` -- as the reference does for Plex for Android's and iOS's
@@ -4210,8 +4253,14 @@ impl Runtime {
         }
         // The client's own `maxVideoBitrate` (a quality preset), which alone sizes the picture.
         let preset_kbps = query.get("maxVideoBitrate").and_then(|value| value.parse::<i64>().ok()).filter(|value| *value > 0);
+        // `maxVideoBitrate` and the server's own stream limits hold the whole output, audio included;
+        // the profile's `video.bitrate` limitation holds the video alone: PMS 1.43.6 converts Plezy's
+        // 720p 3 Mbps (that limitation, no maxVideoBitrate) to 3000 kbps of video beside the AC3 it
+        // copies at 640 (`plezy_fmp4_s1436.json`), where rex fitted both into 3000 and so turned the
+        // AC3 into stereo AAC.
         let max_kbps = query.get("maxVideoBitrate").and_then(|value| value.parse::<i64>().ok()).filter(|value| *value > 0)
-            .into_iter().chain(self.stream_bitrate_limit(query)).chain(decision::video_bitrate_cap(profile)).min();
+            .into_iter().chain(self.stream_bitrate_limit(query)).min();
+        let video_cap = decision::video_bitrate_cap(profile);
         let cap = query.get("videoResolution").and_then(|value| {
             let (w, h) = value.split_once('x')?;
             let (w, h) = (w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?);
@@ -4235,7 +4284,7 @@ impl Runtime {
             let adts = codec == "aac" && matches!(media.get("container").and_then(Value::as_str), Some("mpegts" | "hls"));
             let copy = !boost_dialog && !normalize_loudness && flag("directStreamAudio")
                 && names(&audio_codecs, &codec)
-                && !(matroska && adts)
+                && !((matroska || fmp4) && adts)
                 && decision::codec_limitation(profile, "VideoAudioCodec", &codec, media).is_none();
             let ordinal = streams.iter().filter(|other| kind(other) == Some(2)).position(|other| other.get("index") == stream.get("index")).unwrap_or(0) as i64;
             if copy {
@@ -4320,17 +4369,23 @@ impl Runtime {
                 && names(&video_codecs, &codec)
                 && decision::video_copy_limitation(profile, &codec, media).is_none()
                 && max_kbps.is_none_or(|max| source_bitrate > 0 && source_bitrate.saturating_add(audio.as_ref().map_or(0, |audio| audio.bitrate)) <= max)
+                // PMS copies a 720p film at 15.8 Mbps under a 20000 limitation and converts it under
+                // 12000 (`bitrate_presets_s1436.json`, form `extra`).
+                && video_cap.is_none_or(|cap| source_bitrate > 0 && source_bitrate <= cap)
                 && fits;
             let (out_width, out_height) = if copy { (width as i64, height as i64) } else { converted_size(width, height, cap, preset_kbps) };
             let audio_out = audio.as_ref().map_or(0, |audio| audio.bitrate);
             let bitrate = if copy {
                 source_bitrate
             } else if let Some(max) = max_kbps {
-                max - audio_out
+                video_cap.map_or(max - audio_out, |cap| cap.min(max - audio_out))
             } else if source_bitrate > 0 {
                 // An H.264 encode needs more bits than the HEVC/AV1/VP9 it replaces.
                 let factor = if codec == "h264" { 1.1 } else { 1.5 };
-                ((source_bitrate as f64 * factor) as i64).clamp(1500, 40000)
+                let own = ((source_bitrate as f64 * factor) as i64).clamp(1500, 40000);
+                video_cap.map_or(own, |cap| own.min(cap))
+            } else if let Some(cap) = video_cap {
+                cap
             } else {
                 match out_height {
                     h if h > 1100 => 20000,
@@ -4378,20 +4433,28 @@ impl Runtime {
                 audio.copy = false;
             }
         }
+        let duration_ms = part
+            .get("duration")
+            .and_then(Value::as_i64)
+            .or_else(|| media.get("duration").and_then(Value::as_i64))
+            .unwrap_or(0);
+        // fMP4 only for a recorded file: a live channel, a source's own HLS playlist and a channel
+        // of the library keep MPEG-TS, measured nowhere in MP4, and the decision then says
+        // `mpegts`, which Plezy answers with its own MPEG-TS fallback.
+        let fmp4 = fmp4 && hardware.hls_fmp4 && duration_ms > 0 && playout.is_none()
+            && part.get("container").and_then(Value::as_str) != Some("hls")
+            && media.get("container").and_then(Value::as_str) != Some("hls");
         Some(Plan {
             rating_key: key.to_string(),
             part_id: part.get("id").map(string_value).unwrap_or_default(),
             url,
             auth,
-            duration_ms: part
-                .get("duration")
-                .and_then(Value::as_i64)
-                .or_else(|| media.get("duration").and_then(Value::as_i64))
-                .unwrap_or(0),
+            duration_ms,
             video,
             audio,
             subtitle,
             matroska,
+            fmp4,
             text_subtitle,
             text_to_srt,
             sidecar,
@@ -4488,7 +4551,7 @@ impl Runtime {
             media.insert("height".to_string(), json!(height));
         }
         // Measured on the DASH decision only (`scratch_dash_copy.json`).
-        if dash || file {
+        if dash || file || plan.fmp4 {
             media.insert("optimizedForStreaming".to_string(), json!(true));
         }
         if !progressive {
@@ -4520,7 +4583,7 @@ impl Runtime {
         if video.is_some() {
             out_part.insert("height".to_string(), json!(height));
         }
-        if dash || file {
+        if dash || file || plan.fmp4 {
             out_part.insert("optimizedForStreaming".to_string(), json!(true));
         }
         if !file {
@@ -4898,7 +4961,7 @@ impl Runtime {
                     }
                     // Matroska's `EXT-X-MAP` header, `application/octet-stream` on the
                     // reference while its clusters stay `video/MP2T` (`subtitles_s1422.json`).
-                    (Some("base"), Some("header"), 8) if session.plan.matroska => {
+                    (Some("base"), Some("header"), 8) if session.plan.matroska || session.plan.fmp4 => {
                         let mut response = Response::bytes(200, "application/octet-stream");
                         response.headers.push(("Cache-Control".to_string(), "no-cache".to_string()));
                         response.headers.push(("Accept-Ranges".to_string(), "bytes".to_string()));
@@ -5082,6 +5145,7 @@ mod tests {
             audio: Some(AudioPlan { index: 1, ordinal: 0, copy: false, source_codec: "eac3".into(), codec: "aac".into(), convert_to: "aac".into(), channels: 2, bitrate: 192, sampling_rate: 48000 }),
             subtitle: None,
             matroska: false,
+            fmp4: false,
             text_subtitle: None,
             text_to_srt: false,
             sidecar: None,

@@ -1,0 +1,1619 @@
+{
+ "_provenance": "2026-12-22, probes/record_plezy_fmp4.py against an unclaimed throwaway PMS 1.43.6.11212 (Docker) on the test host, its network on only while it fetched its libx264 encoder from Plex (servers.plex.tv) and off for the rest. The film is a generated 1920x1080 H.264 Matroska with 5.1 AC3 at 640 kbps (Wide Ten Eighty, 10 s). Plezy 2.26.0's own requests (lib/services/plex_client.dart _buildTranscodeParams): its fMP4 target first, its MPEG-TS fallback last. Binary bodies kept as length, SHA-256 and top-level boxes; token, Date headers and the session's playlist tokens left out.",
+ "title": "Wide Ten Eighty (",
+ "cases": {
+  "p720-3mbps": {
+   "query": [
+    [
+     "hasMDE",
+     "1"
+    ],
+    [
+     "path",
+     "/library/metadata/7"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "hls"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "0"
+    ],
+    [
+     "subtitleSize",
+     "100"
+    ],
+    [
+     "audioBoost",
+     "100"
+    ],
+    [
+     "location",
+     "lan"
+    ],
+    [
+     "addDebugOverlay",
+     "0"
+    ],
+    [
+     "autoAdjustQuality",
+     "0"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "videoQuality",
+     "75"
+    ],
+    [
+     "directStreamAudio",
+     "1"
+    ],
+    [
+     "mediaBufferSize",
+     "102400"
+    ],
+    [
+     "session",
+     "plezyfmp4-p720-3mbps"
+    ],
+    [
+     "subtitles",
+     "none"
+    ],
+    [
+     "Accept-Language",
+     "en"
+    ],
+    [
+     "X-Plex-Session-Identifier",
+     "plezyfmp4-p720-3mbps-playback"
+    ],
+    [
+     "X-Plex-Client-Profile-Extra",
+     "add-settings(DirectPlayStreamSelection=true)+add-limitation(scope=videoCodec&scopeName=*&type=upperBound&name=video.bitrate&value=3000&replace=true)+add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mp4&videoCodec=av1%2Chevc%2Ch264&audioCodec=aac%2Cac3%2Ceac3%2Cmp3)+add-transcode-target(type=subtitleProfile&context=streaming&protocol=hls&container=webvtt&subtitleCodec=webvtt)"
+    ],
+    [
+     "X-Plex-Incomplete-Segments",
+     "1"
+    ],
+    [
+     "X-Plex-Features",
+     "external-media,indirect-media"
+    ],
+    [
+     "X-Plex-Model",
+     "standalone"
+    ],
+    [
+     "X-Plex-Language",
+     "en"
+    ],
+    [
+     "X-Plex-Client-Profile-Name",
+     "Generic"
+    ],
+    [
+     "X-Plex-Product",
+     "Plezy"
+    ],
+    [
+     "X-Plex-Version",
+     "2.26.0"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "recordplezyfmp4"
+    ],
+    [
+     "X-Plex-Platform",
+     "Generic"
+    ],
+    [
+     "X-Plex-Device",
+     "Linux"
+    ],
+    [
+     "X-Plex-Device-Name",
+     "recorder"
+    ]
+   ],
+   "exchanges": [
+    {
+     "path": "/video/:/transcode/universal/decision",
+     "status": 200,
+     "body": {
+      "MediaContainer": {
+       "size": 1,
+       "allowSync": "1",
+       "directPlayDecisionCode": 3000,
+       "directPlayDecisionText": "App cannot direct play this item. Direct play is disabled.",
+       "generalDecisionCode": 1001,
+       "generalDecisionText": "Direct play not available; Conversion OK.",
+       "identifier": "com.plexapp.plugins.library",
+       "librarySectionID": "1",
+       "librarySectionTitle": "Movies",
+       "librarySectionUUID": "3eeb493f-1b2a-48e1-ba05-39e631798abd",
+       "resourceSession": "plezyfmp4-p720-3mbps-playback",
+       "transcodeDecisionCode": 1001,
+       "transcodeDecisionText": "Direct play not available; Conversion OK.",
+       "Metadata": [
+        {
+         "addedAt": 1797901792,
+         "art": "/library/metadata/7/art/1797902539",
+         "createdAtAccuracy": "epoch",
+         "createdAtTZOffset": "0",
+         "duration": 10010,
+         "guid": "tv.plex.agents.none://7",
+         "key": "/library/metadata/7",
+         "librarySectionID": "1",
+         "librarySectionKey": "/library/sections/1",
+         "librarySectionTitle": "Movies",
+         "ratingKey": "7",
+         "subtype": "clip",
+         "thumb": "/library/metadata/7/thumb/1797902539",
+         "title": "Wide Ten Eighty (2010)",
+         "type": "movie",
+         "updatedAt": 1797902539,
+         "Media": [
+          {
+           "id": "7",
+           "videoProfile": "constrained baseline",
+           "audioChannels": 6,
+           "audioCodec": "ac3",
+           "bitrate": 3640,
+           "container": "mp4",
+           "duration": 10010,
+           "height": 720,
+           "optimizedForStreaming": true,
+           "protocol": "hls",
+           "videoCodec": "h264",
+           "videoFrameRate": "24p",
+           "videoResolution": "720p",
+           "width": 1280,
+           "selected": true,
+           "Part": [
+            {
+             "id": "7",
+             "videoProfile": "constrained baseline",
+             "bitrate": 3640,
+             "container": "mp4",
+             "duration": 10010,
+             "height": 720,
+             "optimizedForStreaming": true,
+             "protocol": "hls",
+             "width": 1280,
+             "decision": "transcode",
+             "selected": true,
+             "Stream": [
+              {
+               "bitrate": 3000,
+               "codec": "h264",
+               "displayTitle": "1080p",
+               "extendedDisplayTitle": "1080p (H.264 Constrained Baseline)",
+               "frameRate": 23.97599983215332,
+               "height": 720,
+               "id": "13",
+               "language": "English",
+               "languageCode": "eng",
+               "languageTag": "en",
+               "streamType": 1,
+               "width": 1280,
+               "decision": "transcode",
+               "location": "segments-av"
+              },
+              {
+               "audioChannelLayout": "5.1(side)",
+               "bitrate": 640,
+               "bitrateMode": "cbr",
+               "channels": 6,
+               "codec": "ac3",
+               "displayTitle": "English (AC3 5.1)",
+               "extendedDisplayTitle": "English (AC3 5.1)",
+               "id": "14",
+               "language": "English",
+               "languageCode": "eng",
+               "languageTag": "en",
+               "samplingRate": 48000,
+               "selected": true,
+               "streamType": 2,
+               "decision": "copy",
+               "location": "segments-av"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "path": "/video/:/transcode/universal/start.m3u8",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Content-Type",
+       "application/vnd.apple.mpegurl"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "172"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ]
+     ],
+     "body": "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=3640000,RESOLUTION=1280x720,FRAME-RATE=23.976000\nsession/plezyfmp4-p720-3mbps/base/index.m3u8?X-Plex-Incomplete-Segments=1\n"
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-p720-3mbps/base/index.m3u8",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Content-Type",
+       "application/vnd.apple.mpegurl"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "242"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ]
+     ],
+     "body": "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"header\"\n#EXT-X-TARGETDURATION:3\n#EXT-X-ALLOW-CACHE:NO\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:3, nodesc\n00000.ts\n#EXTINF:3, nodesc\n00001.ts\n#EXTINF:3, nodesc\n00002.ts\n#EXTINF:2, nodesc\n00003.ts\n#EXT-X-ENDLIST\n"
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-p720-3mbps/base/header",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "1233"
+      ],
+      [
+       "Content-Type",
+       "application/octet-stream"
+      ]
+     ],
+     "length": 1233,
+     "sha256": "7c13c24e1ddc37d2cb6e668847a598403716b6e6c3884e20858d085e67a5afec",
+     "boxes": [
+      "ftyp",
+      "moov"
+     ]
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-p720-3mbps/base/00000.ts",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "1620861"
+      ],
+      [
+       "Content-Type",
+       "video/MP2T"
+      ]
+     ],
+     "length": 1620861,
+     "sha256": "ecae936bdaa2278da50873961a8c1663407f39b8c4b7a5dca2bf6d6541564b02",
+     "boxes": [
+      "sidx",
+      "sidx",
+      "moof",
+      "mdat"
+     ]
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-p720-3mbps/base/00001.ts",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "1350907"
+      ],
+      [
+       "Content-Type",
+       "video/MP2T"
+      ]
+     ],
+     "length": 1350907,
+     "sha256": "a00feffd89909ab12e4babc30987113c7703157f8f1334752499793fcd7dbca1",
+     "boxes": [
+      "sidx",
+      "sidx",
+      "moof",
+      "mdat"
+     ]
+    }
+   ]
+  },
+  "p1080-20mbps": {
+   "query": [
+    [
+     "hasMDE",
+     "1"
+    ],
+    [
+     "path",
+     "/library/metadata/7"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "hls"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "0"
+    ],
+    [
+     "subtitleSize",
+     "100"
+    ],
+    [
+     "audioBoost",
+     "100"
+    ],
+    [
+     "location",
+     "lan"
+    ],
+    [
+     "addDebugOverlay",
+     "0"
+    ],
+    [
+     "autoAdjustQuality",
+     "0"
+    ],
+    [
+     "videoResolution",
+     "1920x1080"
+    ],
+    [
+     "videoQuality",
+     "100"
+    ],
+    [
+     "directStreamAudio",
+     "1"
+    ],
+    [
+     "mediaBufferSize",
+     "102400"
+    ],
+    [
+     "session",
+     "plezyfmp4-p1080-20mbps"
+    ],
+    [
+     "subtitles",
+     "none"
+    ],
+    [
+     "Accept-Language",
+     "en"
+    ],
+    [
+     "X-Plex-Session-Identifier",
+     "plezyfmp4-p1080-20mbps-playback"
+    ],
+    [
+     "X-Plex-Client-Profile-Extra",
+     "add-settings(DirectPlayStreamSelection=true)+add-limitation(scope=videoCodec&scopeName=*&type=upperBound&name=video.bitrate&value=20000&replace=true)+add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mp4&videoCodec=av1%2Chevc%2Ch264&audioCodec=aac%2Cac3%2Ceac3%2Cmp3)+add-transcode-target(type=subtitleProfile&context=streaming&protocol=hls&container=webvtt&subtitleCodec=webvtt)"
+    ],
+    [
+     "X-Plex-Incomplete-Segments",
+     "1"
+    ],
+    [
+     "X-Plex-Features",
+     "external-media,indirect-media"
+    ],
+    [
+     "X-Plex-Model",
+     "standalone"
+    ],
+    [
+     "X-Plex-Language",
+     "en"
+    ],
+    [
+     "X-Plex-Client-Profile-Name",
+     "Generic"
+    ],
+    [
+     "X-Plex-Product",
+     "Plezy"
+    ],
+    [
+     "X-Plex-Version",
+     "2.26.0"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "recordplezyfmp4"
+    ],
+    [
+     "X-Plex-Platform",
+     "Generic"
+    ],
+    [
+     "X-Plex-Device",
+     "Linux"
+    ],
+    [
+     "X-Plex-Device-Name",
+     "recorder"
+    ]
+   ],
+   "exchanges": [
+    {
+     "path": "/video/:/transcode/universal/decision",
+     "status": 200,
+     "body": {
+      "MediaContainer": {
+       "size": 1,
+       "allowSync": "1",
+       "directPlayDecisionCode": 3000,
+       "directPlayDecisionText": "App cannot direct play this item. Direct play is disabled.",
+       "generalDecisionCode": 1001,
+       "generalDecisionText": "Direct play not available; Conversion OK.",
+       "identifier": "com.plexapp.plugins.library",
+       "librarySectionID": "1",
+       "librarySectionTitle": "Movies",
+       "librarySectionUUID": "3eeb493f-1b2a-48e1-ba05-39e631798abd",
+       "resourceSession": "plezyfmp4-p1080-20mbps-playback",
+       "transcodeDecisionCode": 1001,
+       "transcodeDecisionText": "Direct play not available; Conversion OK.",
+       "Metadata": [
+        {
+         "addedAt": 1797901792,
+         "art": "/library/metadata/7/art/1797902539",
+         "createdAtAccuracy": "epoch",
+         "createdAtTZOffset": "0",
+         "duration": 10010,
+         "guid": "tv.plex.agents.none://7",
+         "key": "/library/metadata/7",
+         "librarySectionID": "1",
+         "librarySectionKey": "/library/sections/1",
+         "librarySectionTitle": "Movies",
+         "ratingKey": "7",
+         "subtype": "clip",
+         "thumb": "/library/metadata/7/thumb/1797902539",
+         "title": "Wide Ten Eighty (2010)",
+         "type": "movie",
+         "updatedAt": 1797902539,
+         "Media": [
+          {
+           "id": "7",
+           "videoProfile": "constrained baseline",
+           "audioChannels": 6,
+           "audioCodec": "ac3",
+           "bitrate": 20640,
+           "container": "mp4",
+           "duration": 10010,
+           "height": 1080,
+           "optimizedForStreaming": true,
+           "protocol": "hls",
+           "videoCodec": "h264",
+           "videoFrameRate": "24p",
+           "videoResolution": "1080p",
+           "width": 1920,
+           "selected": true,
+           "Part": [
+            {
+             "id": "7",
+             "videoProfile": "constrained baseline",
+             "bitrate": 20640,
+             "container": "mp4",
+             "duration": 10010,
+             "height": 1080,
+             "optimizedForStreaming": true,
+             "protocol": "hls",
+             "width": 1920,
+             "decision": "transcode",
+             "selected": true,
+             "Stream": [
+              {
+               "bitrate": 20000,
+               "codec": "h264",
+               "displayTitle": "1080p",
+               "extendedDisplayTitle": "1080p (H.264 Constrained Baseline)",
+               "frameRate": 23.97599983215332,
+               "height": 1080,
+               "id": "13",
+               "language": "English",
+               "languageCode": "eng",
+               "languageTag": "en",
+               "streamType": 1,
+               "width": 1920,
+               "decision": "transcode",
+               "location": "segments-av"
+              },
+              {
+               "audioChannelLayout": "5.1(side)",
+               "bitrate": 640,
+               "bitrateMode": "cbr",
+               "channels": 6,
+               "codec": "ac3",
+               "displayTitle": "English (AC3 5.1)",
+               "extendedDisplayTitle": "English (AC3 5.1)",
+               "id": "14",
+               "language": "English",
+               "languageCode": "eng",
+               "languageTag": "en",
+               "samplingRate": 48000,
+               "selected": true,
+               "streamType": 2,
+               "decision": "copy",
+               "location": "segments-av"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "path": "/video/:/transcode/universal/start.m3u8",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Content-Type",
+       "application/vnd.apple.mpegurl"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "176"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ]
+     ],
+     "body": "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=20640000,RESOLUTION=1920x1080,FRAME-RATE=23.976000\nsession/plezyfmp4-p1080-20mbps/base/index.m3u8?X-Plex-Incomplete-Segments=1\n"
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-p1080-20mbps/base/index.m3u8",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Content-Type",
+       "application/vnd.apple.mpegurl"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "431"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ]
+     ],
+     "body": "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"header\"\n#EXT-X-TARGETDURATION:1\n#EXT-X-ALLOW-CACHE:NO\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:1, nodesc\n00000.ts\n#EXTINF:1, nodesc\n00001.ts\n#EXTINF:1, nodesc\n00002.ts\n#EXTINF:1, nodesc\n00003.ts\n#EXTINF:1, nodesc\n00004.ts\n#EXTINF:1, nodesc\n00005.ts\n#EXTINF:1, nodesc\n00006.ts\n#EXTINF:1, nodesc\n00007.ts\n#EXTINF:1, nodesc\n00008.ts\n#EXTINF:1, nodesc\n00009.ts\n#EXTINF:1, nodesc\n00010.ts\n#EXT-X-ENDLIST\n"
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-p1080-20mbps/base/header",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "1234"
+      ],
+      [
+       "Content-Type",
+       "application/octet-stream"
+      ]
+     ],
+     "length": 1234,
+     "sha256": "3d5cfed285ec9dd5d32159f44ad707fac7754d1c57a9dcb14415d9b660f61a7d",
+     "boxes": [
+      "ftyp",
+      "moov"
+     ]
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-p1080-20mbps/base/00000.ts",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "4606738"
+      ],
+      [
+       "Content-Type",
+       "video/MP2T"
+      ]
+     ],
+     "length": 4606738,
+     "sha256": "631d5122db5e76a156b5384b0921b39003badda45352ddb44bf17726753d1193",
+     "boxes": [
+      "sidx",
+      "sidx",
+      "moof",
+      "mdat"
+     ]
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-p1080-20mbps/base/00001.ts",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "2434469"
+      ],
+      [
+       "Content-Type",
+       "video/MP2T"
+      ]
+     ],
+     "length": 2434469,
+     "sha256": "ed0d500f4854145bc103c6af97fc7bc1ee5c58602449559257db98570a84b452",
+     "boxes": [
+      "sidx",
+      "sidx",
+      "moof",
+      "mdat"
+     ]
+    }
+   ]
+  },
+  "original": {
+   "query": [
+    [
+     "hasMDE",
+     "1"
+    ],
+    [
+     "path",
+     "/library/metadata/7"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "hls"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "1"
+    ],
+    [
+     "subtitleSize",
+     "100"
+    ],
+    [
+     "audioBoost",
+     "100"
+    ],
+    [
+     "location",
+     "lan"
+    ],
+    [
+     "addDebugOverlay",
+     "0"
+    ],
+    [
+     "autoAdjustQuality",
+     "0"
+    ],
+    [
+     "directStreamAudio",
+     "1"
+    ],
+    [
+     "mediaBufferSize",
+     "102400"
+    ],
+    [
+     "session",
+     "plezyfmp4-original"
+    ],
+    [
+     "subtitles",
+     "none"
+    ],
+    [
+     "Accept-Language",
+     "en"
+    ],
+    [
+     "X-Plex-Session-Identifier",
+     "plezyfmp4-original-playback"
+    ],
+    [
+     "X-Plex-Client-Profile-Extra",
+     "add-settings(DirectPlayStreamSelection=true)+add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mp4&videoCodec=av1%2Chevc%2Ch264&audioCodec=aac%2Cac3%2Ceac3%2Cmp3)+add-transcode-target(type=subtitleProfile&context=streaming&protocol=hls&container=webvtt&subtitleCodec=webvtt)"
+    ],
+    [
+     "X-Plex-Incomplete-Segments",
+     "1"
+    ],
+    [
+     "X-Plex-Features",
+     "external-media,indirect-media"
+    ],
+    [
+     "X-Plex-Model",
+     "standalone"
+    ],
+    [
+     "X-Plex-Language",
+     "en"
+    ],
+    [
+     "X-Plex-Client-Profile-Name",
+     "Generic"
+    ],
+    [
+     "X-Plex-Product",
+     "Plezy"
+    ],
+    [
+     "X-Plex-Version",
+     "2.26.0"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "recordplezyfmp4"
+    ],
+    [
+     "X-Plex-Platform",
+     "Generic"
+    ],
+    [
+     "X-Plex-Device",
+     "Linux"
+    ],
+    [
+     "X-Plex-Device-Name",
+     "recorder"
+    ]
+   ],
+   "exchanges": [
+    {
+     "path": "/video/:/transcode/universal/decision",
+     "status": 200,
+     "body": {
+      "MediaContainer": {
+       "size": 1,
+       "allowSync": "1",
+       "directPlayDecisionCode": 3000,
+       "directPlayDecisionText": "App cannot direct play this item. Direct play is disabled.",
+       "generalDecisionCode": 1001,
+       "generalDecisionText": "Direct play not available; Conversion OK.",
+       "identifier": "com.plexapp.plugins.library",
+       "librarySectionID": "1",
+       "librarySectionTitle": "Movies",
+       "librarySectionUUID": "3eeb493f-1b2a-48e1-ba05-39e631798abd",
+       "resourceSession": "plezyfmp4-original-playback",
+       "transcodeDecisionCode": 1001,
+       "transcodeDecisionText": "Direct play not available; Conversion OK.",
+       "Metadata": [
+        {
+         "addedAt": 1797901792,
+         "art": "/library/metadata/7/art/1797902539",
+         "createdAtAccuracy": "epoch",
+         "createdAtTZOffset": "0",
+         "duration": 10010,
+         "guid": "tv.plex.agents.none://7",
+         "key": "/library/metadata/7",
+         "librarySectionID": "1",
+         "librarySectionKey": "/library/sections/1",
+         "librarySectionTitle": "Movies",
+         "ratingKey": "7",
+         "subtype": "clip",
+         "thumb": "/library/metadata/7/thumb/1797902539",
+         "title": "Wide Ten Eighty (2010)",
+         "type": "movie",
+         "updatedAt": 1797902539,
+         "Media": [
+          {
+           "id": "7",
+           "videoProfile": "constrained baseline",
+           "audioChannels": 6,
+           "audioCodec": "ac3",
+           "bitrate": 26397,
+           "container": "mp4",
+           "duration": 10010,
+           "height": 1080,
+           "optimizedForStreaming": true,
+           "protocol": "hls",
+           "videoCodec": "h264",
+           "videoFrameRate": "24p",
+           "videoResolution": "1080p",
+           "width": 1920,
+           "selected": true,
+           "Part": [
+            {
+             "id": "7",
+             "videoProfile": "constrained baseline",
+             "bitrate": 26397,
+             "container": "mp4",
+             "duration": 10010,
+             "height": 1080,
+             "optimizedForStreaming": true,
+             "protocol": "hls",
+             "width": 1920,
+             "decision": "transcode",
+             "selected": true,
+             "Stream": [
+              {
+               "bitrate": 25757,
+               "codec": "h264",
+               "codedHeight": 1088,
+               "codedWidth": 1920,
+               "colorRange": "tv",
+               "displayTitle": "1080p",
+               "extendedDisplayTitle": "1080p (H.264 Constrained Baseline)",
+               "frameRate": 23.97599983215332,
+               "hasScalingMatrix": false,
+               "height": 1080,
+               "id": "13",
+               "language": "English",
+               "languageCode": "eng",
+               "languageTag": "en",
+               "level": 41,
+               "profile": "constrained baseline",
+               "refFrames": 1,
+               "scanType": "progressive",
+               "streamType": 1,
+               "width": 1920,
+               "decision": "copy",
+               "location": "segments-av"
+              },
+              {
+               "audioChannelLayout": "5.1(side)",
+               "bitrate": 640,
+               "bitrateMode": "cbr",
+               "channels": 6,
+               "codec": "ac3",
+               "displayTitle": "English (AC3 5.1)",
+               "extendedDisplayTitle": "English (AC3 5.1)",
+               "id": "14",
+               "language": "English",
+               "languageCode": "eng",
+               "languageTag": "en",
+               "samplingRate": 48000,
+               "selected": true,
+               "streamType": 2,
+               "decision": "copy",
+               "location": "segments-av"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "path": "/video/:/transcode/universal/start.m3u8",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Content-Type",
+       "application/vnd.apple.mpegurl"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "172"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ]
+     ],
+     "body": "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=26397000,RESOLUTION=1920x1080,FRAME-RATE=23.976000\nsession/plezyfmp4-original/base/index.m3u8?X-Plex-Incomplete-Segments=1\n"
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-original/base/index.m3u8",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Content-Type",
+       "application/vnd.apple.mpegurl"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "190"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ]
+     ],
+     "body": "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"header\"\n#EXT-X-TARGETDURATION:10\n#EXT-X-ALLOW-CACHE:NO\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:10, nodesc\n00000.ts\n#EXTINF:1, nodesc\n00001.ts\n#EXT-X-ENDLIST\n"
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-original/base/header",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "1211"
+      ],
+      [
+       "Content-Type",
+       "application/octet-stream"
+      ]
+     ],
+     "length": 1211,
+     "sha256": "5d6727ff7a1bb0a7b8c0eb7514d3b18f332264b447c797ac7b2dbd4d8ac789b8",
+     "boxes": [
+      "ftyp",
+      "moov"
+     ]
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-original/base/00000.ts",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "33027523"
+      ],
+      [
+       "Content-Type",
+       "video/MP2T"
+      ]
+     ],
+     "length": 33027523,
+     "sha256": "c52a2796048258d1ce262183c4e053d3a56de8b7297aa2dd17081c8ff6c201bc",
+     "boxes": [
+      "sidx",
+      "sidx",
+      "moof",
+      "mdat",
+      "mfra"
+     ]
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-original/base/00001.ts",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "0"
+      ],
+      [
+       "Content-Type",
+       "application/octet-stream"
+      ]
+     ],
+     "length": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "boxes": []
+    }
+   ]
+  },
+  "ts-fallback": {
+   "query": [
+    [
+     "hasMDE",
+     "1"
+    ],
+    [
+     "path",
+     "/library/metadata/7"
+    ],
+    [
+     "mediaIndex",
+     "0"
+    ],
+    [
+     "partIndex",
+     "0"
+    ],
+    [
+     "protocol",
+     "hls"
+    ],
+    [
+     "fastSeek",
+     "1"
+    ],
+    [
+     "directPlay",
+     "0"
+    ],
+    [
+     "directStream",
+     "0"
+    ],
+    [
+     "subtitleSize",
+     "100"
+    ],
+    [
+     "audioBoost",
+     "100"
+    ],
+    [
+     "location",
+     "lan"
+    ],
+    [
+     "addDebugOverlay",
+     "0"
+    ],
+    [
+     "autoAdjustQuality",
+     "0"
+    ],
+    [
+     "videoResolution",
+     "1280x720"
+    ],
+    [
+     "videoQuality",
+     "75"
+    ],
+    [
+     "directStreamAudio",
+     "1"
+    ],
+    [
+     "mediaBufferSize",
+     "102400"
+    ],
+    [
+     "session",
+     "plezyfmp4-ts-fallback"
+    ],
+    [
+     "subtitles",
+     "none"
+    ],
+    [
+     "Accept-Language",
+     "en"
+    ],
+    [
+     "X-Plex-Session-Identifier",
+     "plezyfmp4-ts-fallback-playback"
+    ],
+    [
+     "X-Plex-Client-Profile-Extra",
+     "add-settings(DirectPlayStreamSelection=true)+add-limitation(scope=videoCodec&scopeName=*&type=upperBound&name=video.bitrate&value=3000&replace=true)+add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac%2Cac3%2Ceac3%2Cmp3)+add-transcode-target(type=subtitleProfile&context=streaming&protocol=hls&container=webvtt&subtitleCodec=webvtt)"
+    ],
+    [
+     "X-Plex-Incomplete-Segments",
+     "1"
+    ],
+    [
+     "X-Plex-Features",
+     "external-media,indirect-media"
+    ],
+    [
+     "X-Plex-Model",
+     "standalone"
+    ],
+    [
+     "X-Plex-Language",
+     "en"
+    ],
+    [
+     "X-Plex-Client-Profile-Name",
+     "Generic"
+    ],
+    [
+     "X-Plex-Product",
+     "Plezy"
+    ],
+    [
+     "X-Plex-Version",
+     "2.26.0"
+    ],
+    [
+     "X-Plex-Client-Identifier",
+     "recordplezyfmp4"
+    ],
+    [
+     "X-Plex-Platform",
+     "Generic"
+    ],
+    [
+     "X-Plex-Device",
+     "Linux"
+    ],
+    [
+     "X-Plex-Device-Name",
+     "recorder"
+    ]
+   ],
+   "exchanges": [
+    {
+     "path": "/video/:/transcode/universal/decision",
+     "status": 200,
+     "body": {
+      "MediaContainer": {
+       "size": 1,
+       "allowSync": "1",
+       "directPlayDecisionCode": 3000,
+       "directPlayDecisionText": "App cannot direct play this item. Direct play is disabled.",
+       "generalDecisionCode": 1001,
+       "generalDecisionText": "Direct play not available; Conversion OK.",
+       "identifier": "com.plexapp.plugins.library",
+       "librarySectionID": "1",
+       "librarySectionTitle": "Movies",
+       "librarySectionUUID": "3eeb493f-1b2a-48e1-ba05-39e631798abd",
+       "resourceSession": "plezyfmp4-ts-fallback-playback",
+       "transcodeDecisionCode": 1001,
+       "transcodeDecisionText": "Direct play not available; Conversion OK.",
+       "Metadata": [
+        {
+         "addedAt": 1797901792,
+         "art": "/library/metadata/7/art/1797902539",
+         "createdAtAccuracy": "epoch",
+         "createdAtTZOffset": "0",
+         "duration": 10010,
+         "guid": "tv.plex.agents.none://7",
+         "key": "/library/metadata/7",
+         "librarySectionID": "1",
+         "librarySectionKey": "/library/sections/1",
+         "librarySectionTitle": "Movies",
+         "ratingKey": "7",
+         "subtype": "clip",
+         "thumb": "/library/metadata/7/thumb/1797902539",
+         "title": "Wide Ten Eighty (2010)",
+         "type": "movie",
+         "updatedAt": 1797902539,
+         "Media": [
+          {
+           "id": "7",
+           "videoProfile": "constrained baseline",
+           "audioChannels": 6,
+           "audioCodec": "ac3",
+           "bitrate": 3640,
+           "container": "mpegts",
+           "duration": 10010,
+           "height": 720,
+           "protocol": "hls",
+           "videoCodec": "h264",
+           "videoFrameRate": "24p",
+           "videoResolution": "720p",
+           "width": 1280,
+           "selected": true,
+           "Part": [
+            {
+             "id": "7",
+             "videoProfile": "constrained baseline",
+             "bitrate": 3640,
+             "container": "mpegts",
+             "duration": 10010,
+             "height": 720,
+             "protocol": "hls",
+             "width": 1280,
+             "decision": "transcode",
+             "selected": true,
+             "Stream": [
+              {
+               "bitrate": 3000,
+               "codec": "h264",
+               "displayTitle": "1080p",
+               "extendedDisplayTitle": "1080p (H.264 Constrained Baseline)",
+               "frameRate": 23.97599983215332,
+               "height": 720,
+               "id": "13",
+               "language": "English",
+               "languageCode": "eng",
+               "languageTag": "en",
+               "streamType": 1,
+               "width": 1280,
+               "decision": "transcode",
+               "location": "segments-av"
+              },
+              {
+               "audioChannelLayout": "5.1(side)",
+               "bitrate": 640,
+               "bitrateMode": "cbr",
+               "channels": 6,
+               "codec": "ac3",
+               "displayTitle": "English (AC3 5.1)",
+               "extendedDisplayTitle": "English (AC3 5.1)",
+               "id": "14",
+               "language": "English",
+               "languageCode": "eng",
+               "languageTag": "en",
+               "samplingRate": 48000,
+               "selected": true,
+               "streamType": 2,
+               "decision": "copy",
+               "location": "segments-av"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "path": "/video/:/transcode/universal/start.m3u8",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Content-Type",
+       "application/vnd.apple.mpegurl"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "173"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ]
+     ],
+     "body": "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=3640000,RESOLUTION=1280x720,FRAME-RATE=23.976000\nsession/plezyfmp4-ts-fallback/base/index.m3u8?X-Plex-Incomplete-Segments=1\n"
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-ts-fallback/base/index.m3u8",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Content-Type",
+       "application/vnd.apple.mpegurl"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "201"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ]
+     ],
+     "body": "#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXT-X-ALLOW-CACHE:NO\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:3, nodesc\n00000.ts\n#EXTINF:3, nodesc\n00001.ts\n#EXTINF:3, nodesc\n00002.ts\n#EXTINF:2, nodesc\n00003.ts\n#EXT-X-ENDLIST\n"
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-ts-fallback/base/00000.ts",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "1666808"
+      ],
+      [
+       "Content-Type",
+       "video/MP2T"
+      ]
+     ],
+     "length": 1666808,
+     "sha256": "5edf8bd869c6c18d872cba755a7b3b5f0dd17ae32e2c567efd57fc60577290f2",
+     "boxes": [
+      "\u0000B\u00f0%"
+     ]
+    },
+    {
+     "path": "/video/:/transcode/universal/session/plezyfmp4-ts-fallback/base/00001.ts",
+     "status": 200,
+     "headers": [
+      [
+       "X-Plex-Protocol",
+       "1.0"
+      ],
+      [
+       "Cache-Control",
+       "no-cache"
+      ],
+      [
+       "Accept-Ranges",
+       "bytes"
+      ],
+      [
+       "Connection",
+       "close"
+      ],
+      [
+       "Content-Length",
+       "1414700"
+      ],
+      [
+       "Content-Type",
+       "video/MP2T"
+      ]
+     ],
+     "length": 1414700,
+     "sha256": "f6feaa4b5e6d9a1a3cf352a7d8819c1927f1c861cb53234fd1048c240300edaa",
+     "boxes": [
+      "\u0000B\u00f0%"
+     ]
+    }
+   ]
+  }
+ },
+ "reference": "PMS 1.43.6.11212-fa660d0cd, unclaimed"
+}
