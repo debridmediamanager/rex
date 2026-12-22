@@ -120,7 +120,8 @@ def rex():
         client = "order-itemlib"
         queue = make(port, SHOW, client)
         status, shuffled = body(port, "PUT", "/playQueues/%s/shuffle" % queue, client)
-        last = shuffled["Metadata"][-1]
+        # 1004: one no later leg uses (the shuffle's own order is random).
+        last = [row for row in shuffled["Metadata"] if str(row["ratingKey"]) == "1004"][0]
         request(port, "DELETE", "/playQueues/%s/items/%s" % (queue, last["playQueueItemID"]), client)
         version = read(port, queue, client).get("version")
         request(port, "DELETE", "/library/metadata/%s" % last["ratingKey"])
