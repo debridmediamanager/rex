@@ -495,7 +495,7 @@ and `curl.exe` for `curl`. Four things differ:
   ```powershell
   $boot = New-ScheduledTaskTrigger -AtStartup; $boot.Delay = 'PT1M'
   $watch = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
-  $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+  $settings = New-ScheduledTaskSettingsSet -Priority 4 -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
   $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U
   Register-ScheduledTask rex -Action (New-ScheduledTaskAction -Execute "$HOME\rex\run.cmd") -Trigger $boot, $watch -Principal $principal -Settings $settings
   Start-ScheduledTask rex
@@ -511,6 +511,16 @@ and `curl.exe` for `curl`. Four things differ:
   `rex.db`, run `Disable-ScheduledTask rex; Stop-Process -Name rex`, and `Enable-ScheduledTask rex; Start-ScheduledTask rex`
   after, so the repeating trigger does not start rex in between. A task from an older guide that started
   rex at logon goes first: `Unregister-ScheduledTask rex -Confirm:$false; Stop-Process -Name rex`.
+
+  `-Priority 4` runs rex, and the FFmpeg it starts, as a normal program. Task Scheduler's default of 7 gives
+  them low memory and disk priority, so Windows takes their memory first: on a PC with 5 GB free, rex's was
+  gone within a minute and Plex stalled while it was read back from a slow disk (2026-12-24). 5 and 6 still
+  lower the memory priority. A task made from an older version of this guide has the default. Set it once, as administrator:
+
+  ```powershell
+  $t = Get-ScheduledTask rex; $t.Settings.Priority = 4; Set-ScheduledTask -InputObject $t
+  Stop-Process -Name rex; Start-Sleep 1; Start-ScheduledTask rex
+  ```
 
   Started rex by hand in PowerShell instead? Its log is then only in that window, with no `rex.log`,
   and no task starts it after a reboot. rex keeps `rex.db` and its claim in the folder it starts in,
