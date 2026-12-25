@@ -31073,7 +31073,16 @@ mod queue_source_credential_tests {
 
     #[test]
     fn a_start_drops_the_credential_an_older_build_kept_in_a_queue_source() {
-        let (dir, options) = work("queue-source-legacy");
+        drops_an_older_build_s_credential("queue-source-legacy", false);
+    }
+
+    #[test]
+    fn a_start_with_the_file_being_read_drops_the_credential_after() {
+        drops_an_older_build_s_credential("queue-source-legacy-read", true);
+    }
+
+    fn drops_an_older_build_s_credential(name: &str, read: bool) {
+        let (dir, options) = work(name);
         let mut runtime = Runtime::load(options.clone()).expect("a start");
         let carrying = carrying();
         let mut expected = Vec::new();
@@ -31105,11 +31114,13 @@ mod queue_source_credential_tests {
         drop(connection);
         assert!(!files_with_marker(&dir).is_empty(), "the seeded state holds the marker");
         // A reader open over the start: the start leaves its checkpoint to the running server.
-        let reader = rusqlite::Connection::open(dir.join("rex.db")).unwrap();
-        reader.execute_batch("BEGIN; SELECT count(*) FROM row").unwrap();
+        let reader = read.then(|| rusqlite::Connection::open(dir.join("rex.db")).unwrap());
+        if let Some(reader) = &reader {
+            reader.execute_batch("BEGIN; SELECT count(*) FROM row").unwrap();
+        }
         let restored = Runtime::load(options.clone()).expect("a start over an older build's state");
         assert_restored(&restored, &expected);
-        assert!(restored.credential_checkpoint_pending, "the reader holds the old frames");
+        assert!(!read || restored.credential_checkpoint_pending, "the reader holds the old frames");
         drop(reader);
         drop(restored);
         // What the saver's thread does every five seconds until it is done.
