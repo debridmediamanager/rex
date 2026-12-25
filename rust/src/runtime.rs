@@ -26572,7 +26572,12 @@ fn parse_query(query: &str) -> Vec<(String, String)> {
                 key = k;
                 val = v;
             }
-            (percent_decode(key), percent_decode(val))
+            let key = percent_decode(key);
+            // A client profile's directives are joined by `+`. The Plex Cast receiver leaves it
+            // unencoded, and a PMS reads it there as the join it is: `+` and `%2B` both separate
+            // them, `%20` does not (`tests/fixtures/decisions/spaced_extra_s1436.json`, rex#21).
+            let val = if key == "X-Plex-Client-Profile-Extra" { percent_decode(&val.replace('+', "%2B")) } else { percent_decode(val) };
+            (key, val)
         })
         .collect()
 }

@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""A cast's receiver plays a source's HLS item (mrapierre, rex#21).
+
+The receiving device is the client in a cast. Three things it met on a live 165-channel library:
+
+    extra    the Plex Cast receiver joins its `X-Plex-Client-Profile-Extra` directives with `+`,
+             and leaves it unencoded in its query. rex decoded it to a space and read only the first
+             directive, so the target the receiver named was never there. A real PMS reads them all
+             (`spaced_extra_s1436.json`); the Extra is a refused cast's own.
+    default  a profile naming no streaming target (Generic, Universal TV), with no Extra, was
+             refused every HLS item: "No conversion profile found for protocol http."
+    stamps   an MPEG-TS source whose first P-frame after each keyframe carries no PTS or DTS.
+             Matroska takes no packet without a time, so FFmpeg died on it.
+
+    python3 tests/test_cast_live_hls.py      # REX_TRANSCODER=/path/to/ffmpeg optional
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.parse
+
+import test_http_mkv as hm
+import test_native_transcode as nt
+from test_native_transcode import FFMPEG, FFPROBE, MEDIA, check, get, start_server
+
+# What the receiver (product "Plex Cast", platform "Chromecast", 5.0.0) sent, by mrapierre's
+# capture of a refused cast: the first 1500 of its 2,759 characters, cut at the last whole directive.
+CHROMECAST_EXTRA = json.load(open(os.path.join(nt.ROOT, "tests/fixtures/decisions/chromecast_cast_extra.json")))["extra"]
+
+
+def strip_stamps(path):
+    """Take the PTS and DTS out of the first video PES after each keyframe's, in place, as the
+    source leaves them out: the header keeps its length, its flags say none, stuffing fills it."""
+    data = bytearray(open(path, "rb").read())
+    after_key, stripped = False, 0
+    for at in range(0, len(data) - 187, 188):
+        if not data[at + 1] & 0x40:
+            continue
+        control, start = data[at + 3] >> 4 & 3, at + 4
+        random_access = False
+        if control & 2:
+            random_access = data[start] > 0 and bool(data[start + 1] & 0x40)
+            start += 1 + data[start]
+        if data[start:start + 3] != b"\0\0\1" or data[start + 3] & 0xF0 != 0xE0:
+            continue
+        if random_access:
+            after_key = True
+        elif after_key:
+            after_key = False
+            data[start + 7] &= 0x3F
+            length = data[start + 8]
+            data[start + 9:start + 9 + length] = b"\xff" * length
+            stripped += 1
+    open(path, "wb").write(data)
+    return stripped
+
+
+def packets(path):
+    out = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts,dts",
+                          "-of", "csv=p=0", path], capture_output=True, text=True).stdout.split()
+    return [line.rstrip(",").split(",") for line in out]
+
+
+def answer(port, name, protocol, key, session, raw=None, **extra):
+    """The decision for a request with no Extra, or with `raw`'s bytes as it."""
+    query = [pair for pair in hm.profile_query(name, protocol, key, session, **extra) if pair[0] != "X-Plex-Client-Profile-Extra"]
+    path = "/video/:/transcode/universal/decision?" + urllib.parse.urlencode(query)
+    status, _, body = get(port, path + ("&X-Plex-Client-Profile-Extra=" + raw if raw else ""))
+    container = json.loads(body)["MediaContainer"] if status == 200 else {"status": status}
+    media = container.get("Metadata", [{}])[0].get("Media", [{}])[0]
+    return container.get("generalDecisionCode"), media, container.get("transcodeDecisionText") or container.get("generalDecisionText")
+
+
+def run(scratch):
+    h264 = ["-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-pix_fmt", "yuv420p"]
+    # I P B B B P, the order the measured sources use: a frame's place cannot be read off its neighbours.
+    ipbbb = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+             "-x264-params", "keyint=48:min-keyint=48:scenecut=0:bframes=3:b-adapt=0:b-pyramid=0"]
+    aac = ["-c:a", "aac", "-ac", "2"]
+    plain = hm.live_row("101", "cast-plain", hm.make_channel(scratch, "cast-plain", h264, aac, seconds=120))
+    gaps = hm.live_row("102", "cast-gaps", hm.make_channel(scratch, "cast-gaps", ipbbb, aac, seconds=120))
+    stripped = sum(strip_stamps(MEDIA[name]) for name in hm.CHANNELS["cast-gaps.m3u8"]["segments"])
+    joined = os.path.join(scratch, "joined.ts")
+    with open(joined, "wb") as out:
+        for name in hm.CHANNELS["cast-gaps.m3u8"]["segments"][:5]:
+            out.write(open(MEDIA[name], "rb").read())
+    check("the fixture channel leaves out timestamps", stripped > 40 and any("N/A" in p for p in packets(joined)), "%d frames" % stripped)
+    MEDIA["file.mkv"] = os.path.join(scratch, "file.mkv")
+    nt.make_clip(MEDIA["file.mkv"], h264, aac, hm.DURATION)
+    film = hm.file_row("201", "file.mkv", nt.probe(MEDIA["file.mkv"])["streams"])
+
+    catalog = os.path.join(scratch, "catalog.json")
+    json.dump({"machineIdentifier": "0000000000000000000000000000000000000021", "friendlyName": "rex-cast-live",
+               "sections": [{"key": "1", "type": "movie", "title": "Clips", "uuid": "0" * 38 + "21"}],
+               "items": [plain, gaps, film]}, open(catalog, "w"))
+    source_port = nt.free_port()
+    httpd = hm.Quiet(("127.0.0.1", source_port), hm.Source)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port, process, log = start_server(catalog, source_port, True, scratch)
+    try:
+        cases(port, scratch, log)
+    finally:
+        process.terminate()
+        process.wait()
+        httpd.shutdown()
+    failed = [label for label, ok in nt.results if not ok]
+    print("\n%d/%d passed" % (len(nt.results) - len(failed), len(nt.results)))
+    if failed:
+        with open(log, encoding="utf-8", errors="replace") as handle:
+            print("rex log (last 60 lines):\n" + "".join(handle.readlines()[-60:]))
+    return 1 if failed else 0
+
+
+def cases(port, scratch, log):
+    print("the receiver's own Extra")
+    directives = [urllib.parse.quote(directive, safe="") for directive in CHROMECAST_EXTRA.split("+")]
+    code, media, text = answer(port, "Generic", "http", "101", "extra-live", raw="+".join(directives))
+    check("the receiver's Extra converts a live channel to its Matroska", code == 1001 and media.get("container") == "mkv", "%s %s %s" % (code, media.get("container"), text))
+    recorded = json.load(open(os.path.join(nt.ROOT, "tests/fixtures/decisions/spaced_extra_s1436.json")))["rows"]
+    joins = {"plus": "+", "encoded plus": "%2B", "encoded space": "%20"}
+    for row in recorded:
+        label = row["joined_by"]
+        raw = joins[label].join(directives) if label in joins else directives[0]
+        code, media, text = answer(port, "Generic", "http", "201", "extra-" + label.replace(" ", "-"), raw=raw, maxVideoBitrate="1000", videoResolution="640x360")
+        check("a file, %s: decided as the reference" % label, (code, media.get("container")) == (row["generalDecisionCode"], row["Media"]["container"]),
+              "%s %s, the reference %s %s" % (code, media.get("container"), row["generalDecisionCode"], row["Media"]["container"]))
+
+    print("a profile that names no streaming target")
+    for name in ("Generic", "Universal TV"):
+        for protocol in ("http", "hls", "*"):
+            session = "none-%s-%s" % (name.split()[0], "any" if protocol == "*" else protocol)
+            code, media, text = answer(port, name, protocol, "101", session)
+            check("%s asking %s converts a live channel over HLS" % (name, protocol), code == 1001 and media.get("protocol") == "hls", "%s %s %s" % (code, media.get("protocol"), text))
+        code, media, text = answer(port, name, "http", "201", "none-file-%s" % name.split()[0], maxVideoBitrate="1000", videoResolution="640x360")
+        check("%s asking http for a file is refused as before" % name, code != 1001, str(code))
+    session = "none-play"
+    query = [p for p in hm.profile_query("Generic", "http", "101", session) if p[0] != "X-Plex-Client-Profile-Extra"]
+    hm.decide(port, query)
+    ok, path = hm.segment_bytes(port, "hls", query, session, scratch, session)
+    check("Generic's segment decodes", ok and hm.decodes(path), "%d bytes" % os.path.getsize(path))
+
+    print("frames without a timestamp")
+    for key, label in (("101", "every frame stamped"), ("102", "frames left unstamped")):
+        session = "stamps-%s" % key
+        query = hm.profile_query("Chromecast", "http", key, session)
+        hm.decide(port, query)
+        path = os.path.join(scratch, session + ".mkv")
+        status, _, data = hm.read_stream(port, query, 50_000_000, 25, path)
+        rows = packets(path)
+        dts = [int(row[1]) for row in rows if len(row) > 1 and row[1] != "N/A"]
+        check("%s: a cast plays on past ten seconds" % label, status == 200 and hm.last_pts(path) > 12, "%.1f s, %d frames" % (hm.last_pts(path), len(rows)))
+        check("%s: its frames come in order" % label, len(dts) > 100 and all(a < b for a, b in zip(dts, dts[1:])), "%d" % len(dts))
+        check("%s: it decodes without an error" % label, not subprocess.run([FFMPEG, "-v", "error", "-i", path, "-f", "null", "-"], capture_output=True).stderr.replace(b"\n", b""))
+        get(port, "/video/:/transcode/universal/stop", [("session", session)])
+        # rex starts a dead FFmpeg again at the live edge, which hides the failure and loses the frames between.
+        said = [line for line in open(log, encoding="utf-8", errors="replace") if session in line]
+        check("%s: one FFmpeg carries it, with no muxer error" % label,
+              sum("stream from" in line for line in said) == 1 and not any("exited" in line for line in said),
+              " ".join(line.split("INFO")[-1].strip()[:120] for line in said if "exited" in line)[:160])
+
+
+def main():
+    if not FFMPEG or not FFPROBE:
+        print("SKIP: no ffmpeg (set REX_TRANSCODER)")
+        return 0
+    scratch = tempfile.mkdtemp(prefix="rex-cast-live-test-")
+    try:
+        return run(scratch)
+    finally:
+        if os.environ.get("REX_KEEP_TMP"):
+            print("scratch kept: %s" % scratch)
+        else:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
