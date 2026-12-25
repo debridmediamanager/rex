@@ -134,8 +134,12 @@ impl Runtime {
             media["_analysis"][part] = merged;
         }
     }
+    /// The row is let go of once read: a listing of every episode asks this of each analysed one,
+    /// after the request's `trim`, and the Butler's thread of each it queues.
     fn analysis_inputs(&self, key: &str) -> Vec<(Input, String)> {
-        let Some(row) = self.catalog.get(key) else { return Vec::new() };
+        self.catalog.with_row(key, |row| self.row_analysis_inputs(key, row)).unwrap_or_default()
+    }
+    fn row_analysis_inputs(&self, key: &str, row: &Value) -> Vec<(Input, String)> {
         if row.get("deletedAt").is_some() || self.deleted.contains(key) { return Vec::new() }
         let mut result = Vec::new();
         for (media_index,media) in row.get("Media").and_then(Value::as_array).into_iter().flatten().enumerate() {

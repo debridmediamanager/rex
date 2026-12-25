@@ -574,6 +574,10 @@ impl Catalog {
             .get(rating_key)
             .and_then(|index| self.rows.get(*index))
     }
+    /// `visit` with a row read for it alone (`Rows::with_row`).
+    pub fn with_row<R>(&self, rating_key: &str, visit: impl FnOnce(&Value) -> R) -> Option<R> {
+        self.by_id.get(rating_key).map(|index| self.rows.with_row(*index, visit))
+    }
     pub fn get_mut(&mut self, rating_key: &str) -> Option<&mut Value> {
         self.generation = next_generation();
         let index = *self.by_id.get(rating_key)?;

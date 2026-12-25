@@ -133,5 +133,14 @@ fn a_row_given_up_to_a_listing_keeps_its_previews() {
     let row = runtime.catalog.get("1").unwrap().clone();
     let copied = runtime.grid_row(&row,true,true,true);
     assert_eq!(copied.pointer("/Media/0/Part/0/indexes"),Some(&json!("sd")));
+    assert_eq!(runtime.grid_row_owned(row.clone(),true,true,true).0,copied);
+    // From the state file, the row its fingerprint is checked against is not kept.
+    let path = fixture.root.join("rex.db");
+    let _ = runtime.catalog.hot();  // derived now, not by a read below
+    runtime.catalog.attach(&path,crate::rows::test_support::key_of,false);
+    crate::rows::test_support::save(&mut runtime.catalog,&mut crate::store::Cache::default(),&path,true);
+    runtime.catalog.pack_pending();
+    assert!(!runtime.catalog.hot().at(0).unwrap().in_memory());
     assert_eq!(runtime.grid_row_owned(row,true,true,true).0,copied);
+    assert!(!runtime.catalog.hot().at(0).unwrap().in_memory());
 }

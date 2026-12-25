@@ -602,6 +602,11 @@ impl<'h, 'a: 'h> Lazy<'h, 'a> {
         self.rows.get(self.hot.position).unwrap_or(&UNREAD)
     }
 
+    /// Whether the row is read without the file.
+    pub fn in_memory(&self) -> bool {
+        self.rows.in_memory(self.hot.position)
+    }
+
     /// The whole row for `visit` alone (`Rows::with_row`): `body` keeps what it reads until the
     /// request's `trim`, which a pass outside a request never reaches.
     pub fn with_body<R>(&self, visit: impl FnOnce(&Value) -> R) -> R {
@@ -703,7 +708,7 @@ impl Row for Tags<'_, '_> {
             // One list is read alone; a pass that asks for another (`tagId` asks for eleven)
             // reads the row whole, once.
             Some(at)
-                if !self.row.rows.in_memory(self.row.hot.position)
+                if !self.row.in_memory()
                     && self.read.iter().enumerate().all(|(other, cell)| other == at || cell.get().is_none()) =>
             {
                 self.read[at]
