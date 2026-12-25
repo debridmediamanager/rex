@@ -26,7 +26,7 @@ use sha1::{Digest, Sha1};
 
 use crate::{catalog::Catalog, decision, mediainfo, metadata, store, xmlout};
 use crate::catalog::RowRef;
-use crate::hotrow::{AnyRow, Field, Lazy, Row};
+use crate::hotrow::{AnyRow, Field, Lazy, Row, Tags};
 
 mod accounts;
 mod agent_extras;
@@ -4257,12 +4257,10 @@ impl Runtime {
         }
         // Cycle 59, measured on plexscratch42 and plexscratch: a server holding a
         // VIDEO playlist lists this source LAST, with one pivot.
-        if self.playlists.values().any(|playlist| {
-            self.dynamic_playlist_row(playlist)
-                .get("playlistType")
-                .and_then(Value::as_str)
-                == Some("video")
-        }) {
+        // Its stored type alone: building each playlist's row for it expanded every smart one,
+        // and this is the request clients send most (36% of the production server's GETs,
+        // 0.43 s each under the runtime lock with an "All Music" list, 2026-12-25).
+        if self.playlists.values().any(|playlist| self.playlist_type(&playlist.id) == "video") {
             directories.push(json!({
                 "id": "playlists", "key": "/playlists", "type": "playlist", "title": "Playlists",
                 "Pivot": [{"id": "playlists.video", "key": "/playlists?playlistType=video", "type": "list",
@@ -6635,6 +6633,7 @@ impl Runtime {
             return Ok(rows);
         };
         let mut output = Vec::new();
+        let pass = rows.len();
         for row in rows {
             let value_of = |field: &str, value: &dyn Row| self.filter_value(value, field);
             let resolve = |scope: &str, value: &dyn Row| -> Vec<Value> {
@@ -6704,7 +6703,14 @@ impl Runtime {
                     _ => vec![value.whole().clone()],
                 }
             };
-            match crate::filters::evaluate_with(&tree, &row, &value_of, Some(&resolve)) {
+            let tags = Tags::of(row.lazy(), pass);
+            let read: &dyn Row = match &tags {
+                Some(tags) => tags,
+                None => &row,
+            };
+            let kept = crate::filters::evaluate_with(&tree, read, &value_of, Some(&resolve));
+            drop(tags);
+            match kept {
                 Ok(true) => output.push(row),
                 Ok(false) => {}
                 Err(error) => return Err(error.status),
@@ -7256,9 +7262,15 @@ impl Runtime {
 
     fn playlist_keys(&self, playlist: &Playlist) -> Vec<String> {
         if playlist.smart {
-            self.playable_rows_for_uri(&playlist.uri)
+            // By reference: a smart list over a library copied its every row to read the keys.
+            self.uri_rows_at(&playlist.uri, None)
                 .iter()
-                .filter_map(key_of)
+                .flat_map(|row| match row.get("type").and_then(Field::as_str) {
+                    Some("show" | "season" | "artist" | "album") => key_of(row)
+                        .map(|key| self.leaves_refs(&key).iter().filter_map(|leaf| key_of(leaf)).collect())
+                        .unwrap_or_default(),
+                    _ => key_of(row).into_iter().collect::<Vec<_>>(),
+                })
                 .collect()
         } else {
             playlist.items.clone()
@@ -18047,13 +18059,9 @@ impl Runtime {
                     number(row, "parentIndex")
                 }
             };
-            rows.sort_by(|a, b| {
-                (show_title(a), parent_index(a), number(a, "index")).cmp(&(
-                    show_title(b),
-                    parent_index(b),
-                    number(b, "index"),
-                ))
-            });
+            // Each row's key once: read in the comparator, a count (`Size=0`) of 35k episodes
+            // looked up 1.1M shows and seasons (0.43 s on an M5, seconds on the production server).
+            rows.sort_by_cached_key(|row| (show_title(row), parent_index(row), number(row, "index")));
             rows
         } else {
             rows
@@ -19888,7 +19896,8 @@ impl Runtime {
                 } else {
                     // Cycle 54: `unwatched=` is a 0/1 option on `/allLeaves` too --
                     // anything else a 400 -- and at 1 it drops the watched episodes.
-                    let mut leaves = self.leaves(key);
+                    // Read in place, as `/children` reads its rows.
+                    let mut leaves = self.leaves_refs(key);
                     if let Some(value) = query.get("unwatched") {
                         if !bool_option(value) {
                             return Response::error(400, "rex: bad request");
@@ -19901,7 +19910,7 @@ impl Runtime {
                         "episode",
                         leaves
                             .into_iter()
-                            .map(|leaf| self.child_list_row(&leaf, query))
+                            .map(|leaf| self.child_list_row(leaf.body(), query))
                             .collect::<Vec<_>>(),
                     )
                 };

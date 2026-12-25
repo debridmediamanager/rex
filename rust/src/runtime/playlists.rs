@@ -20,6 +20,16 @@ impl Runtime {
         self.edits.get(id).cloned().unwrap_or_default()
     }
 
+    /// A playlist's `playlistType`, `video` for one stored without.
+    pub(super) fn playlist_type(&self, id: &str) -> String {
+        self.edits
+            .get(id)
+            .and_then(|columns| columns.get("playlistType"))
+            .map(string_value)
+            .filter(|kind| !kind.is_empty())
+            .unwrap_or_else(|| "video".to_string())
+    }
+
     /// Field set measured on a real PMS's POST /playlists response.  `content` is the
     /// single read's (`/playlists/{id}`, `/library/metadata/{id}`) and `state` the
     /// per-user block the listing and the metadata alias carry (cycle 21).
@@ -79,11 +89,7 @@ impl Runtime {
         row.insert("smart".to_string(), json!(playlist.smart));
         row.insert(
             "playlistType".to_string(),
-            json!(columns
-                .get("playlistType")
-                .map(string_value)
-                .filter(|kind| !kind.is_empty())
-                .unwrap_or_else(|| "video".to_string())),
+            json!(self.playlist_type(&playlist.id)),
         );
         row.insert("leafCount".to_string(), json!(rows.len()));
         row.insert(

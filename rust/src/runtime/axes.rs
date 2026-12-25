@@ -304,21 +304,27 @@ impl Runtime {
     /// `listing_container` with the knobs its callers use: a `viewGroup` override and
     /// the unwatched subset's `?unwatched=1` on a row with children (cycle 50).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn section_listing_response(
+    pub(super) fn section_listing_response<R: Row>(
         &self,
         section_id: &str,
         section: &Value,
-        rows: Vec<Value>,
+        rows: Vec<R>,
         query: &HashMap<String, String>,
         title2: &str,
         show_nocache: bool,
         view_group: Option<&str>,
         unwatched_keys: bool,
     ) -> Response {
-        let rows = rows
+        // The page before the projection: a page of 50 projected, and read from the file, every
+        // unplayed film of the library.
+        let (page, paged, start, total) = match page_window(rows, query) {
+            Ok(window) => window,
+            Err(status) => return Response::error(status, "rex: bad container parameter"),
+        };
+        let page = page
             .into_iter()
             .map(|row| {
-                let mut projected = guid_gate(self.section_listing_row(&row), query);
+                let mut projected = guid_gate(self.section_listing_row(row.whole()), query);
                 if unwatched_keys {
                     if let Some(key) = projected
                         .get("key")
@@ -333,10 +339,6 @@ impl Runtime {
                 projected
             })
             .collect::<Vec<_>>();
-        let (page, paged, start, total) = match page_window(rows, query) {
-            Ok(window) => window,
-            Err(status) => return Response::error(status, "rex: bad container parameter"),
-        };
         let show = section.get("type").and_then(Value::as_str) == Some("show");
         let mut fields = Map::new();
         fields.insert(
@@ -595,6 +597,11 @@ impl Runtime {
             // rows x distinct names, seconds for a show library's directors under the lock.
             let mut seen: BTreeMap<String, Value> = BTreeMap::new();
             for row in &rows {
+                let read = Tags::of(row.lazy(), rows.len());
+                let row: &dyn Row = match &read {
+                    Some(read) => read,
+                    None => row,
+                };
                 let tags = row
                     .get(element)
                     .and_then(Field::as_array)
@@ -1086,7 +1093,7 @@ impl Runtime {
         // (viewMode 65593).
         let view_group = if artist { Some("track") } else { (show && asked != own).then_some("episode") };
         let mut response = self.section_listing_response(
-            section_id, section, rows.into_iter().map(|row| row.body().clone()).collect(), query, "Unplayed", true, view_group, true,
+            section_id, section, rows, query, "Unplayed", true, view_group, true,
         );
         if artist {
             if let Ok(mut body) = serde_json::from_slice::<Value>(&response.body) {

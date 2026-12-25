@@ -345,6 +345,18 @@ impl Rows {
         }
     }
 
+    /// Whether the row at `position` is read without the file.
+    pub fn in_memory(&self, position: usize) -> bool {
+        self.held_at(position) || self.cache.borrow().rows.contains_key(&position)
+    }
+
+    /// One top-level field of the row at `position`, read from the file and kept nowhere: the
+    /// rest of the row's text is skipped, not parsed. For a field no account's view covers.
+    pub fn field(&self, position: usize, name: &str) -> Option<Value> {
+        let key = self.meta.get(position)?.stored.as_deref()?;
+        self.body(COLLECTION, key, |text| top_field(text, name))?
+    }
+
     /// The row, mutably: held from now on, and unsaved.
     pub fn get_mut(&mut self, position: usize) -> Option<&mut Value> {
         self.sync();
@@ -845,6 +857,48 @@ pub(crate) fn listed(text: &str) -> Option<Value> {
     Pruned { top: true, in_part: false, parts: false }.deserialize(&mut deserializer).ok()
 }
 
+/// The value of a JSON object's own key `name`, the reading stopped there.
+fn top_field(text: &str, name: &str) -> Option<Value> {
+    use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, MapAccess, Visitor};
+    struct Is<'n>(&'n str);
+    impl<'de> DeserializeSeed<'de> for Is<'_> {
+        type Value = bool;
+        fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<bool, D::Error> {
+            deserializer.deserialize_str(self)
+        }
+    }
+    impl Visitor<'_> for Is<'_> {
+        type Value = bool;
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a key")
+        }
+        fn visit_str<E>(self, key: &str) -> Result<bool, E> {
+            Ok(key == self.0)
+        }
+    }
+    struct Find<'n>(&'n str, &'n mut Option<Value>);
+    impl<'de> Visitor<'de> for Find<'_> {
+        type Value = ();
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a row")
+        }
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<(), M::Error> {
+            while let Some(found) = map.next_key_seed(Is(self.0))? {
+                if found {
+                    *self.1 = Some(map.next_value()?);
+                    // The way out of a map half read.
+                    return Err(M::Error::custom("found"));
+                }
+                map.next_value::<IgnoredAny>()?;
+            }
+            Ok(())
+        }
+    }
+    let mut value = None;
+    let _ = serde_json::Deserializer::from_str(text).deserialize_map(Find(name, &mut value));
+    value
+}
+
 /// How many threads read a listing's rows (`prefetch_listed`, `read_listed`): two kept ahead of
 /// the projecting thread on the production server's library, and four left the heap memory
 /// they parsed into held by their allocator arenas after the listing (`test_perf_memory`).
@@ -1104,6 +1158,21 @@ mod tests {
 
 #[cfg(test)]
 mod listed_tests {
+    #[test]
+    fn one_field_read_is_the_row_s_own() {
+        use serde_json::json;
+        let row = json!({"ratingKey": "7", "Media": [{"Genre": [{"tag": "Nested"}], "Part": [{"Stream": [1.5, null, "a\\\"}b"]}]}],
+                         "Genre": [{"id": 3, "tag": "Sci-Fi \u{e9}\\ \""}], "Label": [], "Mood": null});
+        let text = row.to_string();
+        for name in ["Genre", "Label", "Mood", "Media", "ratingKey", "Role", "tag", ""] {
+            assert_eq!(super::top_field(&text, name), row.get(name).cloned(), "{name}");
+        }
+        // A key written with an escape is that key; a body that is no object has no field.
+        assert_eq!(super::top_field(r#"{"\u0047enre": 1}"#, "Genre"), Some(json!(1)));
+        assert_eq!(super::top_field("[1]", "Genre"), None);
+        assert_eq!(super::top_field(r#"{"a": 1, "Genre"#, "Genre"), None);
+    }
+
     #[test]
     fn a_listed_row_is_the_row_less_what_every_listing_row_drops() {
         let text = r#"{"ratingKey":"7","Rating":[{"image":"x"}],"Extras":{"size":1},"Genre":[{"tag":"Drama"}],

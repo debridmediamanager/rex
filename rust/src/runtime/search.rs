@@ -556,9 +556,16 @@ impl Runtime {
     /// The `/playlists` rows in `library.playlists()` order: the SMART ones first, then
     /// `titleSort` (or the title) -- the order every later stable sort ties back to.
     pub(super) fn playlist_rows(&self) -> Vec<Value> {
+        self.playlist_rows_titled(|_| true)
+    }
+
+    /// `playlist_rows` of the playlists whose title `wanted` takes: a search built every
+    /// playlist's row, its members read, to test their titles.
+    fn playlist_rows_titled(&self, wanted: impl Fn(&str) -> bool) -> Vec<Value> {
         let mut rows = self
             .playlists
             .values()
+            .filter(|p| wanted(&p.title))
             .map(|p| self.playlist_row(p, false, true))
             .collect::<Vec<_>>();
         rows.sort_by_key(|row| {
@@ -610,16 +617,13 @@ impl Runtime {
         let mut playlist_rows = Vec::new();
         if needle.chars().count() >= 2 {
             let first = needle.split_whitespace().next().unwrap_or("").to_string();
-            for row in self.playlist_rows() {
-                let title = text_of(&row, "title").to_lowercase();
-                let hit = title
+            playlist_rows = self.playlist_rows_titled(|title| {
+                title
+                    .to_lowercase()
                     .split(|c: char| !(c.is_ascii_digit() || c.is_ascii_lowercase()))
                     .filter(|word| !word.is_empty())
-                    .any(|word| word.starts_with(first.as_str()));
-                if hit {
-                    playlist_rows.push(row);
-                }
-            }
+                    .any(|word| word.starts_with(first.as_str()))
+            });
         }
         let hot = self.catalog.hot();
         let (corpus_rows, names) = hot.corpus();

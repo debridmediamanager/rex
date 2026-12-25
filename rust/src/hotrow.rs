@@ -515,6 +515,10 @@ pub trait Row {
     /// The whole row, for what `get` cannot answer: the row as one value (a copy of it, its
     /// keys in order). A hot row alone has none and panics.
     fn whole(&self) -> &Value;
+    /// The row as one of the catalog's, when it is one: what `Tags` reads single fields of.
+    fn lazy(&self) -> Option<Lazy<'_, '_>> {
+        None
+    }
 }
 
 impl Row for Value {
@@ -569,6 +573,9 @@ impl<T: Row + ?Sized> Row for &T {
     }
     fn whole(&self) -> &Value {
         T::whole(self)
+    }
+    fn lazy(&self) -> Option<Lazy<'_, '_>> {
+        T::lazy(self)
     }
 }
 
@@ -646,6 +653,12 @@ impl Row for AnyRow<'_> {
             AnyRow::Borrowed(row) => row,
         }
     }
+    fn lazy(&self) -> Option<Lazy<'_, '_>> {
+        match self {
+            AnyRow::Ref(row) => Some(*row),
+            _ => None,
+        }
+    }
 }
 
 impl<'h, 'a: 'h> Row for Lazy<'h, 'a> {
@@ -654,6 +667,58 @@ impl<'h, 'a: 'h> Row for Lazy<'h, 'a> {
     }
     fn whole(&self) -> &Value {
         self.body()
+    }
+    fn lazy(&self) -> Option<Lazy<'_, '_>> {
+        Some(*self)
+    }
+}
+
+/// The tag lists a listing's filters and a library's tag axes read.
+const TAGS: [&str; 15] = [
+    "Collection", "Country", "Director", "Format", "Genre", "Label", "Mood", "Network", "Producer", "Role", "Similar",
+    "Style", "Subformat", "Tag", "Writer",
+];
+
+/// A catalog row for a pass that reads one or two tag lists of every row: a row only the state
+/// file has gives up the list alone (`Rows::field`). Read through `Lazy`, a genre filter or an
+/// axis parsed each film whole, its streams and cast too, and kept them all until the request
+/// ended: 3 to 4 s under the runtime lock for the production server's 5,175 films (2026-12-25).
+pub struct Tags<'h, 'a> {
+    row: Lazy<'h, 'a>,
+    read: [std::cell::OnceCell<Option<Value>>; TAGS.len()],
+}
+
+impl<'h, 'a: 'h> Tags<'h, 'a> {
+    /// `row` for a pass over `rows` of them, or `None` for one to read as it is. A pass of up to
+    /// 1,000 reads its rows whole: they fit the row cache, which then answers the next pass (the
+    /// production server's 802 shows by actor, 14 ms from the cache and 41 read by the list).
+    pub fn of(row: Option<Lazy<'h, 'a>>, rows: usize) -> Option<Self> {
+        row.filter(|_| rows > 1000).map(|row| Self { row, read: Default::default() })
+    }
+}
+
+impl Row for Tags<'_, '_> {
+    fn get(&self, name: &str) -> Option<Field<'_>> {
+        match TAGS.iter().position(|tag| *tag == name) {
+            // One list is read alone; a pass that asks for another (`tagId` asks for eleven)
+            // reads the row whole, once.
+            Some(at)
+                if !self.row.rows.in_memory(self.row.hot.position)
+                    && self.read.iter().enumerate().all(|(other, cell)| other == at || cell.get().is_none()) =>
+            {
+                self.read[at]
+                    .get_or_init(|| self.row.rows.field(self.row.hot.position, name))
+                    .as_ref()
+                    .map(Field::from)
+            }
+            _ => self.row.get(name),
+        }
+    }
+    fn whole(&self) -> &Value {
+        self.row.body()
+    }
+    fn lazy(&self) -> Option<Lazy<'_, '_>> {
+        Some(self.row)
     }
 }
 

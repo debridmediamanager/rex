@@ -1259,10 +1259,10 @@ pub(super) fn hub_refusal(query: &HashMap<String, String>) -> Option<Response> {
 /// (page, paged, start, total) for a listing, by the measured rule: a real PMS pages
 /// only when `X-Plex-Container-Start` AND `-Size` are both present; an EMPTY size is a
 /// 500 even alone; a negative value drops paging altogether.
-pub(super) fn page_window(
-    rows: Vec<Value>,
+pub(super) fn page_window<T>(
+    rows: Vec<T>,
     query: &HashMap<String, String>,
-) -> Result<(Vec<Value>, bool, usize, usize), u16> {
+) -> Result<(Vec<T>, bool, usize, usize), u16> {
     let total = rows.len();
     let Some((start, size)) = paging_values(query)? else {
         return Ok((rows, false, 0, total));

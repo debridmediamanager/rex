@@ -17233,3 +17233,36 @@ names no rate is taken for a usual one.
 HEVC is copied without it, as before. It needs `setts` with `DURATION` (FFmpeg 5.1) and `dts2pts` (6.0); Ubuntu 22.04's 4.4 has
 neither and refuses the run, so rex asks the FFmpeg it found first (`fills_timestamps`) and copies
 without the repair where it cannot.
+
+## Requests that answer little and read the whole library (2026-12-25)
+
+A runtime request holds one lock, so a slow route is every client's wait: `/identity` asked while
+another route ran waited for nearly all of it (533 of 552 ms, 664 of 742, 179 of 186). What to fix was
+picked from the production server's own log: the shapes of its 119,223 client GETs, replayed against
+a copy of its library (50,084 rows, 5,175 films) on an M5 and weighted by how often clients sent each.
+`/media/providers` was 36% of the requests and 51% of the time.
+
+| Request | Before | After | What it did |
+|---|---|---|---|
+| `/media/providers` | 29 ms | 0.5 ms | built each playlist's row, a smart "All Music" list's members copied, to read whether one is a video list |
+| `/hubs/search` | 132 ms | 75 ms | built the same rows to test their titles |
+| a page or the count of `type=4`, no `sort` | 433-515 ms | 30-106 ms | looked up the show and season of both sides of every comparison |
+| `/library/sections/1/unwatched`, a page | 621 ms | 5 ms | read and projected every unplayed film, then took the page |
+| `genre=` with `unwatched=1&audienceRating>=` | 417 ms | 92 ms | parsed every film whole to read its genres |
+| `/library/sections/1/genre` | 448 ms | 75 ms | the same |
+| `/library/sections/1/actor` | 517 ms | 205 ms | the same, for its cast |
+
+The weighted total fell from 2,360 s to 979. What is left is mostly unpaged listings of every film (13 MB) or
+every episode (122 MB), read and projected in parallel already. The JSON and XML of 527 requests were
+compared before and after: 24 differ, the same 24 that differ between two runs of the unfixed server
+(hubs that pick at random, tokens, statistics).
+
+A genre filter or tag axis of more than 1,000 rows now reads that one list from a row's text and
+skips the rest (`rows::top_field`, `hotrow::Tags`). A smaller pass still reads its rows whole, since they
+fit the row cache: the 802 shows by actor took 14 ms from it and 41 read by the list.
+
+Found on the way: a listing of 64 rows or more read from the state file lost each analysed Part's
+`indexes="sd"`, which the same rows answered from memory, because `grid_original` kept no `_analysis`.
+
+`tests/test_perf_whole_library_passes.py` fails six checks on the unfixed server. The library in it
+is synthetic: the production server's cannot be checked in.
