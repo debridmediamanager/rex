@@ -319,7 +319,14 @@ impl Runtime {
     }
     pub(super) fn project_analysis(&self, row: &Value, projected: &mut Value, markers: bool) {
         let Some(key) = key_of(row) else { return };
-        let inputs = self.analysis_inputs(&key);
+        // Checking a record against its file reads the row whole. A listing asks it only of a row
+        // with something made to show: asked of every analysed film, a listing of 3,906 took
+        // 780 ms for 160 (2026-12-25).
+        let shows = |record: &Value| record.get("bif").is_some_and(|made| self.analysis_jobs.known(made))
+            || (projected.get("Chapter").is_some() && record["chapters"].as_object().is_some_and(|made| !made.is_empty()));
+        let needed = markers || row["Media"].as_array().into_iter().flatten()
+            .filter_map(|media| media.get("_analysis").and_then(Value::as_object)).flat_map(|records| records.values()).any(shows);
+        let inputs = if needed { self.analysis_inputs(&key) } else { Vec::new() };
         let primary = row.pointer("/Media/0/Part/0/id").map(string_value);
         if let Some(o) = projected.as_object_mut() { o.remove("Marker"); }
         for chapter in projected.get_mut("Chapter").and_then(Value::as_array_mut).into_iter().flatten() { if let Some(o) = chapter.as_object_mut() { o.remove("thumb"); } }
