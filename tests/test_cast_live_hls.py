@@ -159,7 +159,10 @@ def cases(port, scratch, log):
         dts = [int(row[1]) for row in rows if len(row) > 1 and row[1] != "N/A"]
         check("%s: a cast plays on past ten seconds" % label, status == 200 and hm.last_pts(path) > 12, "%.1f s, %d frames" % (hm.last_pts(path), len(rows)))
         check("%s: its frames come in order" % label, len(dts) > 100 and all(a < b for a, b in zip(dts, dts[1:])), "%d" % len(dts))
-        check("%s: it decodes without an error" % label, not subprocess.run([FFMPEG, "-v", "error", "-i", path, "-f", "null", "-"], capture_output=True).stderr.replace(b"\n", b""))
+        # The read stops at a time, so the file may be cut inside a block: FFmpeg says so and nothing else.
+        said = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-f", "null", "-"], capture_output=True).stderr.decode(errors="replace")
+        wrong = [line for line in said.splitlines() if line.strip() and not line.endswith("File ended prematurely")]
+        check("%s: it decodes without an error" % label, not wrong, " ".join(wrong)[:300])
         get(port, "/video/:/transcode/universal/stop", [("session", session)])
         # An FFmpeg that dies before its first byte is replaced by one converting the video, which hides it.
         said = [line for line in open(log, encoding="utf-8", errors="replace") if session in line]
