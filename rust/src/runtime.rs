@@ -17837,22 +17837,25 @@ impl Runtime {
                 // list edits both.
                 return Response::empty(200);
             }
-            let mut candidates = self.choose_rows(Some(section_key), Some(type_number));
-            for (field, value) in query {
-                if let Some(base) = field.strip_suffix('=') {
-                    candidates.retain(|row| {
-                        row.get(base)
-                            .map(string_value)
-                            .is_some_and(|actual| actual == *value)
-                    });
-                }
-            }
             let mut keys = if selected.is_empty() {
+                let mut candidates = self.choose_rows(Some(section_key), Some(type_number));
+                for (field, value) in query {
+                    if let Some(base) = field.strip_suffix('=') {
+                        candidates.retain(|row| {
+                            row.get(base)
+                                .map(string_value)
+                                .is_some_and(|actual| actual == *value)
+                        });
+                    }
+                }
                 candidates
                     .into_iter()
                     .filter_map(|row| key_of(&row))
                     .collect::<Vec<_>>()
             } else {
+                // The rows named are the only ones read: listing the section's first read every
+                // episode of the library to rename one, and the production server answered
+                // nobody for five minutes (37,147 rows, 2026-12-25).
                 selected.split(',').map(str::to_string).collect::<Vec<_>>()
             };
             keys.retain(|key| {
