@@ -136,7 +136,7 @@ def cases(port, scratch, log):
             code, media, text = answer(port, name, protocol, "101", session)
             check("%s asking %s converts a live channel over HLS" % (name, protocol), code == 1001 and media.get("protocol") == "hls", "%s %s %s" % (code, media.get("protocol"), text))
         code, media, text = answer(port, name, "http", "201", "none-file-%s" % name.split()[0], maxVideoBitrate="1000", videoResolution="640x360")
-        check("%s asking http for a file is refused as before" % name, code != 1001, str(code))
+        check("%s asking http for a file is refused as before" % name, code == 2000 and "No conversion profile" in text, "%s %s" % (code, text))
     session = "none-play"
     query = [p for p in hm.profile_query("Generic", "http", "101", session) if p[0] != "X-Plex-Client-Profile-Extra"]
     hm.decide(port, query)
@@ -156,7 +156,7 @@ def cases(port, scratch, log):
         check("%s: its frames come in order" % label, len(dts) > 100 and all(a < b for a, b in zip(dts, dts[1:])), "%d" % len(dts))
         check("%s: it decodes without an error" % label, not subprocess.run([FFMPEG, "-v", "error", "-i", path, "-f", "null", "-"], capture_output=True).stderr.replace(b"\n", b""))
         get(port, "/video/:/transcode/universal/stop", [("session", session)])
-        # rex starts a dead FFmpeg again at the live edge, which hides the failure and loses the frames between.
+        # An FFmpeg that dies before its first byte is replaced by one converting the video, which hides it.
         said = [line for line in open(log, encoding="utf-8", errors="replace") if session in line]
         check("%s: one FFmpeg carries it, with no muxer error" % label,
               sum("stream from" in line for line in said) == 1 and not any("exited" in line for line in said),

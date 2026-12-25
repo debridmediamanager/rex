@@ -17212,10 +17212,15 @@ same where it parses the query. A second decision of one session is answered fro
 probe gives each request a session of its own.
 
 Two things here are rex's own and have no PMS measurement, since a PMS has no library item that is
-an HLS playlist. A profile that names no streaming target (Generic, Universal TV) converts such an
+an HLS playlist. A profile with no streaming video target (Generic, Universal TV) converts such an
 item over HLS; a file it still refuses, as PMS does. And a copied video in the Matroska stream gets
-the timestamps its source left out: YouTube's MPEG-TS has the first P-frame after each keyframe with
-neither pts nor dts, Matroska refuses it ("Can't write packet with unknown timestamp"), FFmpeg exits
-and rex starts another at the live edge. `tests/test_cast_live_hls.py` clears those timestamps from
-a generated I-P-B-B-B channel: before, FFmpeg exited and the stream had decode errors; with the
-repair one FFmpeg carries all 30 s and 720 frames.
+the timestamps its source left out. YouTube's MPEG-TS has the first P-frame after each keyframe with
+neither pts nor dts (mrapierre, rex-fun), Matroska refuses it ("Can't write packet with unknown
+timestamp") and FFmpeg exits: before the first byte rex converts the whole video instead of copying
+it, later the cast ends. `tests/test_cast_live_hls.py` clears those timestamps from a generated
+I-P-B-B-B channel: unrepaired it fell back to converting, repaired one FFmpeg copies it throughout.
+
+The repair is FFmpeg's `setts`, whose `NOPTS` came with 5.0 and `DURATION` with 5.1; Ubuntu 22.04's
+4.4 refuses the run, so rex asks the FFmpeg it found first (`fills_timestamps`) and copies without
+the repair where it cannot. A missing pts is five frames past its dts where the source reorders
+frames, and the dts itself where it does not: five frames there put 0, 200, 80 ms (FFmpeg 9.1).

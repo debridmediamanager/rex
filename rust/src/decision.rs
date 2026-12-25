@@ -706,13 +706,19 @@ fn dolby_vision_profile(media: &Value) -> Option<&Value> {
 /// The protocols a profile declares on its conversion targets, in declaration order
 /// (the same targets `conversion` walks: `VideoProfile`, not `static`).
 fn declared_protocols(profile: &Profile) -> Vec<&str> {
+    streaming_targets(profile)
+        .into_iter()
+        .filter_map(|target| text(target.get("protocol")))
+        .collect()
+}
+
+fn streaming_targets(profile: &Profile) -> Vec<&Map<String, Value>> {
     entries(profile, "targets")
         .into_iter()
         .filter(|target| {
             text(target.get("tag")) == Some("VideoProfile")
                 && text(target.get("context")) != Some("static")
         })
-        .filter_map(|target| text(target.get("protocol")))
         .collect()
 }
 
@@ -767,12 +773,13 @@ pub const DEFAULT_HLS_EXTRA: &str = "add-transcode-target(type=videoProfile&cont
 
 /// The profile a decision and its transcode plan both use: the profile with the client's
 /// `X-Plex-Client-Profile-Extra` applied. When the item is an HLS source and neither the profile
-/// nor the Extra declares a streaming target (Generic has none; Universal TV only static ones),
-/// `DEFAULT_HLS_EXTRA` stands in so the profile can convert. A TV that is
-/// cast to behaves like these profiles and otherwise refuses every item (4005, protocol http).
+/// nor the Extra has a streaming video target (Generic has none; Universal TV only static ones),
+/// `DEFAULT_HLS_EXTRA` stands in so the profile can convert. A TV that is cast to behaves like
+/// these profiles and otherwise refuses every item (4005, protocol http). A target naming no
+/// protocol (the bundled renderer profiles, PlayStation 3's) is a target: those keep theirs alone.
 pub fn effective_profile(profile: &Profile, extra: &str, media: Option<&Value>) -> Profile {
     let applied = if extra.is_empty() { profile.clone() } else { with_extra(profile, extra) };
-    if is_hls_source(media) && declared_protocols(&applied).is_empty() {
+    if is_hls_source(media) && streaming_targets(&applied).is_empty() {
         return with_extra(&applied, DEFAULT_HLS_EXTRA);
     }
     applied
@@ -851,13 +858,13 @@ pub fn conversion(profile: &Profile, protocol: &str, media: Option<&Value>) -> O
     Outcome::Neither
 }
 
+/// `profile` is the one the decision used (`effective_profile`).
 pub fn dolby_vision_blocked(
-    profiles: &Profiles,
-    name: &str,
+    profile: Option<&Profile>,
     media: Option<&Value>,
     protocol: &str,
 ) -> bool {
-    let Some(profile) = resolve(profiles, name) else {
+    let Some(profile) = profile else {
         return false;
     };
     let Some(media) = media else {
@@ -1129,7 +1136,7 @@ mod tests {
             assert_eq!(answer.text.as_deref(), reference["directPlayDecisionText"].as_str(), "{}", row["label"]);
             if !direct {
                 assert_eq!(reference["transcodeDecisionCode"].as_i64(), Some(2003), "{}", row["label"]);
-                assert!(dolby_vision_blocked(&profiles, "Samsung", Some(media), "hls"), "{}", row["label"]);
+                assert!(dolby_vision_blocked(resolve(&profiles, "Samsung"), Some(media), "hls"), "{}", row["label"]);
             }
             checked += 1;
         }
@@ -1393,9 +1400,24 @@ mod tests {
             let raw = resolve(&profiles, name).unwrap_or_else(|| panic!("{name} profile"));
             assert!(!declared_protocols(raw).is_empty(), "{name}");
             assert_eq!(effective_profile(raw, "", Some(&hls_media)), *raw, "{name}");
-            let protocol = effective_protocol(Some(raw), "http", Some(&hls_media));
-            assert_eq!(protocol, effective_protocol(Some(&raw.clone()), "http", Some(&hls_media)), "{name}");
         }
+        // nor a profile whose streaming targets name no protocol: the bundled renderers' do.
+        let unnamed: Vec<&String> = profiles.keys().filter(|name| {
+            resolve(&profiles, name).is_some_and(|raw| declared_protocols(raw).is_empty() && !streaming_targets(raw).is_empty())
+        }).collect();
+        assert!(!unnamed.is_empty());
+        for name in unnamed {
+            let raw = resolve(&profiles, name).unwrap();
+            assert_eq!(effective_profile(raw, "", Some(&hls_media)), *raw, "{name}");
+        }
+        for (name, expected) in [("Chromecast", "http"), ("Android", "hls"), ("tvOS", "hls"), ("Samsung", "hls")] {
+            assert_eq!(effective_protocol(resolve(&profiles, name), "http", Some(&hls_media)), expected, "{name}");
+        }
+        // A Dolby Vision profile 5 channel is refused for that, not for want of a profile.
+        let dovi = serde_json::json!({"videoCodec": "hevc", "Part": [{"container": "hls", "Stream": [{"streamType": 1, "codec": "hevc", "DOVIPresent": true, "DOVIProfile": 5}]}]});
+        let generic = resolve(&profiles, "Generic").expect("Generic");
+        assert!(!dolby_vision_blocked(Some(generic), Some(&dovi), "hls"));
+        assert!(dolby_vision_blocked(Some(&effective_profile(generic, "", Some(&dovi))), Some(&dovi), "hls"));
         let roku = resolve(&profiles, "Roku").expect("Roku");
         assert_eq!(effective_protocol(Some(roku), "http", Some(&hls_media)), "http");
     }

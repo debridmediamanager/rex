@@ -164,6 +164,9 @@ pub(crate) struct Hardware {
     /// segments at once rather than in real time from the first (`playout.rs`).
     pub readrate: bool,
     pub readrate_burst: bool,
+    /// `setts` takes `MISSING_TIMESTAMPS`: its `NOPTS` is FFmpeg 5.0's and its `DURATION` 5.1's, and
+    /// one that lacks either (Ubuntu 22.04's 4.4) refuses the whole run.
+    pub fills_timestamps: bool,
     pub filters: HashSet<String>,
     /// The GPU's own name, where its API tells it (NVENC's device list: `nvenc_gpu_name`).
     pub name: Option<String>,
@@ -171,7 +174,7 @@ pub(crate) struct Hardware {
 
 impl Hardware {
     fn software() -> Self {
-        Self { accel: Accel::None, decode: HashSet::new(), encode: false, tonemapx: false, opencl_tonemap: false, bounded_http: false, alpha_subtitles: false, hls_lenient: false, hls_fmp4: false, readrate: false, readrate_burst: false, filters: HashSet::new(), name: None }
+        Self { accel: Accel::None, decode: HashSet::new(), encode: false, tonemapx: false, opencl_tonemap: false, bounded_http: false, alpha_subtitles: false, hls_lenient: false, hls_fmp4: false, readrate: false, readrate_burst: false, fills_timestamps: false, filters: HashSet::new(), name: None }
     }
 
     /// `HardwareDevicePath`'s option for the device the probe found, listed after `:Auto` as the
@@ -1169,8 +1172,9 @@ pub(crate) fn ffmpeg_run_args(plan: &Plan, path: Path, hardware: &Hardware, star
             // with every timestamp passes through unchanged. A missing dts follows the packet
             // before it; a missing pts is that dts plus the source's reorder delay, five frames
             // for the I P B B B P shape these sources use (exact on two of three measured; the
-            // third gets a duplicate pts per GOP, which Matroska takes and decoders play).
-            if http && plan.matroska {
+            // third gets a duplicate pts per GOP, which Matroska takes and decoders play), and none
+            // where the packet before it had none (a source without B-frames).
+            if http && plan.matroska && hardware.fills_timestamps {
                 push(&mut args, &["-bsf:v", MISSING_TIMESTAMPS]);
             }
         }
@@ -1368,8 +1372,9 @@ pub(crate) fn soft_subtitle_file(run: u64) -> String {
 /// packet that has them alone (`ffmpeg_args`). The fill follows `PREV_OUTDTS`, the dts the
 /// previous packet LEFT with: `PREV_INDTS` is the dts it ARRIVED with, which for the second of
 /// two packets in a row with none is still missing (measured, FFmpeg 8.1: the run froze on one
-/// dts).
-const MISSING_TIMESTAMPS: &str = r"setts=dts=if(eq(DTS\,NOPTS)\,PREV_OUTDTS+DURATION\,DTS):pts=if(eq(PTS\,NOPTS)\,PREV_OUTDTS+5*DURATION\,PTS)";
+/// dts). A stream's first packet has nothing to follow and stays as it came: arithmetic on the
+/// missing time put it 16 s in (measured, FFmpeg 9.1).
+const MISSING_TIMESTAMPS: &str = r"setts=dts=if(eq(DTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+DURATION\,DTS):pts=if(eq(PTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+if(eq(PREV_OUTPTS\,PREV_OUTDTS)\,1\,5)*DURATION\,PTS)";
 
 fn audio_filter(plan: &Plan) -> String {
     let mut filters = Vec::new();
@@ -2369,7 +2374,7 @@ impl Transcoder {
         thread::spawn(move || {
             let found = probing.probe();
             info!(
-                "transcoder: {} ({}), hardware {} encode={} tonemapx={} opencl_tonemap={} bounded_http={} alpha_subtitles={} hls_lenient={} hls_fmp4={} decode=[{}]",
+                "transcoder: {} ({}), hardware {} encode={} tonemapx={} opencl_tonemap={} bounded_http={} alpha_subtitles={} hls_lenient={} hls_fmp4={} fills_timestamps={} decode=[{}]",
                 probing.ffmpeg.display(),
                 probing.root.display(),
                 found.accel.name(),
@@ -2380,6 +2385,7 @@ impl Transcoder {
                 found.alpha_subtitles,
                 found.hls_lenient,
                 found.hls_fmp4,
+                found.fills_timestamps,
                 {
                     let mut names = found.decode.iter().cloned().collect::<Vec<_>>();
                     names.sort();
@@ -2492,6 +2498,7 @@ impl Transcoder {
         let options = options.map(|output| String::from_utf8_lossy(&output.stdout).to_string()).unwrap_or_default();
         found.readrate = options.contains("-readrate ");
         found.readrate_burst = options.contains("-readrate_initial_burst");
+        found.fills_timestamps = self.quiet(&["-v", "error", "-f", "lavfi", "-i", "sine=duration=0.1", "-c:a", "pcm_s16le", "-bsf:a", MISSING_TIMESTAMPS, "-f", "null", "-"].map(str::to_string));
         found.bounded_http = cfg!(windows) && {
             let help = Command::new(&self.ffmpeg).args(["-hide_banner", "-h", "protocol=http"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
             help.is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("-request_size"))
@@ -5264,7 +5271,8 @@ mod tests {
         let mut stream = plan(true, 600_000);
         stream.protocol = Protocol::Http;
         stream.matroska = true;
-        let args = ffmpeg_args(&stream, Path::Software, &Hardware::software(), 0, std::path::Path::new("/tmp/s"));
+        let able = Hardware { fills_timestamps: true, ..Hardware::software() };
+        let args = ffmpeg_args(&stream, Path::Software, &able, 0, std::path::Path::new("/tmp/s"));
         let at = args.iter().position(|arg| arg == "-bsf:v").expect("a copied video in a Matroska stream is re-timed");
         // FFmpeg's own escape for a comma inside a filter expression is one backslash.
         assert_eq!(args[at + 1], MISSING_TIMESTAMPS);
@@ -5274,12 +5282,15 @@ mod tests {
         let mut converted = plan(false, 600_000);
         converted.protocol = Protocol::Http;
         converted.matroska = true;
-        let args = ffmpeg_args(&converted, Path::Software, &Hardware::software(), 0, std::path::Path::new("/tmp/s"));
+        let args = ffmpeg_args(&converted, Path::Software, &able, 0, std::path::Path::new("/tmp/s"));
         assert!(!args.iter().any(|arg| arg == "-bsf:v"), "{args:?}");
         // And only the Matroska stream: the HLS and DASH muxers take what they are given.
         let mut hls = plan(true, 600_000);
         hls.matroska = false;
-        let args = ffmpeg_args(&hls, Path::Software, &Hardware::software(), 0, std::path::Path::new("/tmp/s"));
+        let args = ffmpeg_args(&hls, Path::Software, &able, 0, std::path::Path::new("/tmp/s"));
+        assert!(!args.iter().any(|arg| arg == "-bsf:v"), "{args:?}");
+        // Nor for an FFmpeg whose `setts` cannot read it: that would refuse every copied stream.
+        let args = ffmpeg_args(&stream, Path::Software, &Hardware::software(), 0, std::path::Path::new("/tmp/s"));
         assert!(!args.iter().any(|arg| arg == "-bsf:v"), "{args:?}");
     }
 
@@ -6245,9 +6256,10 @@ mod tests {
         let dts: Vec<i64> = packets.iter().map(|packet| packet.0).collect();
         // Every packet in the run follows the one before it by a frame, none repeats it.
         assert_eq!(dts, (0..12).map(|n| n * 48_000).collect::<Vec<i64>>(), "{packets:?}");
-        // Packets that already had times are left as they were (0..=3 and 8..).
-        for n in (0..4).chain(8..12) {
-            assert_eq!(packets[n], (n as i64 * 48_000, n as i64 * 48_000), "packet {n}: {packets:?}");
+        // Nothing is reordered here, so every pts is its dts, repaired or not (rex's own: a fixed
+        // five frames on put 0, 200, 80 ms in a stream without B-frames).
+        for (n, packet) in packets.iter().enumerate() {
+            assert_eq!(*packet, (n as i64 * 48_000, n as i64 * 48_000), "packet {n}: {packets:?}");
         }
     }
 

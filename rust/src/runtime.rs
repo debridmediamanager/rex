@@ -12113,8 +12113,7 @@ impl Runtime {
                 json!("Neither direct play nor conversion is available."),
             );
             let blocked = decision::dolby_vision_blocked(
-                &self.decision_profiles,
-                &profile_name,
+                effective_profile.as_ref(),
                 Some(&selected_for_engine),
                 protocol,
             );
