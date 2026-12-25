@@ -29082,7 +29082,10 @@ fn grid_take(value: Value, skip: impl Fn(&str) -> bool) -> Value {
 
 /// What a light row's projection reads of the row itself, for `grid_row_owned`: its private
 /// fields, its key, type, guids and chapters, and a Media entry for each of its Media (the
-/// first with its `_chapters`), which `listing_row` counts.
+/// first with its `_chapters`), which `listing_row` counts. A Media analysed keeps its
+/// `_analysis`, which `project_analysis` reads: without it a listing of 64 rows or more from
+/// the state file lost each Part's `indexes`, which the same rows answer from memory
+/// (2026-12-25).
 fn grid_original(row: &Value) -> Value {
     let Some(object) = row.as_object() else {
         return Value::Null;
@@ -29097,9 +29100,15 @@ fn grid_original(row: &Value) -> Value {
         let entries = media
             .iter()
             .enumerate()
-            .map(|(index, media)| match media.get("_chapters").filter(|_| index == 0) {
-                Some(chapters) => json!({"_chapters": chapters}),
-                None => json!({}),
+            .map(|(index, media)| {
+                let mut entry = match media.get("_chapters").filter(|_| index == 0) {
+                    Some(chapters) => json!({"_chapters": chapters}),
+                    None => json!({}),
+                };
+                if let Some(records) = media.get("_analysis") {
+                    entry["_analysis"] = records.clone();
+                }
+                entry
             })
             .collect();
         original.insert("Media".to_string(), Value::Array(entries));

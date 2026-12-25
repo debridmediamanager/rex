@@ -106,3 +106,32 @@ fn source_invalidation_resolves_legacy_mount_and_preserves_other_provider_versio
     runtime.invalidate_source_analysis("second");
     assert!(runtime.catalog.get("1").unwrap().pointer("/Media/1/_analysis/22").is_none());
 }
+
+/// A listing of 64 rows or more gives its rows up (`grid_row_owned`), one of fewer copies them
+/// (`grid_row`): an analysed film's Part keeps its `indexes` in both.
+#[test]
+fn a_row_given_up_to_a_listing_keeps_its_previews() {
+    let fixture = Jobs::new(None);
+    std::fs::create_dir_all(&fixture.root).unwrap();
+    let catalog = fixture.root.join("catalog.json");
+    std::fs::write(&catalog,serde_json::to_vec(&json!({
+        "sections":[{"key":"1","type":"movie","title":"Previews"}],
+        "items":[{"ratingKey":"1","type":"movie","librarySectionID":1,"duration":20000,
+            "Chapter":[{"id":1,"index":1,"startTimeOffset":0,"endTimeOffset":20000}],
+            "Media":[{"id":1,"Part":[{"id":11,"file":"/first/one.mkv","Stream":[]}]}]}]
+    })).unwrap()).unwrap();
+    let mut runtime = Runtime::load(RuntimeOptions { catalog, state:None, assert_claimed:true, ..RuntimeOptions::default() }).unwrap();
+    runtime.sources = vec![Arc::new(source::Source::new("first","http://127.0.0.1:1/first",None,Some("/first")))];
+    let made = fixture.root.join("made");
+    std::fs::write(&made,b"made").unwrap();
+    let meta = std::fs::metadata(&made).unwrap();
+    runtime.analysis_jobs.verified.lock().unwrap().insert(made.clone(),(meta.len(),meta.modified().unwrap(),"hash".into()));
+    let artifact = json!({"path":made,"sha256":"hash"});
+    let print = runtime.analysis_inputs("1")[0].1.clone();
+    runtime.catalog.get_mut("1").unwrap()["Media"][0]["_analysis"] =
+        json!({"11":{"version":1,"fingerprint":print,"bif":artifact,"chapters":{"1":artifact}}});
+    let row = runtime.catalog.get("1").unwrap().clone();
+    let copied = runtime.grid_row(&row,true,true,true);
+    assert_eq!(copied.pointer("/Media/0/Part/0/indexes"),Some(&json!("sd")));
+    assert_eq!(runtime.grid_row_owned(row,true,true,true).0,copied);
+}
