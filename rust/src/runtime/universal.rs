@@ -210,6 +210,9 @@ pub(crate) struct VideoPlan {
     pub height: i64,
     pub bitrate: i64,
     pub frame_rate: f64,
+    /// The source names a rate under 10 frames a second, which `frame_rate` may not say: it holds
+    /// a usual one where the source's is out of range.
+    pub slow: bool,
     /// The source's `profile` and `level`, for a copied stream's DASH `codecs`.
     pub source_profile: String,
     pub source_level: i64,
@@ -1171,9 +1174,8 @@ pub(crate) fn ffmpeg_run_args(plan: &Plan, path: Path, hardware: &Hardware, star
             // (the re-encoded audio), ended every Chromecast cast ~9 s in (rex-fun, 2026-11-08;
             // items 151159, 151160, 151163). Only a packet without a time is given one, and only a
             // source's playlist is read so: a file goes past the filters.
-            // The 64 frames read ahead are two seconds of a channel, half a minute of a slide show.
-            let slow = video.frame_rate > 0.0 && video.frame_rate < 10.0;
-            if http && plan.matroska && playlist && video.source_codec == "h264" && !slow && hardware.fills_timestamps {
+            // Nor a `slow` one: the 64 frames read ahead are two seconds of a channel, half a minute of a slide show.
+            if http && plan.matroska && playlist && video.source_codec == "h264" && !video.slow && hardware.fills_timestamps {
                 push(&mut args, &["-bsf:v", MISSING_TIMESTAMPS]);
             }
         }
@@ -1373,18 +1375,20 @@ pub(crate) fn soft_subtitle_file(run: u64) -> String {
 /// too in a run of them: measured, FFmpeg 8.1). A missing pts depends on how many B-frames are
 /// shown before the frame, which only the stream itself says. `dts2pts` reads that but rewrites
 /// every pts, earlier by the stream's reorder delay, so the first `setts` keeps each packet's own
-/// pts - dts beside its duration (in ten millions; a hundred million of them marks a packet with
-/// none, past any delay on a 27 MHz clock) and the last puts it back. The marked packet takes
-/// `dts2pts`'s answer and the delay its predecessor shows. Exact on eight frame orders (FFmpeg 9.1,
-/// 2026-12-25), but for the last 64 frames of a stream that ends: `dts2pts` reads that far ahead, and
-/// a repaired frame there can come out a group late.
+/// pts - dts beside its duration (in ten millions; a hundred million of them, 18 minutes, marks a
+/// packet with none) and the last puts it back. All of it on MPEG-TS's 90 kHz clock: an fMP4 may
+/// keep a finer one, whose numbers would run into each other. The marked packet takes `dts2pts`'s
+/// answer and the delay its predecessor shows, at most 18 frames (sixteen B-frames in a pyramid).
+/// Exact on nine frame orders (FFmpeg 9.1, 2026-12-25), but for the last 64 frames of a stream that
+/// ends: `dts2pts` reads that far ahead, and a repaired frame there can come out a group late.
 const MISSING_TIMESTAMPS: &str = concat!(
+    "setts=time_base=1/90000:pts=PTS:dts=DTS,",
     r"setts=dts=if(eq(DTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+DURATION\,DTS)",
     r":duration=DURATION+10000000*if(eq(PTS\,NOPTS)\,100000000\,PTS-if(eq(DTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+DURATION\,DTS))",
     ",dts2pts,",
     r"setts=duration=mod(DURATION\,10000000)",
     r":pts=if(eq(DTS\,NOPTS)\,PTS\,if(gte(DURATION\,1000000000000000)",
-    r"\,clip(PTS+if(eq(PREV_OUTPTS\,NOPTS)\,0\,PREV_OUTPTS-PREV_INPTS)\,DTS\,DTS+17*mod(DURATION\,10000000))",
+    r"\,clip(PTS+if(eq(PREV_OUTPTS\,NOPTS)\,0\,PREV_OUTPTS-PREV_INPTS)\,DTS\,DTS+18*mod(DURATION\,10000000))",
     r"\,DTS+floor(DURATION/10000000)))",
 );
 
@@ -4413,6 +4417,7 @@ impl Runtime {
             let height = number_of(stream.get("height")).or_else(|| number_of(media.get("height"))).filter(|size| (2.0..=16384.0).contains(size)).unwrap_or(1080.0);
             let bit_depth = stream.get("bitDepth").and_then(Value::as_i64).unwrap_or(8);
             let frame_rate = number_of(stream.get("frameRate")).filter(|rate| (1.0..=240.0).contains(rate)).unwrap_or(23.976);
+            let slow = number_of(stream.get("frameRate")).is_some_and(|rate| rate > 0.0 && rate < 10.0);
             let audio_bitrate = audio_stream.and_then(|stream| stream.get("bitrate").and_then(Value::as_i64)).unwrap_or(0);
             let source_bitrate = stream
                 .get("bitrate")
@@ -4467,6 +4472,7 @@ impl Runtime {
                 height: out_height,
                 bitrate,
                 frame_rate,
+                slow,
                 source_profile: stream.get("profile").map(string_value).unwrap_or_default(),
                 source_level: stream.get("level").and_then(Value::as_i64).unwrap_or(40),
                 interlaced,
@@ -5195,6 +5201,7 @@ mod tests {
                 height: 720,
                 bitrate: 4000,
                 frame_rate: 23.976,
+                slow: false,
                 source_profile: "main".into(),
                 source_level: 120,
                 interlaced: false,
@@ -5320,7 +5327,7 @@ mod tests {
         let mut hevc = stream.clone();
         hevc.video.as_mut().unwrap().source_codec = "hevc".into();
         let mut slow = stream.clone();
-        slow.video.as_mut().unwrap().frame_rate = 2.0;
+        slow.video.as_mut().unwrap().slow = true;
         for other in [file, hevc, slow] {
             let args = ffmpeg_args(&other, Path::Software, &able, 0, std::path::Path::new("/tmp/s"));
             assert!(!args.iter().any(|arg| arg == "-bsf:v"), "{args:?}");
@@ -6274,16 +6281,21 @@ mod tests {
                 (field[0], field[1], field[2])
             }).collect()
         };
-        for order in ["bframes=0", "bframes=1:b-adapt=0", "bframes=2:b-adapt=0:b-pyramid=0", "bframes=3:b-adapt=0:b-pyramid=0", "bframes=3:b-adapt=0:b-pyramid=2"] {
+        for order in ["bframes=0", "bframes=1:b-adapt=0", "bframes=2:b-adapt=0:b-pyramid=0", "bframes=3:b-adapt=0:b-pyramid=0", "bframes=3:b-adapt=0:b-pyramid=2", "bframes=16:b-adapt=0:b-pyramid=2"] {
             let made = Command::new(&ffmpeg).args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25", "-frames:v", "96", "-c:v", "libx264",
                 "-x264-params", &format!("keyint=24:min-keyint=24:scenecut=0:{order}"), "-f", "mpegts"]).arg(&source).status().unwrap();
             assert!(made.success());
             let whole = packets("null");
             assert_eq!(whole.len(), 96, "{order}");
             assert_eq!(packets(MISSING_TIMESTAMPS), whole, "{order}: a stream with every time is left as it is");
-            // Nor on the 27 MHz clock an fMP4 playlist may keep, where a delay is millions of ticks.
-            let fine = "setts=time_base=1/27000000";
-            assert_eq!(packets(&format!("{fine},{MISSING_TIMESTAMPS}")), packets(fine), "{order} at 27 MHz");
+            // Nor on a finer clock, as an fMP4 playlist may keep, nor past a gap of four seconds.
+            for clock in ["27000000", "1000000000"] {
+                let fine = format!(r"setts=pts=PTS+gte(N\,48)*360000:dts=DTS+gte(N\,48)*360000,setts=time_base=1/{clock}:pts=PTS:dts=DTS");
+                let back = "setts=time_base=1/90000:pts=PTS:dts=DTS";
+                let kept = packets(&format!("{fine},{back}"));
+                assert!(kept.iter().any(|packet| packet.1 > packet.0) || order == "bframes=0", "{order}: frames are reordered");
+                assert_eq!(packets(&format!("{fine},{MISSING_TIMESTAMPS}")), kept, "{order} at {clock}");
+            }
             // The first packet after each keyframe, as YouTube's; then a run of three.
             for lost in [r"eq(mod(N\,24)\,1)", r"between(mod(N\,24)\,4\,6)"] {
                 let repaired = packets(&format!(r"setts=dts=if({lost}\,NOPTS\,DTS):pts=if({lost}\,NOPTS\,PTS),{MISSING_TIMESTAMPS}"));
