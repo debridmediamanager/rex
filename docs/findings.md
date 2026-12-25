@@ -17220,10 +17220,13 @@ timestamp") and FFmpeg exits: before the first byte rex converts the whole video
 it, later the cast ends. `tests/test_cast_live_hls.py` clears those timestamps from a generated
 I-P-B-B-B channel: unrepaired it fell back to converting, repaired one FFmpeg copies it throughout.
 
-The repair is FFmpeg's `setts`, whose `NOPTS` came with 5.0 and `DURATION` with 5.1; Ubuntu 22.04's
-4.4 refuses the run, so rex asks the FFmpeg it found first (`fills_timestamps`) and copies without
-the repair where it cannot. A missing pts is five frames past the previous packet's dts where that
-packet was reordered, and the packet's own dts where it was not: five frames there put 0, 200, 80 ms
-(FFmpeg 9.1). Five is right for three B-frames in a row, YouTube's shape. With one or two the filled
-frame lands late, out of order once a GOP; `setts` sees no later packet, so it cannot tell. Left
-unrepaired, those streams do not copy at all.
+How late the unstamped frame is shown depends on the B-frames that follow it, which neither its
+neighbours nor `setts` can say. A fixed five frames past the previous dts is right for YouTube's
+three; with one or two B-frames it played 15 frames of 720 out of order, where the unrepaired rex
+had converted cleanly. FFmpeg's `dts2pts` reads the order from the H.264 itself but rewrites every
+pts, so `MISSING_TIMESTAMPS` carries the stream's own times past it and takes its answer for the
+missing ones only: exact on eight frame orders and in runs of three (FFmpeg 9.1), but for a frame in
+the last group before a stream ends, at most sixteen frames late. It runs on a playlist's H.264
+alone. It needs `setts` with `DURATION` (FFmpeg 5.1) and `dts2pts` (6.0); Ubuntu 22.04's 4.4 has
+neither and refuses the run, so rex asks the FFmpeg it found first (`fills_timestamps`) and copies
+without the repair where it cannot.

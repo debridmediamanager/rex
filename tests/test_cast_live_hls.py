@@ -83,6 +83,11 @@ def run(scratch):
     aac = ["-c:a", "aac", "-ac", "2"]
     plain = hm.live_row("101", "cast-plain", hm.make_channel(scratch, "cast-plain", h264, aac, seconds=120))
     gaps = hm.live_row("102", "cast-gaps", hm.make_channel(scratch, "cast-gaps", ipbbb, aac, seconds=120))
+    # One B-frame: the same packet belongs two frames later, not four.
+    ipb = ipbbb[:-1] + [ipbbb[-1].replace("bframes=3", "bframes=1")]
+    gaps_one = hm.live_row("103", "cast-gaps-one", hm.make_channel(scratch, "cast-gaps-one", ipb, aac, seconds=120))
+    for name in hm.CHANNELS["cast-gaps-one.m3u8"]["segments"]:
+        strip_stamps(MEDIA[name])
     stripped = sum(strip_stamps(MEDIA[name]) for name in hm.CHANNELS["cast-gaps.m3u8"]["segments"])
     joined = os.path.join(scratch, "joined.ts")
     with open(joined, "wb") as out:
@@ -96,7 +101,7 @@ def run(scratch):
     catalog = os.path.join(scratch, "catalog.json")
     json.dump({"machineIdentifier": "0000000000000000000000000000000000000021", "friendlyName": "rex-cast-live",
                "sections": [{"key": "1", "type": "movie", "title": "Clips", "uuid": "0" * 38 + "21"}],
-               "items": [plain, gaps, film]}, open(catalog, "w"))
+               "items": [plain, gaps, gaps_one, film]}, open(catalog, "w"))
     source_port = nt.free_port()
     httpd = hm.Quiet(("127.0.0.1", source_port), hm.Source)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -144,7 +149,7 @@ def cases(port, scratch, log):
     check("Generic's segment decodes", ok and hm.decodes(path), "%d bytes" % os.path.getsize(path))
 
     print("frames without a timestamp")
-    for key, label in (("101", "every frame stamped"), ("102", "frames left unstamped")):
+    for key, label in (("101", "every frame stamped"), ("102", "frames left unstamped"), ("103", "left unstamped, one B-frame")):
         session = "stamps-%s" % key
         query = hm.profile_query("Chromecast", "http", key, session)
         hm.decide(port, query)

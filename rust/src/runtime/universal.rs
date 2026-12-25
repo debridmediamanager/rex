@@ -164,8 +164,8 @@ pub(crate) struct Hardware {
     /// segments at once rather than in real time from the first (`playout.rs`).
     pub readrate: bool,
     pub readrate_burst: bool,
-    /// `setts` takes `MISSING_TIMESTAMPS`: its `NOPTS` is FFmpeg 5.0's and its `DURATION` 5.1's, and
-    /// one that lacks either (Ubuntu 22.04's 4.4) refuses the whole run.
+    /// FFmpeg takes `MISSING_TIMESTAMPS`: `setts` with `NOPTS` (5.0) and `DURATION` (5.1), and
+    /// `dts2pts` (6.0). One that lacks any (Ubuntu 22.04's 4.4) refuses the whole run.
     pub fills_timestamps: bool,
     pub filters: HashSet<String>,
     /// The GPU's own name, where its API tells it (NVENC's device list: `nvenc_gpu_name`).
@@ -953,6 +953,8 @@ pub(crate) fn ffmpeg_run_args(plan: &Plan, path: Path, hardware: &Hardware, star
             }
         }
     }
+    // A source's HLS is a `.m3u8` (the feed takes no other).
+    let playlist = plan.url.split('?').next().is_some_and(|path| path.ends_with(".m3u8"));
     // The source is a remote Range-capable HTTP file: reconnect through a dropped read,
     // and keep the probe small -- the catalog already knows the streams, and every MB
     // probed is a MB waited for before the first segment.
@@ -962,8 +964,7 @@ pub(crate) fn ffmpeg_run_args(plan: &Plan, path: Path, hardware: &Hardware, star
         if hardware.bounded_http {
             push(&mut args, &["-initial_request_size", "1048576", "-request_size", "8388608"]);
         }
-        // A source's HLS is a `.m3u8` (the feed takes no other).
-        if hardware.hls_lenient && plan.url.split('?').next().is_some_and(|path| path.ends_with(".m3u8")) {
+        if hardware.hls_lenient && playlist {
             push(&mut args, &["-extension_picky", "0"]);
         }
         if let Some(auth) = &plan.auth {
@@ -1168,13 +1169,9 @@ pub(crate) fn ffmpeg_run_args(plan: &Plan, path: Path, hardware: &Hardware, star
             // no pts and no dts. A copied packet keeps that, and Matroska refuses it: "Can't write
             // packet with unknown timestamp", reported on whichever stream was being interleaved
             // (the re-encoded audio), ended every Chromecast cast ~9 s in (rex-fun, 2026-11-08;
-            // items 151159, 151160, 151163). Only a packet without a time is touched, so a source
-            // with every timestamp passes through unchanged. A missing dts follows the packet
-            // before it; a missing pts is the source's reorder delay after it, five frames
-            // for the I P B B B P shape these sources use (exact on two of three measured; the
-            // third gets a duplicate pts per GOP, which Matroska takes and decoders play), and none
-            // where the packet before it had none (a source without B-frames).
-            if http && plan.matroska && hardware.fills_timestamps {
+            // items 151159, 151160, 151163). Only a packet without a time is given one, and only a
+            // source's playlist is read so: a file goes past the filters.
+            if http && plan.matroska && playlist && video.source_codec == "h264" && hardware.fills_timestamps {
                 push(&mut args, &["-bsf:v", MISSING_TIMESTAMPS]);
             }
         }
@@ -1368,13 +1365,25 @@ pub(crate) fn soft_subtitle_file(run: u64) -> String {
     format!("subs-{run:08}.ass")
 }
 
-/// `setts` for a copied video stream: fills a packet's missing dts and pts, and leaves every
-/// packet that has them alone (`ffmpeg_args`). The fill follows `PREV_OUTDTS`, the dts the
-/// previous packet LEFT with: `PREV_INDTS` is the dts it ARRIVED with, which for the second of
-/// two packets in a row with none is still missing (measured, FFmpeg 8.1: the run froze on one
-/// dts). A stream's first packet has nothing to follow and stays as it came: arithmetic on the
-/// missing time put it 16 s in (measured, FFmpeg 9.1).
-const MISSING_TIMESTAMPS: &str = r"setts=dts=if(eq(DTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+DURATION\,DTS):pts=if(eq(PTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+if(eq(PREV_OUTPTS\,PREV_OUTDTS)\,1\,5)*DURATION\,PTS)";
+/// Bitstream filters for a copied H.264 stream: give a packet without a dts or pts its own, and
+/// leave every packet that has them as it is (`ffmpeg_args`). A missing dts is a frame past the one
+/// the previous packet LEFT with (`PREV_OUTDTS`; `PREV_INDTS`, the one it arrived with, is missing
+/// too in a run of them: measured, FFmpeg 8.1). A missing pts depends on how many B-frames are
+/// shown before the frame, which only the stream itself says. `dts2pts` reads that but rewrites
+/// every pts, earlier by the stream's reorder delay, so the first `setts` keeps each packet's own
+/// pts - dts beside its duration (in millions; a million of them marks a packet with none) and the
+/// last puts it back. The marked packet takes `dts2pts`'s answer and the delay its predecessor
+/// shows. A frame at the very end of a stream can come out late, at most sixteen frames. Exact on
+/// eight frame orders otherwise (FFmpeg 9.1, 2026-12-25).
+const MISSING_TIMESTAMPS: &str = concat!(
+    r"setts=dts=if(eq(DTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+DURATION\,DTS)",
+    r":duration=DURATION+1000000*if(eq(PTS\,NOPTS)\,1000000\,PTS-if(eq(DTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+DURATION\,DTS))",
+    ",dts2pts,",
+    r"setts=duration=mod(DURATION\,1000000)",
+    r":pts=if(eq(DTS\,NOPTS)\,PTS\,if(gte(DURATION\,1000000000000)",
+    r"\,clip(PTS+if(eq(PREV_OUTPTS\,NOPTS)\,0\,PREV_OUTPTS-PREV_INPTS)\,DTS\,DTS+16*mod(DURATION\,1000000))",
+    r"\,DTS+floor(DURATION/1000000)))",
+);
 
 fn audio_filter(plan: &Plan) -> String {
     let mut filters = Vec::new();
@@ -2498,7 +2507,13 @@ impl Transcoder {
         let options = options.map(|output| String::from_utf8_lossy(&output.stdout).to_string()).unwrap_or_default();
         found.readrate = options.contains("-readrate ");
         found.readrate_burst = options.contains("-readrate_initial_burst");
-        found.fills_timestamps = self.quiet(&["-v", "error", "-f", "lavfi", "-i", "sine=duration=0.1", "-c:a", "pcm_s16le", "-bsf:a", MISSING_TIMESTAMPS, "-f", "null", "-"].map(str::to_string));
+        found.fills_timestamps = {
+            let known = Command::new(&self.ffmpeg).args(["-hide_banner", "-bsfs"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+            // `dts2pts` takes H.264 alone, which this FFmpeg may not encode: the rest is tried on audio.
+            let setts = MISSING_TIMESTAMPS.replace(",dts2pts,", ",");
+            known.is_ok_and(|output| String::from_utf8_lossy(&output.stdout).lines().any(|line| line.trim() == "dts2pts"))
+                && self.quiet(&["-v", "error", "-f", "lavfi", "-i", "sine=duration=0.1", "-c:a", "pcm_s16le", "-bsf:a", &setts, "-f", "null", "-"].map(str::to_string))
+        };
         found.bounded_http = cfg!(windows) && {
             let help = Command::new(&self.ffmpeg).args(["-hide_banner", "-h", "protocol=http"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
             help.is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("-request_size"))
@@ -5271,6 +5286,8 @@ mod tests {
         let mut stream = plan(true, 600_000);
         stream.protocol = Protocol::Http;
         stream.matroska = true;
+        stream.url = "http://source/live/1.m3u8".into();
+        stream.video.as_mut().unwrap().source_codec = "h264".into();
         let able = Hardware { fills_timestamps: true, ..Hardware::software() };
         let args = ffmpeg_args(&stream, Path::Software, &able, 0, std::path::Path::new("/tmp/s"));
         let at = args.iter().position(|arg| arg == "-bsf:v").expect("a copied video in a Matroska stream is re-timed");
@@ -5292,6 +5309,15 @@ mod tests {
         // Nor for an FFmpeg whose `setts` cannot read it: that would refuse every copied stream.
         let args = ffmpeg_args(&stream, Path::Software, &Hardware::software(), 0, std::path::Path::new("/tmp/s"));
         assert!(!args.iter().any(|arg| arg == "-bsf:v"), "{args:?}");
+        // Nor for a file, whose times are its container's, nor for a codec `dts2pts` cannot read.
+        let mut file = stream.clone();
+        file.url = "http://source/film.mkv".into();
+        let mut hevc = stream.clone();
+        hevc.video.as_mut().unwrap().source_codec = "hevc".into();
+        for other in [file, hevc] {
+            let args = ffmpeg_args(&other, Path::Software, &able, 0, std::path::Path::new("/tmp/s"));
+            assert!(!args.iter().any(|arg| arg == "-bsf:v"), "{args:?}");
+        }
     }
 
     #[test]
@@ -6224,43 +6250,38 @@ mod tests {
 
     #[test]
     #[ignore = "requires REX_TRANSCODER pointing to FFmpeg with libx264 and lavfi"]
-    fn a_run_of_packets_without_dts_is_repaired_one_frame_apart() {
-        // Two or more video packets in a row with no dts: `PREV_INDTS` is the dts the previous
-        // packet ARRIVED with, so the second of the pair was still missing and the run froze on
-        // one dts (CodeRabbit, PR 21). `PREV_OUTDTS` is the one it LEFT with.
+    fn packets_without_a_timestamp_get_the_one_they_had() {
+        // The frame's place cannot be told from its neighbours: with one, two or three B-frames
+        // after it the same packet is shown two, three or four frames later (rex#21).
         let ffmpeg = PathBuf::from(std::env::var("REX_TRANSCODER").expect("set REX_TRANSCODER"));
-        let root = std::env::temp_dir().join(format!("rex-missing-dts-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rex-missing-stamps-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
-        let raw = root.join("raw.h264");
-        // A raw H.264 stream carries no timestamps at all, as the source's demuxer delivers it.
-        let made = Command::new(&ffmpeg).args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=25", "-frames:v", "14", "-c:v", "libx264", "-bf", "0", "-g", "25", "-f", "h264"]).arg(&raw).status().unwrap();
-        assert!(made.success());
-        // Stamp every packet but 4..=7 (a run of four) with a dts and pts one frame (48000 ticks of
-        // the raw stream's 1/1200000 base) apart, then repair what is left. `framecrc` writes
-        // what the muxer is given without refusing a packet that has no time, which Matroska does.
-        let stamp = r"setts=dts=if(between(N\,4\,7)\,NOPTS\,N*48000):pts=if(between(N\,4\,7)\,NOPTS\,N*48000)";
-        let output = Command::new(&ffmpeg)
-            .args(["-v", "error", "-f", "h264", "-framerate", "25", "-i"]).arg(&raw)
-            .args(["-frames:v", "12", "-c:v", "copy", "-bsf:v", &format!("{stamp},{MISSING_TIMESTAMPS}"), "-f", "framecrc", "-"])
-            .output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        let text = String::from_utf8_lossy(&output.stdout);
-        let packets: Vec<(i64, i64)> = text.lines().filter(|line| !line.starts_with('#'))
-            .map(|line| {
-                let field: Vec<&str> = line.split(',').map(str::trim).collect();
-                (field[1].parse().expect("a packet with no dts reached the muxer"), field[2].parse().expect("a packet with no pts reached the muxer"))
-            })
-            .collect();
-        std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(packets.len(), 12);
-        let dts: Vec<i64> = packets.iter().map(|packet| packet.0).collect();
-        // Every packet in the run follows the one before it by a frame, none repeats it.
-        assert_eq!(dts, (0..12).map(|n| n * 48_000).collect::<Vec<i64>>(), "{packets:?}");
-        // Nothing is reordered here, so every pts is its dts, repaired or not (rex's own: a fixed
-        // five frames on put 0, 200, 80 ms in a stream without B-frames).
-        for (n, packet) in packets.iter().enumerate() {
-            assert_eq!(*packet, (n as i64 * 48_000, n as i64 * 48_000), "packet {n}: {packets:?}");
+        let source = root.join("source.ts");
+        // `framecrc` writes what the muxer is given: dts, pts and duration of each packet.
+        let packets = |filters: &str| -> Vec<(i64, i64, i64)> {
+            let output = Command::new(&ffmpeg).args(["-v", "error", "-i"]).arg(&source)
+                .args(["-c:v", "copy", "-bsf:v", filters, "-f", "framecrc", "-"]).output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            String::from_utf8_lossy(&output.stdout).lines().filter(|line| !line.starts_with('#')).map(|line| {
+                let field: Vec<i64> = line.split(',').skip(1).take(3).map(|field| field.trim().parse().unwrap()).collect();
+                (field[0], field[1], field[2])
+            }).collect()
+        };
+        for order in ["bframes=0", "bframes=1:b-adapt=0", "bframes=2:b-adapt=0:b-pyramid=0", "bframes=3:b-adapt=0:b-pyramid=0", "bframes=3:b-adapt=0:b-pyramid=2"] {
+            let made = Command::new(&ffmpeg).args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25", "-frames:v", "96", "-c:v", "libx264",
+                "-x264-params", &format!("keyint=24:min-keyint=24:scenecut=0:{order}"), "-f", "mpegts"]).arg(&source).status().unwrap();
+            assert!(made.success());
+            let whole = packets("null");
+            assert_eq!(whole.len(), 96, "{order}");
+            assert_eq!(packets(MISSING_TIMESTAMPS), whole, "{order}: a stream with every time is left as it is");
+            // The first packet after each keyframe, as YouTube's; then a run of three.
+            for lost in [r"eq(mod(N\,24)\,1)", r"between(mod(N\,24)\,4\,6)"] {
+                let repaired = packets(&format!(r"setts=dts=if({lost}\,NOPTS\,DTS):pts=if({lost}\,NOPTS\,PTS),{MISSING_TIMESTAMPS}"));
+                // Not the last group: `dts2pts` meets the end of the stream there.
+                assert_eq!(repaired[..72], whole[..72], "{order} without {lost}");
+            }
         }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

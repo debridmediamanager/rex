@@ -228,7 +228,7 @@ jobs:
             cargo test --release --locked --manifest-path rust/Cargo.toml runtime::analysis::tests::generated_jpeg_restore_checks_hash_containment_corruption_and_removal -- --ignored
             cargo test --release --locked --manifest-path rust/Cargo.toml converted_download_is_atomic_at_the_requested_destination -- --ignored
             cargo test --release --locked --manifest-path rust/Cargo.toml platform::tests::real_process_resource_smoke -- --ignored
-            cargo test --release --locked --manifest-path rust/Cargo.toml a_run_of_packets_without_dts_is_repaired_one_frame_apart -- --ignored
+            cargo test --release --locked --manifest-path rust/Cargo.toml packets_without_a_timestamp_get_the_one_they_had -- --ignored
             cargo test --release --locked --manifest-path rust/Cargo.toml catalog::tests::a_row_written_in_place_does_not_rescan_the_library -- --ignored --test-threads=1'
 
       - name: Stage
