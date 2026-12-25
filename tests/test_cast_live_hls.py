@@ -11,6 +11,8 @@ The receiving device is the client in a cast. Three things it met on a live 165-
              refused every HLS item: "No conversion profile found for protocol http."
     stamps   an MPEG-TS source whose first P-frame after each keyframe carries no PTS or DTS.
              Matroska takes no packet without a time, so FFmpeg died on it.
+    dovi     a Dolby Vision profile 5 channel asked over http by a profile with only an HLS target
+             was refused for want of a profile (4005), not for its colour (2003).
 
     python3 tests/test_cast_live_hls.py      # REX_TRANSCODER=/path/to/ffmpeg optional
 """
@@ -98,10 +100,14 @@ def run(scratch):
     nt.make_clip(MEDIA["file.mkv"], h264, aac, hm.DURATION)
     film = hm.file_row("201", "file.mkv", nt.probe(MEDIA["file.mkv"])["streams"])
 
+    dovi = hm.live_row("105", "cast-dovi", nt.probe(MEDIA["file.mkv"])["streams"])
+    dovi["Media"][0]["videoCodec"] = "hevc"
+    dovi["Media"][0]["Part"][0]["Stream"][0].update({"codec": "hevc", "DOVIPresent": True, "DOVIProfile": 5})
+
     catalog = os.path.join(scratch, "catalog.json")
     json.dump({"machineIdentifier": "0000000000000000000000000000000000000021", "friendlyName": "rex-cast-live",
                "sections": [{"key": "1", "type": "movie", "title": "Clips", "uuid": "0" * 38 + "21"}],
-               "items": [plain, gaps, gaps_one, film]}, open(catalog, "w"))
+               "items": [plain, gaps, gaps_one, film, dovi]}, open(catalog, "w"))
     source_port = nt.free_port()
     httpd = hm.Quiet(("127.0.0.1", source_port), hm.Source)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -121,6 +127,14 @@ def run(scratch):
 
 
 def cases(port, scratch, log):
+    print("a Dolby Vision profile 5 channel")
+    # An FFmpeg with tonemapx converts it (`test_native_transcode.py`), whatever protocol was asked.
+    tonemapx = nt.wait_for_log(log, r"tonemapx=(true|false)") == "true"
+    for protocol in ("http", "hls", "http,hls"):
+        code, media, text = answer(port, "Generic", protocol, "105", "dovi-" + protocol.replace(",", "-"))
+        check("Generic asking %s is %s" % (protocol, "converted" if tonemapx else "refused for its colour"),
+              code == 1001 if tonemapx else code == 2000 and "DoVi (Profile 5)" in text, "%s %s" % (code, text))
+
     print("the receiver's own Extra")
     directives = [urllib.parse.quote(directive, safe="") for directive in CHROMECAST_EXTRA.split("+")]
     code, media, text = answer(port, "Generic", "http", "101", "extra-live", raw="+".join(directives))

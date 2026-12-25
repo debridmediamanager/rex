@@ -755,13 +755,24 @@ pub fn effective_protocol<'a>(
         return requested;
     };
     let converts = |protocol: &str| conversion(profile, protocol, media) == Outcome::Convert;
+    // A Dolby Vision profile 5 channel converts on nothing, which said "no profile for http"
+    // (4005) of a client whose hls target only that colour rules out (2003). So a protocol that
+    // converts nothing here is `hls` as well where the profile has that target and no other.
+    let declares = |protocol: &str| conversion(profile, protocol, None) == Outcome::Convert;
     if requested.contains(',') {
-        if let Some(listed) = requested.split(',').map(str::trim).find(|entry| !entry.is_empty() && *entry != "*" && converts(entry)) {
+        let listed = || requested.split(',').map(str::trim).filter(|entry| !entry.is_empty() && *entry != "*");
+        if let Some(listed) = listed().find(|entry| converts(entry)) {
             return listed;
         }
-        return if converts("hls") { "hls" } else { requested };
+        if converts("hls") {
+            return "hls";
+        }
+        return listed().find(|entry| declares(entry)).unwrap_or(if declares("hls") { "hls" } else { requested });
     }
-    if requested == "http" && conversion(profile, "http", media) == Outcome::Neither && converts("hls") {
+    if requested == "http"
+        && conversion(profile, "http", media) == Outcome::Neither
+        && (converts("hls") || conversion(profile, "http", None) == Outcome::Neither && declares("hls"))
+    {
         return "hls";
     }
     requested
@@ -1420,5 +1431,36 @@ mod tests {
         assert!(dolby_vision_blocked(Some(&effective_profile(generic, "", Some(&dovi))), Some(&dovi), "hls"));
         let roku = resolve(&profiles, "Roku").expect("Roku");
         assert_eq!(effective_protocol(Some(roku), "http", Some(&hls_media)), "http");
+    }
+
+    /// Every shipped profile, asking for a Dolby Vision profile 5 channel: where the same channel
+    /// without it converts, the refusal names the colour (2003) and never a missing profile.
+    #[test]
+    fn a_dolby_vision_profile_5_channel_is_refused_for_its_colour_over_any_protocol() {
+        let profiles = parse_profiles(PROFILES).expect("profile fixture parses");
+        let channel = |stream: Value| serde_json::json!({"videoCodec": "hevc", "container": "hls", "Part": [{"container": "hls", "Stream": [stream]}]});
+        let plain = channel(serde_json::json!({"streamType": 1, "codec": "hevc"}));
+        let dovi = channel(serde_json::json!({"streamType": 1, "codec": "hevc", "DOVIPresent": true, "DOVIProfile": 5}));
+        let mut refused = Vec::new();
+        for name in profiles.keys() {
+            let raw = resolve(&profiles, name).expect("profile");
+            for requested in ["http", "hls", "*", "http,hls", "hls,http"] {
+                let decided = |media: &Value| {
+                    let profile = effective_profile(raw, "", Some(media));
+                    let protocol = effective_protocol(Some(&profile), requested, Some(media)).to_string();
+                    let outcome = conversion(&profile, &protocol, Some(media));
+                    (dolby_vision_blocked(Some(&profile), Some(media), &protocol), outcome, protocol)
+                };
+                let (_, outcome, protocol) = decided(&plain);
+                let (blocked, own, with) = decided(&dovi);
+                if outcome == Outcome::Convert && own != Outcome::Convert {
+                    assert!(blocked, "{name} asking {requested}: {with}, {protocol} without Dolby Vision");
+                    refused.push((name.as_str(), requested));
+                }
+            }
+        }
+        for case in [("Generic", "http"), ("Android", "http"), ("Generic", "http,hls"), ("Generic", "hls")] {
+            assert!(refused.contains(&case), "{case:?}");
+        }
     }
 }
