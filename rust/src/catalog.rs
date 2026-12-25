@@ -393,9 +393,12 @@ impl RowIndex {
             rows.each(|position, item| positions.file(position, item));
             positions
         });
-        // A row written is held (`Rows::get_mut`), so this reads nothing from the file.
+        // A row written is held (`Rows::get_mut`), so this reads nothing from the file. The row
+        // itself, as `each` reads it, never an account's view of it: a share marking films played
+        // one after another had its next request file each with the share's viewCount, and they
+        // left the owner's Unplayed page (2026-12-25). `Lazy::get` puts the view over the index.
         for position in stale {
-            if let Some(item) = rows.get(position) {
+            if let Some(item) = rows.underlying(position) {
                 positions.file(position, item);
             }
         }

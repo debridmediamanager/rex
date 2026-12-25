@@ -297,7 +297,7 @@ impl Rows {
     }
 
     /// The row itself, whatever an overlay shows.
-    fn underlying(&self, position: usize) -> Option<&Value> {
+    pub(crate) fn underlying(&self, position: usize) -> Option<&Value> {
         if self.held_at(position) {
             return self.items.get(position);
         }
@@ -983,6 +983,19 @@ mod overlay_tests {
         assert_eq!(swapped["1"], vec![(2, "viewCount".to_string(), json!(1))]);
         assert!(swapped["3"].is_empty());
         assert_eq!(catalog.get("1").unwrap()["viewCount"], 9, "the account's, until put back");
+    }
+
+    /// A row the account wrote is filed again during the account's next request, as the owner's.
+    #[test]
+    fn the_index_never_files_an_account_s_view() {
+        let mut catalog = Catalog::from_value(json!({"items": [{"ratingKey": "1", "title": "a"}]})).unwrap();
+        assert_eq!(catalog.hot().at(0).unwrap().get("viewCount"), None);
+        let show = [("1".to_string(), json!({"viewCount": 1}))].into_iter().collect();
+        catalog.refile("1");
+        catalog.overlay_views(&FIELDS, &Default::default(), &show);
+        assert_eq!(catalog.hot().at(0).unwrap().get("viewCount"), Some(crate::hotrow::Field::Int(1)));
+        catalog.end_view_overlay();
+        assert_eq!(catalog.hot().at(0).unwrap().get("viewCount"), None, "the owner has not played it");
     }
 }
 
