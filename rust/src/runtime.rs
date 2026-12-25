@@ -31016,15 +31016,26 @@ mod queue_source_credential_tests {
         }
     }
 
-    /// Every file of the database (its WAL and journal too) that still holds the marker.
+    /// Every file of the database (its WAL and journal too) that still holds the marker. Read
+    /// again from the start when one goes as it is read: the writer's thread may still be
+    /// folding its WAL into a file already read.
     fn files_with_marker(dir: &Path) -> Vec<String> {
-        fs::read_dir(dir)
-            .unwrap()
-            .flatten()
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with("rex.db"))
-            .filter(|entry| fs::read(entry.path()).unwrap().windows(MARKER.len()).any(|window| window == MARKER.as_bytes()))
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect()
+        'scan: loop {
+            let mut found = Vec::new();
+            for entry in fs::read_dir(dir).unwrap().flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.starts_with("rex.db") {
+                    continue;
+                }
+                match fs::read(entry.path()) {
+                    Ok(bytes) if bytes.windows(MARKER.len()).any(|window| window == MARKER.as_bytes()) => found.push(name),
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue 'scan,
+                    Err(error) => panic!("{name}: {error}"),
+                }
+            }
+            return found;
+        }
     }
 
     fn assert_restored(runtime: &Runtime, expected: &[(usize, String)]) {
