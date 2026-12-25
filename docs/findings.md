@@ -17225,8 +17225,10 @@ neighbours nor `setts` can say. A fixed five frames past the previous dts is rig
 three; with one or two B-frames it played 15 frames of 720 out of order, where the unrepaired rex
 had converted cleanly. FFmpeg's `dts2pts` reads the order from the H.264 itself but rewrites every
 pts, so `MISSING_TIMESTAMPS` carries the stream's own times past it and takes its answer for the
-missing ones only: exact on eight frame orders and in runs of three (FFmpeg 9.1), but for a frame in
-the last group before a stream ends, at most sixteen frames late. It runs on a playlist's H.264
-alone. It needs `setts` with `DURATION` (FFmpeg 5.1) and `dts2pts` (6.0); Ubuntu 22.04's 4.4 has
+missing ones only: exact on eight frame orders and in runs of three (FFmpeg 9.1), and on four live
+YouTube channels with timestamps removed. In the last 64 frames of a stream that ends, a repaired
+frame can come out a group late. It runs on a playlist's H.264 alone, and not under 10 frames a
+second: `dts2pts` reads 64 frames ahead, longer there than rex waits for a live stream's first byte.
+HEVC is copied without it, as before. It needs `setts` with `DURATION` (FFmpeg 5.1) and `dts2pts` (6.0); Ubuntu 22.04's 4.4 has
 neither and refuses the run, so rex asks the FFmpeg it found first (`fills_timestamps`) and copies
 without the repair where it cannot.

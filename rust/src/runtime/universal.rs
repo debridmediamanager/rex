@@ -1171,7 +1171,9 @@ pub(crate) fn ffmpeg_run_args(plan: &Plan, path: Path, hardware: &Hardware, star
             // (the re-encoded audio), ended every Chromecast cast ~9 s in (rex-fun, 2026-11-08;
             // items 151159, 151160, 151163). Only a packet without a time is given one, and only a
             // source's playlist is read so: a file goes past the filters.
-            if http && plan.matroska && playlist && video.source_codec == "h264" && hardware.fills_timestamps {
+            // The 64 frames read ahead are two seconds of a channel, half a minute of a slide show.
+            let slow = video.frame_rate > 0.0 && video.frame_rate < 10.0;
+            if http && plan.matroska && playlist && video.source_codec == "h264" && !slow && hardware.fills_timestamps {
                 push(&mut args, &["-bsf:v", MISSING_TIMESTAMPS]);
             }
         }
@@ -1371,18 +1373,19 @@ pub(crate) fn soft_subtitle_file(run: u64) -> String {
 /// too in a run of them: measured, FFmpeg 8.1). A missing pts depends on how many B-frames are
 /// shown before the frame, which only the stream itself says. `dts2pts` reads that but rewrites
 /// every pts, earlier by the stream's reorder delay, so the first `setts` keeps each packet's own
-/// pts - dts beside its duration (in millions; a million of them marks a packet with none) and the
-/// last puts it back. The marked packet takes `dts2pts`'s answer and the delay its predecessor
-/// shows. A frame at the very end of a stream can come out late, at most sixteen frames. Exact on
-/// eight frame orders otherwise (FFmpeg 9.1, 2026-12-25).
+/// pts - dts beside its duration (in ten millions; a hundred million of them marks a packet with
+/// none, past any delay on a 27 MHz clock) and the last puts it back. The marked packet takes
+/// `dts2pts`'s answer and the delay its predecessor shows. Exact on eight frame orders (FFmpeg 9.1,
+/// 2026-12-25), but for the last 64 frames of a stream that ends: `dts2pts` reads that far ahead, and
+/// a repaired frame there can come out a group late.
 const MISSING_TIMESTAMPS: &str = concat!(
     r"setts=dts=if(eq(DTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+DURATION\,DTS)",
-    r":duration=DURATION+1000000*if(eq(PTS\,NOPTS)\,1000000\,PTS-if(eq(DTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+DURATION\,DTS))",
+    r":duration=DURATION+10000000*if(eq(PTS\,NOPTS)\,100000000\,PTS-if(eq(DTS\,NOPTS)*not(eq(PREV_OUTDTS\,NOPTS))\,PREV_OUTDTS+DURATION\,DTS))",
     ",dts2pts,",
-    r"setts=duration=mod(DURATION\,1000000)",
-    r":pts=if(eq(DTS\,NOPTS)\,PTS\,if(gte(DURATION\,1000000000000)",
-    r"\,clip(PTS+if(eq(PREV_OUTPTS\,NOPTS)\,0\,PREV_OUTPTS-PREV_INPTS)\,DTS\,DTS+16*mod(DURATION\,1000000))",
-    r"\,DTS+floor(DURATION/1000000)))",
+    r"setts=duration=mod(DURATION\,10000000)",
+    r":pts=if(eq(DTS\,NOPTS)\,PTS\,if(gte(DURATION\,1000000000000000)",
+    r"\,clip(PTS+if(eq(PREV_OUTPTS\,NOPTS)\,0\,PREV_OUTPTS-PREV_INPTS)\,DTS\,DTS+17*mod(DURATION\,10000000))",
+    r"\,DTS+floor(DURATION/10000000)))",
 );
 
 fn audio_filter(plan: &Plan) -> String {
@@ -5296,13 +5299,15 @@ mod tests {
         assert!(args[at + 1].contains("PREV_OUTDTS") && !args[at + 1].contains("PREV_INDTS"));
         assert!(at < args.iter().position(|arg| arg == "-f").unwrap(), "{args:?}");
         // Only a copied stream has the source's timestamps; a converted one makes its own.
-        let mut converted = plan(false, 600_000);
+        let mut converted = stream.clone();
+        converted.video.as_mut().unwrap().copy = false;
         converted.protocol = Protocol::Http;
         converted.matroska = true;
         let args = ffmpeg_args(&converted, Path::Software, &able, 0, std::path::Path::new("/tmp/s"));
         assert!(!args.iter().any(|arg| arg == "-bsf:v"), "{args:?}");
         // And only the Matroska stream: the HLS and DASH muxers take what they are given.
-        let mut hls = plan(true, 600_000);
+        let mut hls = stream.clone();
+        hls.protocol = Protocol::Hls;
         hls.matroska = false;
         let args = ffmpeg_args(&hls, Path::Software, &able, 0, std::path::Path::new("/tmp/s"));
         assert!(!args.iter().any(|arg| arg == "-bsf:v"), "{args:?}");
@@ -5314,7 +5319,9 @@ mod tests {
         file.url = "http://source/film.mkv".into();
         let mut hevc = stream.clone();
         hevc.video.as_mut().unwrap().source_codec = "hevc".into();
-        for other in [file, hevc] {
+        let mut slow = stream.clone();
+        slow.video.as_mut().unwrap().frame_rate = 2.0;
+        for other in [file, hevc, slow] {
             let args = ffmpeg_args(&other, Path::Software, &able, 0, std::path::Path::new("/tmp/s"));
             assert!(!args.iter().any(|arg| arg == "-bsf:v"), "{args:?}");
         }
@@ -6274,6 +6281,9 @@ mod tests {
             let whole = packets("null");
             assert_eq!(whole.len(), 96, "{order}");
             assert_eq!(packets(MISSING_TIMESTAMPS), whole, "{order}: a stream with every time is left as it is");
+            // Nor on the 27 MHz clock an fMP4 playlist may keep, where a delay is millions of ticks.
+            let fine = "setts=time_base=1/27000000";
+            assert_eq!(packets(&format!("{fine},{MISSING_TIMESTAMPS}")), packets(fine), "{order} at 27 MHz");
             // The first packet after each keyframe, as YouTube's; then a run of three.
             for lost in [r"eq(mod(N\,24)\,1)", r"between(mod(N\,24)\,4\,6)"] {
                 let repaired = packets(&format!(r"setts=dts=if({lost}\,NOPTS\,DTS):pts=if({lost}\,NOPTS\,PTS),{MISSING_TIMESTAMPS}"));
