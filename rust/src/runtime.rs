@@ -911,6 +911,9 @@ pub struct Runtime {
     spelling_used: std::cell::Cell<std::time::Instant>,
     pub terminated_sessions: HashMap<String, String>,
     pub decided_sessions: HashSet<(String, String)>,
+    /// The version a queue picked for a decided session (a cinema pre-roll's), which its start
+    /// plays: `playback_row`.
+    decided_media: HashMap<(String, String), QueueMedia>,
     /// Live TV's tuned sessions (`runtime/livetv.rs`).
     livetv: livetv::Sessions,
     pub web_root: Option<PathBuf>,
@@ -1199,6 +1202,7 @@ impl Runtime {
             spelling_used: std::cell::Cell::new(std::time::Instant::now()),
             terminated_sessions: HashMap::new(),
             decided_sessions: HashSet::new(),
+            decided_media: HashMap::new(),
             livetv: livetv::Sessions::default(),
             web_root: options.web_root,
             bandwidth_bytes: 0,
@@ -11766,6 +11770,30 @@ impl Runtime {
             .unwrap_or_else(|| "rex".to_string())
     }
 
+    /// The version of `key` the queue item this request names was queued with.
+    fn queued_media(&self, key: &str, query: &HashMap<String, String>) -> Option<&QueueMedia> {
+        let item = query.get("playQueueItemID")?.parse::<i64>().ok()?;
+        self.queues.values()
+            .filter(|queue| query.get("playQueueID").is_none_or(|id| id == &queue.id))
+            .flat_map(|queue| &queue.items)
+            .find(|entry| entry.id == item && entry.rating_key == key)
+            .and_then(|entry| entry.media.as_ref())
+    }
+
+    /// The row a decided session plays, which its `mediaIndex` and `partIndex` index: holding
+    /// only the version its queue picked, as the decision answered it. The start names no queue
+    /// item (no recorded video client's does), so the decision's own pick is kept for it; read
+    /// off the catalog, a pre-roll queued by its second version started its first.
+    fn playback_row(&self, key: &str, query: &HashMap<String, String>, headers: &HashMap<String, String>) -> Option<Value> {
+        let mut row = self.catalog.get(key)?.clone();
+        let session = sessions::account_session_id(self.viewer.id, &self.playback_session(query, headers));
+        let selection = self.queued_media(key, query).or_else(|| self.decided_media.get(&(session, key.to_string())));
+        if selection.is_some_and(|selection| !selection.apply(&mut row)) {
+            return None;
+        }
+        Some(row)
+    }
+
     fn decision_target(
         &self,
         query: &HashMap<String, String>,
@@ -11797,7 +11825,7 @@ impl Runtime {
             return Err(Response::error(400, "rex: bad request"));
         }
         let key = raw_key.to_string();
-        let Some(row) = self.catalog.get(&key) else {
+        let Some(row) = self.playback_row(&key, query, &request.headers) else {
             return Err(Response::error(400, "rex: bad request"));
         };
         let media = row
@@ -11887,15 +11915,9 @@ impl Runtime {
         let Some(mut row) = self.catalog.get(&key).cloned() else {
             return Response::error(400, "rex: bad request");
         };
-        if let Some(item) = query.get("playQueueItemID").and_then(|id| id.parse::<i64>().ok()) {
-            let selection = self.queues.values()
-                .filter(|queue| query.get("playQueueID").is_none_or(|id| id == &queue.id))
-                .flat_map(|queue| &queue.items)
-                .find(|entry| entry.id == item && entry.rating_key == key)
-                .and_then(|entry| entry.media.as_ref());
-            if selection.is_some_and(|selection| !selection.apply(&mut row)) {
-                return Response::error(404, "rex: queued media no longer exists");
-            }
+        let queued = self.queued_media(&key, query).cloned();
+        if queued.as_ref().is_some_and(|selection| !selection.apply(&mut row)) {
+            return Response::error(404, "rex: queued media no longer exists");
         }
         crate::catalog::unpack_streams(&mut row);
         let media_rows = row
@@ -12153,7 +12175,12 @@ impl Runtime {
             );
             return Response::json(200, self.container(fields, false));
         }
-        self.decided_sessions.insert((sessions::account_session_id(self.viewer.id, &session), key.clone()));
+        let decided = (sessions::account_session_id(self.viewer.id, &session), key.clone());
+        match queued {
+            Some(selection) => self.decided_media.insert(decided.clone(), selection),
+            None => self.decided_media.remove(&decided),
+        };
+        self.decided_sessions.insert(decided);
         fields.insert("resourceSession".to_string(), json!(session));
         let decided_path = query.get("path").map_or("", String::as_str);
         if converting.is_some() {

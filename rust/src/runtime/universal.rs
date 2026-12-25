@@ -4775,8 +4775,8 @@ impl Runtime {
 
     /// The Media a conversion of `key` reads, cut to the asked Part (`mediaIndex`, `partIndex`,
     /// each the first when out of range), with those two indexes.
-    fn conversion_media(&self, key: &str, query: &HashMap<String, String>) -> Option<(Value, usize, usize)> {
-        let row = self.catalog.get(key)?.clone();
+    fn conversion_media(&self, key: &str, query: &HashMap<String, String>, headers: &HashMap<String, String>) -> Option<(Value, usize, usize)> {
+        let row = self.playback_row(key, query, headers)?;
         let media_rows = row.get("Media").and_then(Value::as_array).cloned().unwrap_or_default();
         let index = query.get("mediaIndex").and_then(|value| value.parse::<usize>().ok()).filter(|index| *index < media_rows.len()).unwrap_or(0);
         let mut media = media_rows.get(index).cloned()?;
@@ -4807,7 +4807,7 @@ impl Runtime {
         else {
             return false;
         };
-        let Some((media, _, _)) = self.conversion_media(&key, query) else { return false };
+        let Some((media, _, _)) = self.conversion_media(&key, query, &request.headers) else { return false };
         let extra = query
             .get("X-Plex-Client-Profile-Extra")
             .or_else(|| request.headers.get("x-plex-client-profile-extra"))
@@ -4863,7 +4863,7 @@ impl Runtime {
                         .filter_map(|name| query.get(*name).or_else(|| request.headers.get(&name.to_ascii_lowercase())))
                         .find(|name| self.decision_profiles.contains_key(name.as_str()))
                         .cloned()?;
-                    let (media, _, _) = self.conversion_media(&key, query)?;
+                    let (media, _, _) = self.conversion_media(&key, query, &request.headers)?;
                     let plan = self.transcode_plan(query, &request.headers, &key, &media, &profile, protocol)?;
                     plan.soft_subtitle?;
                     (None, (plan.playback, plan.part_id))
@@ -4929,7 +4929,7 @@ impl Runtime {
                     .filter_map(|name| query.get(*name).or_else(|| request.headers.get(&name.to_ascii_lowercase())))
                     .find(|name| self.decision_profiles.contains_key(name.as_str()))
                     .cloned()?;
-                let (media, index, part_index) = self.conversion_media(&key, query)?;
+                let (media, index, part_index) = self.conversion_media(&key, query, &request.headers)?;
                 let plan = if segments.first() == Some(&"music") {
                     self.music_plan(query, &request.headers, &key, &media, protocol)?
                 } else {

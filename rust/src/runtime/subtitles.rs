@@ -2385,10 +2385,14 @@ impl Runtime {
     pub(super) fn subtitles_decided(&mut self, key: &str, query: &HashMap<String, String>) {
         let Some(row) = self.catalog.get(key).cloned() else { return };
         let row = crate::catalog::unpacked(&row).into_owned();
-        let versions = row.get("Media").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        // `mediaIndex` counts the versions the queue item holds, as the decision reads it.
+        let mut played = row.clone();
+        if self.queued_media(key, query).is_some_and(|selection| !selection.apply(&mut played)) {
+            return;
+        }
         let index = query.get("mediaIndex").and_then(|index| index.parse::<usize>().ok()).unwrap_or(0);
-        let Some(media) = versions.get(index).and_then(|version| version.get("id")).map(string_value) else { return };
-        if versions.len() > 1 {
+        let Some(media) = played.get("Media").and_then(|versions| versions.get(index)?.get("id")).map(string_value) else { return };
+        if row.get("Media").and_then(Value::as_array).is_some_and(|versions| versions.len() > 1) {
             self.played_media.insert(key.to_string(), media.clone());
         }
         self.subtitles_wanted(key, &row, true, Some(&media));
@@ -3025,7 +3029,7 @@ impl Runtime {
         if !self.decided_sessions.contains(&(sessions::account_session_id(self.viewer.id, &session), key.clone())) {
             return bad();
         }
-        let Some(row) = self.catalog.get(&key).filter(|row| self.visible(row)) else { return bad() };
+        let Some(row) = self.playback_row(&key, query, &request.headers).filter(|row| self.visible(row)) else { return bad() };
         let index = |name| query.get(name).map_or(Some(0), |value| value.parse::<usize>().ok());
         let Some(part) = index("mediaIndex").and_then(|i| row.get("Media")?.get(i))
             .and_then(|media| media.get("Part")?.get(index("partIndex")?)) else { return bad() };

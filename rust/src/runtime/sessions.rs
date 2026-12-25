@@ -1188,6 +1188,7 @@ impl Runtime {
             }
             if state == "stopped" {
                 self.decided_sessions.remove(&decision_pair);
+                self.decided_media.remove(&decision_pair);
             }
             // A terminate is delivered HERE, not in the terminate response.
             if let Some(text) = self.terminated_sessions.get(&account_session_id(entry.account, &entry.id)) {
