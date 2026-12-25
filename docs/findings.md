@@ -17264,5 +17264,12 @@ fit the row cache: the 802 shows by actor took 14 ms from it and 41 read by the 
 Found on the way: a listing of 64 rows or more read from the state file lost each analysed Part's
 `indexes="sd"`, which the same rows answered from memory, because `grid_original` kept no `_analysis`.
 
-`tests/test_perf_whole_library_passes.py` fails six checks on the unfixed server. The library in it
+A row is checked against its file, which reads it whole, only when it has a preview made: asked of
+every analysed row, a listing of 3,906 films took 780 ms for 160.
+
+Also found, by the suite's share: films a share marked played one after another left the OWNER's Unplayed
+page, all but the last. A row written is filed in the hot-field index by the next request, and the share's own
+next request filed it with the share's `viewCount` (`RowIndex::fresh`). The item's page was right all along.
+
+`tests/test_perf_whole_library_passes.py` fails eight checks on the unfixed server. The library in it
 is synthetic: the production server's cannot be checked in.

@@ -952,6 +952,12 @@ fn apply_pick(part: &mut Value, pick: &Value) {
 mod tests {
     use super::*;
 
+    /// `hotrow::Tags` reads its lists off the file, past an account's view of the row.
+    #[test]
+    fn no_tag_list_is_kept_per_account() {
+        assert!(!VIEW_FIELDS.iter().any(|field| crate::hotrow::TAGS.contains(field)));
+    }
+
     #[test]
     fn filters_as_plex_tv_hands_them_over() {
         let sintel = json!({"type": "movie", "contentRating": "PG", "Label": [{"tag": "Rexhide"}]});

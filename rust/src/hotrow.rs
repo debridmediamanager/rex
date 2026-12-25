@@ -679,7 +679,7 @@ impl<'h, 'a: 'h> Row for Lazy<'h, 'a> {
 }
 
 /// The tag lists a listing's filters and a library's tag axes read.
-const TAGS: [&str; 15] = [
+pub(crate) const TAGS: [&str; 15] = [
     "Collection", "Country", "Director", "Format", "Genre", "Label", "Mood", "Network", "Producer", "Role", "Similar",
     "Style", "Subformat", "Tag", "Writer",
 ];

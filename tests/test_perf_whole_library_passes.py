@@ -21,17 +21,23 @@ field, so a slower host moves the bounds with it. What each request answers is c
 
     python3 tests/test_perf_whole_library_passes.py
 """
+import http.server
 import json
 import os
+import random
+import re
 import shutil
 import sys
 import tempfile
+import threading
 import urllib.parse
 
 os.environ["REX_ROW_CACHE_MB"] = "1"
 
+import test_accounts as accts
 from test_perf_section_hubs import catalog as hubs_catalog
 from test_perf_sort_media import call, start, stop
+from test_ports import free_port
 
 PAGE = "&X-Plex-Container-Start=%d&X-Plex-Container-Size=%d"
 HEADERS = {"X-Plex-Product": "Plex Web", "X-Plex-Client-Identifier": "perf-passes", "Accept": "application/json"}
@@ -54,9 +60,8 @@ def catalog(directory):
         data["items"].append(dict(films[number % len(films)], ratingKey=own, key="/library/metadata/" + own,
                                   guid="plex://movie/%024x" % int(own), title="More %04d" % number,
                                   titleSort="More %04d" % number, viewCount=number % 3))
-    # Episodes keyed against their order, so a listing sorted by show alone is not in it.
-    first = next(at for at, row in enumerate(data["items"]) if row["type"] == "episode")
-    data["items"][first:] = sorted(data["items"][first:], key=lambda row: -int(row["ratingKey"]))
+    # Shuffled: a sort of rows already in order, or in reverse, compares each once.
+    random.Random(1225).shuffle(data["items"])
     json.dump(data, open(path, "w"))
     return path, data["items"]
 
@@ -141,8 +146,48 @@ def run(port, rows):
     # Against the pass the filter replaced: every film of the library read whole.
     _, whole = get(port, "/library/sections/1/resolution?type=1")
     for name, spent in (("the genre axis", axis_took), ("a page filtered by genre", took)):
-        check("%s costs under half of reading every film whole (%.4fs, %.2f)" % (name, spent, spent / whole),
-              spent < whole / 2, (spent, whole))
+        check("%s costs under 0.35 of reading every film whole (%.4fs, %.2f)" % (name, spent, spent / whole),
+              spent < 0.35 * whole, (spent, whole))
+
+
+def accounts(directory, rows):
+    """A share's Unplayed page and genre filters are its own, over the same rows in the file."""
+    movies = [row for row in rows if row["type"] == "movie" and str(row["librarySectionID"]) == "1"]
+    machine = json.load(open(os.path.join(directory, "catalog.json"))).get("machineIdentifier") or accts.MACHINE
+    accts.PlexTv.tokens = re.sub(r'filterMovies="[^"]*"', 'filterMovies=""', accts.LIST)
+    stub = http.server.ThreadingHTTPServer(("127.0.0.1", free_port()), accts.PlexTv)
+    threading.Thread(target=stub.serve_forever, daemon=True).start()
+    json.dump({"machine": machine, "token": accts.SERVER_TOKEN, "owner": "owner", "email": "owner@example.com",
+               "feature_uuids": [], "account_id": 316687974, "view_state_cursor": None, "access_tokens": []},
+              open(os.path.join(directory, "claim_state.json"), "w"))
+    server = accts.Server(directory, stub.server_address[1])
+    try:
+        def total(who, path, **query):
+            status, document = server.ask(who, "GET", path, [("type", "1"), *query.items()])
+            assert status == 200, (path, status)
+            listed = document["MediaContainer"]
+            return {row["ratingKey"] for row in listed.get("Metadata", [])}, listed.get("totalSize", listed.get("size"))
+
+        genre = movies[0]["Genre"][0]["tag"]
+        _, axis = server.ask(accts.OWNER, "GET", "/library/sections/1/genre", [("type", "1")])
+        genre_id = next(entry["key"] for entry in axis["MediaContainer"]["Directory"] if entry["title"] == genre)
+        everything = {row["ratingKey"] for row in movies}
+        tagged = {row["ratingKey"] for row in movies if any(tag["tag"] == genre for tag in row.get("Genre", []))}
+        played = {accts.OWNER: {row["ratingKey"] for row in movies if row.get("viewCount")}, accts.SHARED: set()}
+        for key in sorted(tagged - played[accts.OWNER])[:3]:
+            assert server.ask(accts.SHARED, "GET", "/:/scrobble", [("key", key), ("identifier", "com.plexapp.plugins.library")])[0] == 200
+            played[accts.SHARED].add(key)
+        for name, who in (("owner", accts.OWNER), ("share", accts.SHARED)):
+            unplayed = everything - played[who]
+            page, size = total(who, "/library/sections/1/unwatched", **{"X-Plex-Container-Start": 0, "X-Plex-Container-Size": 50})
+            check("the %s's Unplayed page is of its own unplayed films" % name,
+                  size == len(unplayed) and len(page) == 50 and page <= unplayed, (size, len(unplayed), len(page)))
+            found, _ = total(who, "/library/sections/1/all", genre=genre_id, unwatched="1")
+            check("the %s's unplayed films of a genre are its own" % name, found == tagged - played[who],
+                  (len(found), len(tagged - played[who])))
+    finally:
+        server.stop()
+        stub.shutdown()
 
 
 def main():
@@ -160,6 +205,7 @@ def main():
             run(port, rows)
         finally:
             stop(process)
+        accounts(directory, rows)
     finally:
         shutil.rmtree(directory, ignore_errors=True)
     print("%d/%d passed" % (sum(results), len(results)))
