@@ -1170,7 +1170,7 @@ pub(crate) fn ffmpeg_run_args(plan: &Plan, path: Path, hardware: &Hardware, star
             // (the re-encoded audio), ended every Chromecast cast ~9 s in (rex-fun, 2026-11-08;
             // items 151159, 151160, 151163). Only a packet without a time is touched, so a source
             // with every timestamp passes through unchanged. A missing dts follows the packet
-            // before it; a missing pts is that dts plus the source's reorder delay, five frames
+            // before it; a missing pts is the source's reorder delay after it, five frames
             // for the I P B B B P shape these sources use (exact on two of three measured; the
             // third gets a duplicate pts per GOP, which Matroska takes and decoders play), and none
             // where the packet before it had none (a source without B-frames).

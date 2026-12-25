@@ -17222,5 +17222,8 @@ I-P-B-B-B channel: unrepaired it fell back to converting, repaired one FFmpeg co
 
 The repair is FFmpeg's `setts`, whose `NOPTS` came with 5.0 and `DURATION` with 5.1; Ubuntu 22.04's
 4.4 refuses the run, so rex asks the FFmpeg it found first (`fills_timestamps`) and copies without
-the repair where it cannot. A missing pts is five frames past its dts where the source reorders
-frames, and the dts itself where it does not: five frames there put 0, 200, 80 ms (FFmpeg 9.1).
+the repair where it cannot. A missing pts is five frames past the previous packet's dts where that
+packet was reordered, and the packet's own dts where it was not: five frames there put 0, 200, 80 ms
+(FFmpeg 9.1). Five is right for three B-frames in a row, YouTube's shape. With one or two the filled
+frame lands late, out of order once a GOP; `setts` sees no later packet, so it cannot tell. Left
+unrepaired, those streams do not copy at all.
