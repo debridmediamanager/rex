@@ -11,11 +11,14 @@ The receiving device is the client in a cast. Three things it met on a live 165-
              refused every HLS item: "No conversion profile found for protocol http."
     stamps   an MPEG-TS source whose first P-frame after each keyframe carries no PTS or DTS.
              Matroska takes no packet without a time, so FFmpeg died on it.
+    mixed    an item whose parts are a file and a playlist, in either order: each part is decided,
+             read and converted as what it is, not as the container the Media names.
     dovi     a Dolby Vision profile 5 channel asked over http by a profile with only an HLS target
              was refused for want of a profile (4005), not for its colour (2003).
 
     python3 tests/test_cast_live_hls.py      # REX_TRANSCODER=/path/to/ffmpeg optional
 """
+import http.client
 import json
 import os
 import shutil
@@ -100,14 +103,16 @@ def run(scratch):
     nt.make_clip(MEDIA["file.mkv"], h264, aac, hm.DURATION)
     film = hm.file_row("201", "file.mkv", nt.probe(MEDIA["file.mkv"])["streams"])
 
+    channel = hm.live_row("104", "cast-mixed", hm.make_channel(scratch, "cast-mixed", h264, aac, seconds=600))
     dovi = hm.live_row("105", "cast-dovi", nt.probe(MEDIA["file.mkv"])["streams"])
     dovi["Media"][0]["videoCodec"] = "hevc"
     dovi["Media"][0]["Part"][0]["Stream"][0].update({"codec": "hevc", "DOVIPresent": True, "DOVIProfile": 5})
+    mixed = [mixed_row("301", film, channel), mixed_row("302", channel, film)]
 
     catalog = os.path.join(scratch, "catalog.json")
     json.dump({"machineIdentifier": "0000000000000000000000000000000000000021", "friendlyName": "rex-cast-live",
                "sections": [{"key": "1", "type": "movie", "title": "Clips", "uuid": "0" * 38 + "21"}],
-               "items": [plain, gaps, gaps_one, film, dovi]}, open(catalog, "w"))
+               "items": [plain, gaps, gaps_one, film, dovi, *mixed]}, open(catalog, "w"))
     source_port = nt.free_port()
     httpd = hm.Quiet(("127.0.0.1", source_port), hm.Source)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -126,7 +131,69 @@ def run(scratch):
     return 1 if failed else 0
 
 
+def mixed_row(key, first, second):
+    """One item of two parts, `first`'s then `second`'s; its Media is the first's, as a push's is."""
+    item = json.loads(json.dumps(first))
+    item.update({"ratingKey": key, "key": "/library/metadata/" + key, "title": "Mixed " + key,
+                 "guid": "plex://movie/%024d" % int(key)})
+    media = item["Media"][0]
+    media["id"] = int(key) * 100
+    media["Part"] += json.loads(json.dumps(second["Media"][0]["Part"]))
+    for index, part in enumerate(media["Part"]):
+        if part["container"] == "hls":
+            part.pop("duration")  # a live channel's probe has none (`fixtures/hls`)
+        part["id"] = int(key) * 10 + index
+        part["key"] = "/library/parts/%d/1700000000/file.%s" % (part["id"], part["container"])
+        for stream in part["Stream"]:
+            stream["id"] = part["id"] * 100 + stream["streamType"]
+    return item
+
+
+def part_read(port, path):
+    """A Part's GET, a redirect not followed."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    connection.request("GET", path)
+    response = connection.getresponse()
+    answered = response.status, response.getheader("Location") or "", response.read()
+    connection.close()
+    return answered
+
+
+def mixed_parts(port, scratch):
+    print("an item of a file and a playlist")
+    whole = open(MEDIA["file.mkv"], "rb").read()
+    for key, order in (("301", ("file", "playlist")), ("302", ("playlist", "file"))):
+        for index, kind in enumerate(order):
+            label = "%s, part %d of %s" % (kind, index, " + ".join(order))
+            asked = {"partIndex": str(index), "mediaIndex": "0", "directPlay": "1", "maxVideoBitrate": "20000", "videoResolution": "1920x1080"}
+            for mde in ("0", "1"):
+                code, media, text = answer(port, "Roku", "http", key, "mixed-%s-%d-mde%s" % (key, index, mde), hasMDE=mde, **asked)
+                decision = media.get("Part", [{}])[0].get("decision")
+                if kind == "file":
+                    # An answer to hasMDE carries `mdeDecisionCode` alone.
+                    check("%s, hasMDE=%s: direct played" % (label, mde), code in (1000, None) and decision == "directplay" and media.get("container") == "mkv", "%s %s %s %s" % (code, decision, media.get("container"), text))
+                else:
+                    check("%s, hasMDE=%s: converted" % (label, mde), code == 1001 and decision == "transcode", "%s %s %s" % (code, decision, text))
+            status, location, body = part_read(port, "/library/parts/%d/1700000000/file" % (int(key) * 10 + index))
+            if kind == "file":
+                check("%s: its read is the file" % label, status == 200 and body == whole, "%s, %d bytes" % (status, len(body)))
+                continue
+            check("%s: its read is a conversion" % label, status == 302 and "/universal/start.m3u8?" in location and "partIndex=%d&" % index in location, "%s %s" % (status, location[:60]))
+            for name, protocol in (("Plex Desktop", "http"), ("Android", "hls")):
+                session = "mixed-%s-%d-%s" % (key, index, protocol)
+                query = hm.profile_query(name, protocol, key, session, partIndex=str(index), mediaIndex="0")
+                hm.decide(port, query)
+                ok, path = hm.segment_bytes(port, protocol, query, session, scratch, session)
+                check("%s: %s plays it, picture and sound" % (label, name), ok and hm.decodes(path) and hm.decodes(path, "a"), "%d bytes" % os.path.getsize(path))
+                if protocol == "hls":
+                    listed = get(port, "/video/:/transcode/universal/session/%s/base/index.m3u8" % session)[2]
+                    check("%s: it is live, not as long as the file" % label, b"#EXTINF" in listed and b"#EXT-X-ENDLIST" not in listed, "%d segments" % listed.count(b"#EXTINF"))
+                get(port, "/video/:/transcode/universal/stop", [("session", session)])
+
+
 def cases(port, scratch, log):
+    mixed_parts(port, scratch)
+
     print("a Dolby Vision profile 5 channel")
     # An FFmpeg with tonemapx converts it (`test_native_transcode.py`), whatever protocol was asked.
     tonemapx = nt.wait_for_log(log, r"tonemapx=(true|false)") == "true"

@@ -17273,3 +17273,28 @@ next request filed it with the share's `viewCount` (`RowIndex::fresh`). The item
 
 `tests/test_perf_whole_library_passes.py` fails eight checks on the unfixed server. The library in it
 is synthetic: the production server's cannot be checked in.
+
+## An item of a file and a playlist, a pre-roll's queued version, and Dolby Vision over http (2026-12-25)
+
+Three cases found while reviewing rex#21, none from a user report. The first and third are rex's own to
+decide: no PMS holds an HLS-source Part, so nothing was measured.
+
+- **Parts of both kinds.** A Media names one container, its first Part's. With a file first and a
+  playlist second, `partIndex=1` direct played the playlist and its Part read answered the playlist's
+  text; the other way round the file was converted, and its read redirected to a conversion. A
+  decision, its conversion and its start now read the Media through `decision::cut_to_part`, which
+  gives such a Part's own container, video codec, duration (a live playlist after a film was a
+  conversion as long as the film) and bitrate, from its size and length, for the WAN limit; parts that are all files keep the Media's. The
+  Part read asks the same.
+- **The version a queue picked.** A cinema pre-roll is queued with one version of its item, and
+  `mediaIndex` counts what the queue lists. The decision read it so where the request named its
+  `playQueueItemID`; the start indexed the catalog's versions and played the first one (a green clip
+  for the queued red one). None of the recorded video clients names a queue item on a start, so the
+  decision's pick is kept with its session (`decided_media`, `playback_row`) until the session stops
+  or decides again. A decision that names no queue item still reads the catalog's versions.
+- **Dolby Vision profile 5 asked over http.** `effective_protocol` moved a channel to `hls` only where
+  the profile converts it there, which profile 5 rules out, so Generic answered 4005 (no profile for
+  protocol http) for 2003 (the colour). It now moves where the profile has an hls target and no http
+  one. With an FFmpeg that has `tonemapx` the channel converts, as it did when asked over hls.
+
+`tests/test_cast_live_hls.py` and `tests/test_cinema_playback.py`.

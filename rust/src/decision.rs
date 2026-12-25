@@ -778,6 +778,43 @@ pub fn effective_protocol<'a>(
     requested
 }
 
+/// The Media cut to its Part `index` (whole when it has none there), as a decision, its
+/// conversion and its start each read it. A source may push an HLS playlist and a file as the
+/// parts of one item, whose Media names one container for both: the playlist was direct played
+/// as a file, or the file refused as a playlist. Such a Part's own container, video codec,
+/// duration and bitrate stand in for the Media's, which are its first Part's; parts that are all
+/// files keep the Media's, which is what a real PMS was measured on.
+pub fn cut_to_part(media: &Value, index: usize) -> Value {
+    let mut cut = media.clone();
+    let part = media.get("Part").and_then(Value::as_array).and_then(|parts| parts.get(index));
+    if let (Some(object), Some(part)) = (cut.as_object_mut(), part) {
+        let own = text(part.get("container"));
+        if own.is_some() && (own == Some("hls")) != (text(media.get("container")) == Some("hls")) {
+            object.insert("container".to_string(), part["container"].clone());
+            // A live playlist has no duration: with the file's it was converted as a film that long.
+            match part.get("duration") {
+                Some(duration) => object.insert("duration".to_string(), duration.clone()),
+                None => object.shift_remove("duration"),
+            };
+            // The WAN limit is held against the Media's bitrate: this Part's, or none, which converts.
+            let whole = |name: &str| part.get(name).and_then(Value::as_i64).filter(|value| *value > 0);
+            match whole("size").zip(whole("duration")) {
+                Some((bytes, ms)) => object.insert("bitrate".to_string(), Value::from(bytes.saturating_mul(8) / ms)),
+                None => object.shift_remove("bitrate"),
+            };
+            // Direct play reads the codec off the Media: an HEVC file is no H.264 for the playlist before it.
+            if let Some(codec) = crate::catalog::part_streams(part).iter()
+                .find(|stream| stream.as_object().and_then(stream_type) == Some(1.0))
+                .and_then(|stream| stream.get("codec"))
+            {
+                object.insert("videoCodec".to_string(), codec.clone());
+            }
+        }
+        object.insert("Part".to_string(), Value::Array(vec![part.clone()]));
+    }
+    cut
+}
+
 /// The standard HLS streaming target given to a profile that declares none (see
 /// `effective_profile`). The single source of truth for that default.
 pub const DEFAULT_HLS_EXTRA: &str = "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac)";
@@ -1461,6 +1498,49 @@ mod tests {
         }
         for case in [("Generic", "http"), ("Android", "http"), ("Generic", "http,hls"), ("Generic", "hls")] {
             assert!(refused.contains(&case), "{case:?}");
+        }
+    }
+
+    #[test]
+    fn a_cut_media_names_the_container_of_a_part_that_is_or_follows_a_playlist() {
+        let media = |own: &str, parts: [Option<&str>; 2]| serde_json::json!({"container": own, "Part": parts.map(|container| match container {
+            Some(container) => serde_json::json!({"container": container}),
+            None => serde_json::json!({}),
+        })});
+        let mixed = media("mkv", [Some("mkv"), Some("hls")]);
+        assert_eq!(cut_to_part(&mixed, 0)["container"], "mkv");
+        assert_eq!(cut_to_part(&mixed, 1), serde_json::json!({"container": "hls", "Part": [{"container": "hls"}]}));
+        let mut film = mixed.clone();
+        film["duration"] = serde_json::json!(30000);
+        assert_eq!(cut_to_part(&film, 0)["duration"], 30000);
+        assert!(cut_to_part(&film, 1).get("duration").is_none(), "a live playlist after a film is no 30 s film");
+        // A 20 Mbps film after a 2 Mbps playlist is held to the WAN limit as 20 Mbps.
+        let mut film_second = media("hls", [Some("hls"), Some("mkv")]);
+        film_second["bitrate"] = serde_json::json!(2000);
+        assert!(cut_to_part(&film_second, 1).get("bitrate").is_none());
+        film_second["Part"][1]["duration"] = serde_json::json!(30000);
+        film_second["Part"][1]["size"] = serde_json::json!(75_000_000);
+        assert_eq!(cut_to_part(&film_second, 1)["bitrate"], 20000);
+        assert_eq!(cut_to_part(&film_second, 0)["bitrate"], 2000);
+        let playlist_first = media("hls", [Some("hls"), Some("mkv")]);
+        assert_eq!(cut_to_part(&playlist_first, 0)["container"], "hls");
+        assert_eq!(cut_to_part(&playlist_first, 1)["container"], "mkv");
+        // Files keep the Media's, and a Part that names none says nothing against it.
+        assert_eq!(cut_to_part(&media("mkv", [Some("mkv"), Some("mp4")]), 1)["container"], "mkv");
+        assert_eq!(cut_to_part(&media("hls", [None, None]), 1)["container"], "hls");
+        assert_eq!(cut_to_part(&mixed, 2), mixed);
+
+        // An HEVC file after an H.264 playlist is asked about as HEVC, its streams packed or not.
+        let profiles = parse_profiles(PROFILES).expect("profile fixture parses");
+        let roku = resolve(&profiles, "Roku").expect("Roku");
+        for (codec, plays) in [("h264", true), ("hevc", false)] {
+            let streams = serde_json::json!([{"streamType": 1, "codec": codec, "index": 0}, {"streamType": 2, "codec": "aac", "index": 1, "selected": true}]);
+            let of = |file: Value| serde_json::json!({"container": "hls", "videoCodec": "h264", "Part": [{"container": "hls"}, file]});
+            let cut = cut_to_part(&of(serde_json::json!({"container": "mkv", "Stream": streams})), 1);
+            assert_eq!(cut["videoCodec"], codec);
+            assert_eq!(direct_play(roku, &cut).0, plays, "{codec}");
+            let packed = of(serde_json::json!({"container": "mkv", crate::catalog::PACKED_STREAMS: streams.to_string()}));
+            assert_eq!(cut_to_part(&packed, 1)["videoCodec"], codec);
         }
     }
 }

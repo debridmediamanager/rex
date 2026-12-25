@@ -11985,19 +11985,16 @@ impl Runtime {
             .get("X-Plex-Client-Profile-Extra")
             .or_else(|| headers.get("x-plex-client-profile-extra"))
             .map_or("", String::as_str);
-        // Asked of the Part the decision is for (`partIndex`, the first when out of range, as
-        // `selected_for_engine` below picks it): a file after a source's playlist is a file.
+        // Asked of the Part the decision is for, which `selected_for_engine` below is too: a file
+        // after a source's playlist is a file. `int(raw_part) if raw_part.isdigit() and
+        // int(raw_part) < len(parts) else 0`: an out-of-range index decides the FIRST part.
         let part_for_protocol = {
             let index = part_raw
                 .parse::<usize>()
                 .ok()
                 .filter(|index| part_raw.bytes().all(|b| b.is_ascii_digit()) && *index < parts.len())
                 .unwrap_or(0);
-            let mut media = selected_media.clone();
-            if let (Some(object), Some(part)) = (media.as_object_mut(), parts.get(index).cloned()) {
-                object.insert("Part".to_string(), Value::Array(vec![part]));
-            }
-            media
+            decision::cut_to_part(&selected_media, index)
         };
         // One profile picks the protocol and decides: the client's Extra applied, and for a source's
         // playlist the default hls target when it names none. `transcode_plan`, the bare start and
@@ -12053,20 +12050,7 @@ impl Runtime {
         let selected_for_engine = if all_parts {
             selected_media.clone()
         } else {
-            // `int(raw_part) if raw_part.isdigit() and int(raw_part) < len(parts) else 0`:
-            // an out-of-range index decides the FIRST part.
-            let part_index = part_raw
-                .parse::<usize>()
-                .ok()
-                .filter(|index| part_raw.bytes().all(|b| b.is_ascii_digit()) && *index < parts.len())
-                .unwrap_or(0);
-            let mut media = selected_media.clone();
-            if let Some(object) = media.as_object_mut() {
-                if let Some(part) = parts.get(part_index).cloned() {
-                    object.insert("Part".to_string(), Value::Array(vec![part]));
-                }
-            }
-            media
+            part_for_protocol.clone()
         };
         let mut refusal = if all_parts {
             Some("App cannot direct play this item. Multi-part media requires a conversion when all parts are selected.".to_string())
@@ -12222,8 +12206,18 @@ impl Runtime {
                 object.shift_remove("summary");
             }
             let mut media = object.get("Media").and_then(Value::as_array)
-                .and_then(|rows| rows.get(media_index)).cloned().unwrap_or(selected_media);
+                .and_then(|rows| rows.get(media_index)).cloned().unwrap_or_else(|| selected_media.clone());
             if let Some(media_object) = media.as_object_mut() {
+                // A Part of another kind than the Media's is answered as what was decided (`cut_to_part`).
+                for field in ["container", "videoCodec", "duration", "bitrate"] {
+                    let decided = selected_for_engine.get(field);
+                    if decided != selected_media.get(field) {
+                        match decided {
+                            Some(value) => media_object.insert(field.to_string(), value.clone()),
+                            None => media_object.shift_remove(field),
+                        };
+                    }
+                }
                 if let Some(id) = media_object.get("id").cloned() {
                     media_object.insert("id".to_string(), json!(string_value(&id)));
                 }
@@ -22674,7 +22668,8 @@ impl Runtime {
         let (media_index, part_index) = media.iter().enumerate().find_map(|(media_index, media)| {
             let parts = media.get("Part").and_then(Value::as_array)?;
             let part_index = parts.iter().position(|part| part.get("id").and_then(Value::as_i64) == Some(part_id))?;
-            (media.get("container").and_then(Value::as_str) == Some("hls")).then_some((media_index, part_index))
+            let cut = decision::cut_to_part(media, part_index);
+            (cut.get("container").and_then(Value::as_str) == Some("hls")).then_some((media_index, part_index))
         })?;
         let key = row.get("ratingKey").map(string_value)?;
         let session = format!("part-{part_id}-{}", plextv::uuid4());
@@ -22825,8 +22820,10 @@ impl Runtime {
             .unwrap_or(false);
         if !download && request.method == "GET" {
             let bitrate = owner.get("Media").and_then(Value::as_array).into_iter().flatten()
-                .find(|media| media.get("Part").and_then(Field::as_array).is_some_and(|parts| parts.iter().any(|part| part.get("id").and_then(Value::as_i64) == Some(part_id))))
-                .and_then(|media| media.get("bitrate")).and_then(Value::as_i64).unwrap_or(0);
+                .find_map(|media| {
+                    let index = media.get("Part")?.as_array()?.iter().position(|part| part.get("id").and_then(Value::as_i64) == Some(part_id))?;
+                    decision::cut_to_part(media, index).get("bitrate").and_then(Value::as_i64)
+                }).unwrap_or(0);
             if let Err(error) = self.reserve_stream_admission(query, &request.headers, self.playback_lan(&request.headers), bitrate) {
                 return Response::error(503, error.reason());
             }

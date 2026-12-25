@@ -4779,13 +4779,10 @@ impl Runtime {
         let row = self.playback_row(key, query, headers)?;
         let media_rows = row.get("Media").and_then(Value::as_array).cloned().unwrap_or_default();
         let index = query.get("mediaIndex").and_then(|value| value.parse::<usize>().ok()).filter(|index| *index < media_rows.len()).unwrap_or(0);
-        let mut media = media_rows.get(index).cloned()?;
-        let parts = media.get("Part").and_then(Value::as_array).cloned().unwrap_or_default();
-        let part_index = query.get("partIndex").and_then(|value| value.parse::<usize>().ok()).filter(|index| *index < parts.len()).unwrap_or(0);
-        if let (Some(object), Some(part)) = (media.as_object_mut(), parts.get(part_index)) {
-            object.insert("Part".to_string(), json!([part]));
-        }
-        Some((media, index, part_index))
+        let media = media_rows.get(index)?;
+        let parts = media.get("Part").and_then(Value::as_array).map_or(0, Vec::len);
+        let part_index = query.get("partIndex").and_then(|value| value.parse::<usize>().ok()).filter(|index| *index < parts).unwrap_or(0);
+        Some((decision::cut_to_part(media, part_index), index, part_index))
     }
 
     /// Whether a bare `start` asks for the http stream: `protocol=http`, or a protocol list or
