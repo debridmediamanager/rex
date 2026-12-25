@@ -677,6 +677,8 @@ python3 tests/test_native_transcode.py      # the transcoder against generated c
 python3 tests/test_http_mkv.py              # every profile's streaming protocol converts and plays (a profile naming one rex
                                             # does not serve fails by name), live DASH a dynamic MPD, and Plex Desktop's
                                             # `protocol=http` Matroska stream across live channels and files; needs ffmpeg
+python3 tests/test_cast_live_hls.py         # a cast's request for a source's HLS channel: the Cast receiver's own Extra, profiles naming
+                                            # no streaming target, and a channel leaving out timestamps carried by one FFmpeg; needs ffmpeg
 python3 tests/test_livetv.py                # Live TV, a DVR of a source's live channels, against plexav's recorded answers (a
                                             # 1.43.4 PMS with an HDHomeRun and XMLTV): guide, What's On, pages, search, listings, the DVR,
                                             # Plex Web's and Android's tune played to decoded segments; a favourite plex.tv

@@ -204,6 +204,7 @@ jobs:
             export REX_TRANSCODER="$d/ffmpeg" PATH="$d:$PATH"
             python3 tests/test_native_transcode.py
             python3 tests/test_http_mkv.py
+            python3 tests/test_cast_live_hls.py
             python3 tests/test_livetv_schedule.py
             python3 tests/test_dash_audio_copy.py
             python3 tests/test_download_queue.py
@@ -394,6 +395,7 @@ jobs:
           export REX_TRANSCODER="$(cygpath -w "$dir/ffmpeg.exe")" PATH="$dir:$PATH"
           python tests/test_native_transcode.py
           python tests/test_http_mkv.py
+          python tests/test_cast_live_hls.py
           python tests/test_dash_audio_copy.py
 
   release:

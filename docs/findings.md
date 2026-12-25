@@ -17191,3 +17191,31 @@ nothing to stop a client allowed insecure connections. rex sends `httpsRequired=
 tried: a native client against the test rex (the Windows host was down, and Plex Web on
 app.plex.tv cannot open `http://` from its https page at all).
 
+
+## A client Extra joined by an unencoded `+`, and a channel that leaves out timestamps (2026-12-25, rex#21)
+
+The Plex Cast receiver joins the directives of its `X-Plex-Client-Profile-Extra` with a bare `+`
+(mrapierre's capture of a refused cast, `tests/fixtures/decisions/chromecast_cast_extra.json`). A
+query decodes that to a space. Asked of a throwaway, offline, unclaimed PMS 1.43.6.11212 with the
+Generic profile, `protocol=http` and a 720p H.264/AAC film over the quality cap
+(`probes/record_spaced_extra.py`, `spaced_extra_s1436.json`):
+
+| Directives joined by | PMS | rex before |
+|---|---|---|
+| `+` | 1001, mkv | 2000 / 4005 |
+| `%2B` | 1001, mkv | 1001, mkv |
+| `%20` | 2000 / 4005 | 2000 / 4005 |
+| (first directive only) | 2000 / 4005 | 2000 / 4005 |
+
+So PMS reads the raw `+` of this one parameter as the join, and a space is not one. rex does the
+same where it parses the query. A second decision of one session is answered from the first: the
+probe gives each request a session of its own.
+
+Two things here are rex's own and have no PMS measurement, since a PMS has no library item that is
+an HLS playlist. A profile that names no streaming target (Generic, Universal TV) converts such an
+item over HLS; a file it still refuses, as PMS does. And a copied video in the Matroska stream gets
+the timestamps its source left out: YouTube's MPEG-TS has the first P-frame after each keyframe with
+neither pts nor dts, Matroska refuses it ("Can't write packet with unknown timestamp"), FFmpeg exits
+and rex starts another at the live edge. `tests/test_cast_live_hls.py` clears those timestamps from
+a generated I-P-B-B-B channel: before, FFmpeg exited and the stream had decode errors; with the
+repair one FFmpeg carries all 30 s and 720 frames.
