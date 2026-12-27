@@ -286,7 +286,10 @@ simplest address is rex-direct, DMM's own plex.direct. Your own hostname works t
 way rex terminates TLS itself, on the same port as plain HTTP.
 
 - **rex-direct**, on by default: forward rex's port (32400) on your router to the rex
-  machine for use away from home. Nothing to restart: once claimed (step 5) rex gets two names
+  machine for use away from home. Forward only that port: the name rex-direct gives points at
+  your home's public IP, and anything else your router lets in, Windows Remote Desktop
+  (RDP, port 3389) above all, is open to the whole internet too. Reach those over Tailscale or
+  another VPN instead. Nothing to restart: once claimed (step 5) rex gets two names
   from DMM, `<hash>.rex-direct.debridmediamanager.com` pointed at your public IP and
   `lan.<hash>.rex-direct.debridmediamanager.com` pointed at rex's LAN IP, and a certificate
   for both, the first one in a few minutes (rex logs that it is being issued), and
