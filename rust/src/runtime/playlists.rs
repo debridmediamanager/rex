@@ -7,13 +7,31 @@
 //! `playlistItemID`s live on the `Playlist` itself.
 
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// `PLAYLIST_BASE`: playlists take 40000+ so a ratingKey names its own kind on sight.
 pub(super) const PLAYLIST_BASE: i64 = 40000;
 
 /// A list's per-user state, spliced in after `composite` (or `playlistType`).
 use super::collections::LIST_STATE;
+
+/// Source -> item id -> playlist title -> position.
+pub(super) type FeedPlaylists = BTreeMap<String, BTreeMap<String, BTreeMap<String, i64>>>;
+
+/// Every title one source's items name on a row, at the first of their positions.
+pub(super) fn all_named(items: &BTreeMap<String, BTreeMap<String, i64>>) -> BTreeMap<String, i64> {
+    let mut all = BTreeMap::new();
+    for (title, place) in items.values().flatten() {
+        all.entry(title.clone()).and_modify(|held: &mut i64| *held = (*held).min(*place)).or_insert(*place);
+    }
+    all
+}
+
+/// Where a source names `row` in its playlist `title`.
+fn named_place(row: &Value, source: &str, title: &str) -> Option<i64> {
+    let named = row.get("_feedPlaylists")?;
+    named.get(title).and_then(Value::as_i64).or_else(|| named.get(source)?.as_object()?.values().filter_map(|item| item.get(title)?.as_i64()).min())
+}
 
 impl Runtime {
     pub(super) fn playlist_columns(&self, id: &str) -> Map<String, Value> {
@@ -284,13 +302,56 @@ impl Runtime {
         )
     }
 
+    /// What each source's items named on `row` (`_feedPlaylists`). Before 2027-01-01 a row kept one list
+    /// of titles for every source and release, the last one sent: such a title is its playlist's
+    /// source's, the one holding the row where several made one of that title. Where no source's is
+    /// left a person deleted it, and it is known to every source of the row, so that none makes it
+    /// again.
+    pub(super) fn feed_playlist_records(&self, row: &Value) -> FeedPlaylists {
+        let mut named = FeedPlaylists::new();
+        for (name, value) in row.get("_feedPlaylists").and_then(Value::as_object).into_iter().flatten() {
+            let Some(place) = value.as_i64() else {
+                if let Ok(items) = serde_json::from_value(value.clone()) {
+                    named.insert(name.clone(), items);
+                }
+                continue;
+            };
+            let here: BTreeSet<String> = crate::catalog::releases(row).into_iter().map(|(source, ..)| source).collect();
+            let mut makers: Vec<(String, &Playlist)> = self
+                .playlists
+                .values()
+                .filter_map(|playlist| {
+                    let columns = self.edits.get(&playlist.id).filter(|columns| (**columns).get("_feedTitle").and_then(Value::as_str) == Some(name.as_str()))?;
+                    Some((string_value(columns.get("_feedSource")?), playlist))
+                })
+                .filter(|(source, _)| here.contains(source))
+                .collect();
+            if makers.len() > 1 {
+                let key = key_of(row).unwrap_or_default();
+                let holds = |playlist: &Playlist| playlist.items.contains(&key);
+                if makers.iter().any(|(_, playlist)| holds(playlist)) {
+                    makers.retain(|(_, playlist)| holds(playlist));
+                }
+            }
+            let mut sources: BTreeSet<String> = makers.into_iter().map(|(source, _)| source).collect();
+            if sources.is_empty() {
+                sources = here;
+            }
+            for source in sources {
+                named.entry(source).or_default().entry(String::new()).or_default().insert(name.clone(), place);
+            }
+        }
+        named
+    }
+
     /// Items' `playlists` (row key, item id, title -> position) on their rows, kept as
-    /// `_feedPlaylists`. Only what changed since the source's last list is applied, as its
-    /// `collections` are: a member a person took out stays out until the source drops it and names
-    /// it again, and a person's own members keep their places. A title the source names is the
-    /// owner's ordinary playlist the first time, found again by `_feedSource` and `_feedTitle`
-    /// whatever a person renames it; once the source empties one nobody edited, it is deleted.
-    /// Answers the ids whose rows changed.
+    /// `_feedPlaylists` by source and item: a film two sources hold, or one source's two releases of
+    /// it, is one row, in every playlist any of them names. Only what changed since the source's last
+    /// lists is applied, as its `collections` are: a member a person took out stays out until the
+    /// source drops it and names it again, and a person's own members keep their places. A title the
+    /// source names is the owner's ordinary playlist the first time, found again by `_feedSource` and
+    /// `_feedTitle` whatever a person renames it; once the source empties one nobody edited, it is
+    /// deleted. Answers the ids whose rows changed.
     pub(super) fn put_playlists(
         &mut self,
         source: &str,
@@ -299,14 +360,50 @@ impl Runtime {
         let mut changed = HashSet::new();
         // title -> (key, position, whether it was a member under the source's last list)
         let mut moves: BTreeMap<String, Vec<(String, Option<i64>, bool)>> = BTreeMap::new();
+        // Each row once, in the order pushed: a new playlist is of its first member's kind.
+        let mut rows: Vec<(&String, Vec<(&String, &BTreeMap<String, i64>)>)> = Vec::new();
+        let mut at: HashMap<&String, usize> = HashMap::new();
         for (key, id, wanted) in listed {
-            let Some(object) = self.catalog.get_mut(key).and_then(Value::as_object_mut) else { continue };
-            let before: BTreeMap<String, i64> = object
-                .get("_feedPlaylists")
-                .and_then(|value| serde_json::from_value(value.clone()).ok())
-                .unwrap_or_default();
-            if &before == wanted {
+            let index = *at.entry(key).or_insert(rows.len());
+            if index == rows.len() {
+                rows.push((key, Vec::new()));
+            }
+            rows[index].1.push((id, wanted));
+        }
+        for (key, items) in rows {
+            let Some(row) = self.catalog.get(key) else { continue };
+            let mut named = self.feed_playlist_records(row);
+            let mut own = named.remove(source).unwrap_or_default();
+            let before = all_named(&own);
+            // A list kept before items had their own is the first's to send one.
+            let mut unnamed = own.remove("");
+            let settled = unnamed.is_some();
+            let fresh = items.iter().filter(|(id, wanted)| own.get(*id).cloned().or_else(|| unnamed.take()).unwrap_or_default() != **wanted);
+            let fresh: Vec<String> = fresh.map(|(id, _)| id.to_string()).collect();
+            // A release that has left the row names nothing on it.
+            let recorded = own.len();
+            if recorded > 0 {
+                let here: HashSet<String> = crate::catalog::releases(row).into_iter().filter(|(of, ..)| of == source).map(|(_, id, ..)| id).collect();
+                own.retain(|id, _| here.contains(id));
+            }
+            if fresh.is_empty() && !settled && own.len() == recorded {
                 continue;
+            }
+            for (id, wanted) in items {
+                own.remove(id);
+                if !wanted.is_empty() {
+                    own.insert(id.clone(), wanted.clone());
+                }
+            }
+            let wanted = all_named(&own);
+            if !own.is_empty() {
+                named.insert(source.to_string(), own);
+            }
+            let Some(object) = self.catalog.get_mut(key).and_then(Value::as_object_mut) else { continue };
+            if named.is_empty() {
+                object.shift_remove("_feedPlaylists");
+            } else {
+                object.insert("_feedPlaylists".to_string(), json!(named));
             }
             for (title, position) in &before {
                 if wanted.get(title) != Some(position) {
@@ -316,12 +413,7 @@ impl Runtime {
             for (title, position) in wanted.iter().filter(|(title, _)| !before.contains_key(*title)) {
                 moves.entry(title.clone()).or_default().push((key.clone(), Some(*position), false));
             }
-            if wanted.is_empty() {
-                object.shift_remove("_feedPlaylists");
-            } else {
-                object.insert("_feedPlaylists".to_string(), json!(wanted));
-            }
-            changed.insert(id.clone());
+            changed.extend(fresh);
         }
         for (title, moved) in moves {
             let made = |runtime: &Self, id: &String| {
@@ -359,8 +451,8 @@ impl Runtime {
                 .items
                 .iter()
                 .filter_map(|key| {
-                    let place = self.catalog.get(key)?.pointer(&format!("/_feedPlaylists/{}", title.replace('~', "~0").replace('/', "~1")))?;
-                    Some((key.clone(), place.as_i64()?))
+                    let place = named_place(self.catalog.get(key)?, source, &title)?;
+                    Some((key.clone(), place))
                 })
                 .collect();
             let mut placing: Vec<(String, i64)> = Vec::new();
@@ -408,6 +500,117 @@ impl Runtime {
             self.dirty = true;
         }
         changed
+    }
+
+    /// The items a source's playlists hold that its records name, those whose file is no longer on the
+    /// row included: one in the trash that another source's release took the row of.
+    pub(super) fn playlist_items_of(&self, source: &str) -> BTreeSet<(String, String)> {
+        let made = |id: &String| self.edits.get(id).is_some_and(|columns| columns.get("_feedSource").and_then(Value::as_str) == Some(source));
+        let members = self.playlists.iter().filter(|(id, _)| made(id)).flat_map(|(_, playlist)| &playlist.items);
+        members
+            .filter_map(|key| {
+                let named = self.catalog.get(key)?.get("_feedPlaylists")?.get(source)?.as_object()?;
+                Some(named.keys().map(|sid| (key.clone(), sid.clone())).collect::<Vec<_>>())
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// A source's items (row key, item id) have left rows that stay: out of the playlists they alone
+    /// named there.
+    pub(super) fn withdraw_playlists(&mut self, source: &str, left: Vec<(String, String)>) {
+        let left: Vec<_> = left
+            .into_iter()
+            .filter(|(key, _)| self.catalog.get(key).is_some_and(|row| row.get("_feedPlaylists").is_some()))
+            .map(|(key, sid)| (key, sid, BTreeMap::new()))
+            .collect();
+        self.put_playlists(source, &left);
+    }
+
+    /// A list kept before items had their own given to its source, before a release leaves the row and
+    /// says no more whose it was.
+    pub(super) fn settle_playlists(&mut self, key: &str) {
+        let Some(row) = self.catalog.get(key) else { return };
+        if !row.get("_feedPlaylists").and_then(Value::as_object).is_some_and(|named| named.values().any(Value::is_i64)) {
+            return;
+        }
+        let named = self.feed_playlist_records(row);
+        if let Some(object) = self.catalog.get_mut(key).and_then(Value::as_object_mut) {
+            object.insert("_feedPlaylists".to_string(), json!(named));
+        }
+    }
+
+    /// A source's item has gone from one row to another, a title it is placed as now or an edition
+    /// split off: its list goes along, and its place in each playlist, unless another of the source's
+    /// items on the old row names that one too. What a person had taken it out of stays so.
+    pub(super) fn move_playlists(&mut self, source: &str, sid: &str, from: &str, to: &str) {
+        if from == to || self.catalog.get(from).is_none_or(|row| row.get("_feedPlaylists").is_none()) {
+            return;
+        }
+        let (Some(old), Some(new)) = (self.catalog.get(from), self.catalog.get(to)) else { return };
+        let others = crate::catalog::releases(old).iter().any(|(of, id, ..)| of == source && id != sid);
+        let (mut old, mut new) = (self.feed_playlist_records(old), self.feed_playlist_records(new));
+        let Some(items) = old.get_mut(source) else { return };
+        // One kept before items had their own is the source's last release's to take along.
+        let unnamed = if others { None } else { items.remove("") };
+        let Some(titles) = items.remove(sid).or(unnamed) else { return };
+        let left = all_named(items);
+        old.retain(|_, items| !items.is_empty());
+        new.entry(source.to_string()).or_default().insert(sid.to_string(), titles.clone());
+        for (key, named) in [(from, old), (to, new)] {
+            if let Some(object) = self.catalog.get_mut(key).and_then(Value::as_object_mut) {
+                if named.is_empty() {
+                    object.shift_remove("_feedPlaylists");
+                } else {
+                    object.insert("_feedPlaylists".to_string(), json!(named));
+                }
+            }
+        }
+        let made: Vec<(String, String)> = self
+            .playlists
+            .keys()
+            .filter_map(|id| {
+                let columns = self.edits.get(id).filter(|columns| (**columns).get("_feedSource").and_then(Value::as_str) == Some(source))?;
+                let title = columns.get("_feedTitle").and_then(Value::as_str)?;
+                titles.contains_key(title).then(|| (id.clone(), title.to_string()))
+            })
+            .collect();
+        for (id, title) in made {
+            let fresh = self.next_playlist_item_id();
+            let Some(mut playlist) = self.playlists.get(&id).cloned() else { continue };
+            let Some(at) = playlist.items.iter().position(|item| item == from) else { continue };
+            let there = playlist.items.iter().any(|item| item == to);
+            match (left.contains_key(&title), there) {
+                (false, false) => playlist.items[at] = to.to_string(),
+                (false, true) => {
+                    playlist.items.remove(at);
+                    playlist.item_ids.remove(at);
+                }
+                (true, false) => {
+                    playlist.items.insert(at + 1, to.to_string());
+                    playlist.item_ids.insert(at + 1, fresh);
+                }
+                (true, true) => {}
+            }
+            // Each in its own place now: the two shared the first of theirs.
+            for key in [from, to] {
+                let place = |key: &str| named_place(self.catalog.get(key)?, source, &title);
+                let (Some(at), Some(own)) = (playlist.items.iter().position(|item| item == key), place(key)) else { continue };
+                let (item, item_id) = (playlist.items.remove(at), playlist.item_ids.remove(at));
+                let before = playlist.items[..at].iter().any(|other| place(other).is_some_and(|place| place > own));
+                let after = playlist.items[at..].iter().any(|other| place(other).is_some_and(|place| place < own));
+                let at = if before || after {
+                    playlist.items.iter().position(|other| place(other).is_some_and(|place| place > own)).unwrap_or(playlist.items.len())
+                } else {
+                    at
+                };
+                playlist.items.insert(at, item);
+                playlist.item_ids.insert(at, item_id);
+            }
+            self.edits.entry(id.clone()).or_default().insert("updatedAt".to_string(), json!(now()));
+            self.playlists.insert(id, playlist);
+        }
+        self.dirty = true;
     }
 
     /// `PUT /playlists/{id}` (and the `/library/metadata/{id}` alias): the item edit

@@ -161,34 +161,39 @@ impl Runtime {
     /// source named (`_feedPlaylists`, `_feedCollections`, `_curation`) goes along, so it can still
     /// take the title out again, but never a member a person put there.
     pub(super) fn carry_lists(&mut self, folded: &HashMap<String, String>) {
-        // Each list's members after the fold, with the places in the old list they come from.
-        let carried = |items: &[String], stays: &dyn Fn(&str) -> bool| -> Option<Vec<(usize, String)>> {
+        // Each list's members after the fold, with the places in the old list they come from. `first`:
+        // of two that are one now the earlier stays, whichever it was.
+        let carried = |items: &[String], first: bool, stays: &dyn Fn(&str) -> bool| -> Option<Vec<(usize, String)>> {
             if !items.iter().any(|item| folded.contains_key(item)) {
                 return None;
             }
-            let mut held: HashSet<&String> = items.iter().filter(|item| !folded.contains_key(*item)).collect();
+            let mut held: HashSet<&String> = items.iter().filter(|item| !first && !folded.contains_key(*item)).collect();
             Some(
                 items
                     .iter()
                     .enumerate()
                     .filter_map(|(at, item)| match folded.get(item) {
                         Some(survivor) => (stays(survivor) && held.insert(survivor)).then(|| (at, survivor.clone())),
-                        None => Some((at, item.clone())),
+                        None => (!first || held.insert(item)).then(|| (at, item.clone())),
                     })
                     .collect(),
             )
         };
-        // The source playlists a survivor was in already, by the title the source gave them, but
-        // not where the absorbed row brings it into another source's of that title.
-        let mut listed: HashSet<(String, String)> = HashSet::new();
-        let mut joined: HashSet<(String, String)> = HashSet::new();
+        // The source playlists a survivor was in already: (survivor, source, the title it gave).
+        let mut listed: HashSet<(String, String, String)> = HashSet::new();
+        // What each row's sources named, read before the lists change.
+        let mut named: HashMap<&String, playlists::FeedPlaylists> = folded.iter().flat_map(|(key, survivor)| [key, survivor])
+            .filter_map(|key| Some((key, self.feed_playlist_records(self.catalog.get(key)?)))).collect();
         let survivors: HashSet<&String> = folded.values().collect();
         for playlist in self.playlists.values_mut().chain(self.hidden_playlists.values_mut()) {
-            if let Some(title) = self.edits.get(&playlist.id).and_then(|columns| columns.get("_feedTitle")).map(string_value) {
-                listed.extend(playlist.items.iter().filter(|item| survivors.contains(item)).map(|item| (item.clone(), title.clone())));
-                joined.extend(playlist.items.iter().filter_map(|item| folded.get(item)).filter(|to| !playlist.items.contains(*to)).map(|to| (to.clone(), title.clone())));
+            // A source's is in the order of its positions, where the title is at the first it has now.
+            let sourced = self.edits.get(&playlist.id).filter(|columns| columns.contains_key("_feedTitle"));
+            if let Some(columns) = sourced {
+                let of = |name: &str| columns.get(name).map(string_value).unwrap_or_default();
+                let (source, title) = (of("_feedSource"), of("_feedTitle"));
+                listed.extend(playlist.items.iter().filter(|item| survivors.contains(item)).map(|item| (item.clone(), source.clone(), title.clone())));
             }
-            if let Some(kept) = carried(&playlist.items, &|_| true) {
+            if let Some(kept) = carried(&playlist.items, sourced.is_some(), &|_| true) {
                 playlist.item_ids = kept.iter().filter_map(|(at, _)| playlist.item_ids.get(*at).copied()).collect();
                 playlist.items = kept.into_iter().map(|(_, item)| item).collect();
             }
@@ -199,7 +204,7 @@ impl Runtime {
             let stays = |survivor: &str| {
                 !agents && self.catalog.get(survivor).and_then(|row| row.get("librarySectionID")).map(string_value).as_deref() == Some(collection.section.as_str())
             };
-            let Some(kept) = carried(&collection.items, &stays) else { continue };
+            let Some(kept) = carried(&collection.items, false, &stays) else { continue };
             let name = collection.tag_name();
             tags.extend(kept.iter().filter(|(at, _)| folded.contains_key(&collection.items[*at])).map(|(_, survivor)| (survivor.clone(), name.clone())));
             collection.items = kept.into_iter().map(|(_, item)| item).collect();
@@ -224,15 +229,21 @@ impl Runtime {
             }
             let (old, mut row) = (old.clone(), new.clone());
             let Some(object) = row.as_object_mut() else { continue };
-            if let Some(theirs) = old.get("_feedPlaylists").and_then(Value::as_object) {
-                if let Some(own) = object.entry("_feedPlaylists").or_insert_with(|| json!({})).as_object_mut() {
-                    // A person's own entry, where the survivor was in it unnamed, stays theirs.
-                    for (title, place) in theirs.iter().filter(|(title, _)| {
-                        let list = (survivor.clone(), title.to_string());
-                        !listed.contains(&list) || joined.contains(&list)
-                    }) {
-                        own.entry(title.clone()).or_insert_with(|| place.clone());
+            if let Some(theirs) = named.remove(key).filter(|named| !named.is_empty()) {
+                let own = named.entry(survivor).or_default();
+                for (source, items) in &theirs {
+                    let held = own.get(source).map(playlists::all_named).unwrap_or_default();
+                    for (id, titles) in items {
+                        // A person's own entry, where the survivor was in it unnamed, stays theirs.
+                        for (title, place) in titles.iter().filter(|(title, _)| {
+                            held.contains_key(*title) || !listed.contains(&(survivor.clone(), source.clone(), title.to_string()))
+                        }) {
+                            own.entry(source.clone()).or_default().entry(id.clone()).or_default().entry(title.clone()).or_insert(*place);
+                        }
                     }
+                }
+                if !own.is_empty() {
+                    object.insert("_feedPlaylists".to_string(), json!(own));
                 }
             }
             if old.get("librarySectionID").map(string_value) == new.get("librarySectionID").map(string_value) {
@@ -398,6 +409,18 @@ impl Runtime {
         }
     }
 
+    /// A row split off `key`, holding some of its releases: what they named in playlists goes along.
+    pub(super) fn add_split(&mut self, key: &str, split: &mut Value) {
+        if let Some(object) = split.as_object_mut() {
+            object.shift_remove("_feedPlaylists");
+        }
+        self.catalog.add(split.clone());
+        let to = key_of(split).unwrap_or_default();
+        for (source, sid, ..) in crate::catalog::releases(split) {
+            self.move_playlists(&source, &sid, key, &to);
+        }
+    }
+
     /// `PUT /library/metadata/{id}/split`: one row per Media again, each new row on a
     /// fresh key carrying the source's metadata, its guid and locks included.
     pub(super) fn route_split(&mut self, key: &str) -> Response {
@@ -416,6 +439,7 @@ impl Runtime {
             // `/children` and found by the tag filter, while the collection keeps the
             // `childCount` it had, as after a merge. rex copied the tag and listed only the source.
             self.freeze_merged_collections(key);
+            self.settle_playlists(key);
             let kind = original
                 .get("type")
                 .and_then(Value::as_str)
@@ -444,7 +468,7 @@ impl Runtime {
                     // `includeGuids` listing.
                 }
                 super::agent_extras::forget_extras(&mut clone);
-                self.catalog.add(clone.clone());
+                self.add_split(key, &mut clone);
                 self.deleted.remove(&new_key);
                 for collection in self.collections.values_mut() {
                     if !collection.smart {
@@ -594,10 +618,10 @@ mod tests {
     #[test]
     fn a_source_emptying_its_playlist_leaves_the_entry_a_person_added() {
         let list = |places: &[(&str, i64)]| places.iter().map(|(title, place)| (title.to_string(), *place)).collect();
-        let named = |key: &str, places| vec![(key.to_string(), key.to_string(), places)];
+        let named = |key: &str, id: &str, places| vec![(key.to_string(), id.to_string(), places)];
         for added in [true, false] {
             let mut runtime = films(|_| {});
-            runtime.put_playlists("s", &named("2", list(&[("Mix", 1)])));
+            runtime.put_playlists("s", &named("2", "two", list(&[("Mix", 1)])));
             if added {
                 let playlist = runtime.playlists.values_mut().next().unwrap();
                 playlist.items.push("1".into());
@@ -605,7 +629,7 @@ mod tests {
             }
             carry(&mut runtime, "2", "1");
             assert_eq!(runtime.playlists.values().next().unwrap().items, ["1"]);
-            runtime.put_playlists("s", &named("1", list(&[])));
+            runtime.put_playlists("s", &named("1", "two", list(&[])));
             assert_eq!(runtime.playlists.len(), usize::from(added), "a person's stays, the source's own goes");
         }
     }
@@ -613,17 +637,118 @@ mod tests {
     #[test]
     fn two_sources_playlists_of_one_title_each_keep_their_own() {
         let list = |places: &[(&str, i64)]| places.iter().map(|(title, place)| (title.to_string(), *place)).collect();
-        let named = |key: &str, places| vec![(key.to_string(), key.to_string(), places)];
+        let named = |key: &str, id: &str, places| vec![(key.to_string(), id.to_string(), places)];
         let mut runtime = films(|_| {});
-        runtime.put_playlists("a", &named("3", list(&[("Mix", 1)])));
+        runtime.put_playlists("a", &named("3", "three", list(&[("Mix", 1)])));
         let playlist = runtime.playlists.values_mut().next().unwrap();
         playlist.items.push("1".into());
         playlist.item_ids.push(99);
-        runtime.put_playlists("b", &named("2", list(&[("Mix", 1)])));
+        runtime.put_playlists("b", &named("2", "two", list(&[("Mix", 1)])));
         carry(&mut runtime, "2", "1");
-        runtime.put_playlists("b", &named("1", list(&[])));
+        runtime.put_playlists("b", &named("1", "two", list(&[])));
         let left: Vec<Vec<String>> = runtime.playlists.values().map(|playlist| playlist.items.iter().cloned().collect()).collect();
         assert_eq!(left, [["3", "1"]], "b's goes, a's keeps the film a person added");
+    }
+
+    #[test]
+    fn a_list_kept_before_each_item_had_its_own_is_its_playlists_sources() {
+        let list = |places: &[(&str, i64)]| places.iter().map(|(title, place)| (title.to_string(), *place)).collect();
+        let held = |runtime: &Runtime| -> Vec<(String, usize)> {
+            let mut all: Vec<_> = runtime.playlists.values().map(|playlist| (string_value(&runtime.edits[&playlist.id]["_feedSource"]), playlist.items.len())).collect();
+            all.sort();
+            all
+        };
+        let media = json!([{"_source": "a", "_sid": "x", "Part": []}, {"_source": "b", "_sid": "y", "Part": []}]);
+        let old = |runtime: &mut Runtime| {
+            set(runtime, "1", "Media", media.clone());
+            runtime.put_playlists("a", &[("1".into(), "x".into(), list(&[("Mix", 1)]))]);
+            set(runtime, "1", "_feedPlaylists", json!({"Mix": 1}));
+        };
+        // a's own list again changes nothing, and it can still take the film out.
+        let mut runtime = films(old);
+        assert!(runtime.put_playlists("a", &[("1".into(), "x".into(), list(&[("Mix", 1)]))]).is_empty());
+        runtime.put_playlists("a", &[("1".into(), "x".into(), list(&[]))]);
+        assert!(runtime.playlists.is_empty());
+        // b's list leaves a's alone, and a title of its own is its own playlist.
+        let mut runtime = films(old);
+        runtime.put_playlists("b", &[("1".into(), "y".into(), list(&[("Mix", 1)]))]);
+        assert_eq!(held(&runtime), [("a".to_string(), 1), ("b".to_string(), 1)]);
+        assert_eq!(runtime.catalog.get("1").unwrap()["_feedPlaylists"], json!({"a": {"": {"Mix": 1}}, "b": {"y": {"Mix": 1}}}));
+        runtime.put_playlists("a", &[("1".into(), "x".into(), list(&[]))]);
+        assert_eq!(held(&runtime), [("b".to_string(), 1)]);
+        // A playlist a person deleted stays deleted, whichever source had named it.
+        let mut runtime = films(old);
+        runtime.playlists.clear();
+        for (source, id) in [("b", "y"), ("a", "x")] {
+            runtime.put_playlists(source, &[("1".into(), id.into(), list(&[("Mix", 1)]))]);
+        }
+        assert!(runtime.playlists.is_empty());
+    }
+
+    #[test]
+    fn a_release_split_off_takes_its_own_playlist_along_and_nothing_a_person_took_out() {
+        let list = |titles: &[&str]| titles.iter().map(|title| (title.to_string(), 1)).collect();
+        let media = json!([{"_source": "a", "_sid": "x", "Part": []}, {"_source": "a", "_sid": "y", "Part": []}]);
+        let mut runtime = films(|runtime| set(runtime, "1", "Media", media));
+        runtime.put_playlists("a", &[("1".into(), "x".into(), list(&["Both", "X"])), ("1".into(), "y".into(), list(&["Both", "Out", "Y"]))]);
+        let of = |runtime: &Runtime, title: &str| runtime.playlists.values().find(|playlist| playlist.title == title).map(|playlist| (playlist.items.clone(), playlist.item_ids.clone()));
+        let out = runtime.playlists.values_mut().find(|playlist| playlist.title == "Out").unwrap();
+        out.items.clear();
+        out.item_ids.clear();
+        let before = of(&runtime, "Y").unwrap();
+        runtime.route_split("1");
+        let split = runtime.catalog.hot().lazy().filter_map(|row| key_of(&row)).find(|key| !["1", "2", "3"].contains(&key.as_str())).unwrap();
+        let titles = |title: &str| of(&runtime, title).unwrap().0;
+        assert_eq!(titles("X"), ["1"]);
+        assert_eq!(of(&runtime, "Y").unwrap(), (vec![split.clone()], before.1), "on its playlistItemID");
+        assert_eq!(titles("Both"), ["1".to_string(), split.clone()]);
+        assert!(titles("Out").is_empty());
+        // Pushed again on the row it has now, nothing changes, and it is the one to take itself out.
+        assert!(runtime.put_playlists("a", &[(split.clone(), "y".into(), list(&["Both", "Out", "Y"]))]).is_empty());
+        runtime.put_playlists("a", &[(split, "y".into(), list(&[]))]);
+        assert_eq!((of(&runtime, "Y"), of(&runtime, "Both").unwrap().0), (None, vec!["1".to_string()]));
+    }
+
+    #[test]
+    fn a_fold_keeps_a_sources_order_and_a_replaced_releases_list_goes() {
+        let at = |place: i64| BTreeMap::from([("Mix".to_string(), place)]);
+        let order = |runtime: &Runtime| runtime.playlists.values().flat_map(|playlist| playlist.items.clone()).collect::<Vec<_>>();
+        let mut runtime = films(|_| {});
+        runtime.put_playlists("a", &[("2".into(), "two".into(), at(1)), ("3".into(), "three".into(), at(2)), ("1".into(), "one".into(), at(3))]);
+        carry(&mut runtime, "2", "1");
+        assert_eq!(order(&runtime), ["1", "3"]);
+        // The absorbed row was in the trash: its file is not on the survivor, whose own names nothing.
+        set(&mut runtime, "1", "Media", json!([{"_source": "a", "_sid": "new", "Part": []}]));
+        runtime.put_playlists("a", &[("1".into(), "new".into(), BTreeMap::new())]);
+        assert_eq!(order(&runtime), ["3"]);
+    }
+
+    #[test]
+    fn two_releases_split_each_take_their_own_place_and_an_old_list_follows_its_source() {
+        let at = |place: i64| BTreeMap::from([("Mix".to_string(), place)]);
+        let order = |runtime: &Runtime| runtime.playlists.values().flat_map(|playlist| playlist.items.clone()).collect::<Vec<_>>();
+        let media = |sources: [&str; 2]| json!([{"_source": sources[0], "_sid": "x", "Part": []}, {"_source": sources[1], "_sid": "y", "Part": []}]);
+        for (x, y, first) in [(1, 3, true), (3, 1, false)] {
+            let mut runtime = films(|runtime| set(runtime, "1", "Media", media(["a", "a"])));
+            runtime.put_playlists("a", &[("1".into(), "x".into(), at(x)), ("2".into(), "two".into(), at(2)), ("1".into(), "y".into(), at(y))]);
+            runtime.route_split("1");
+            let split = order(&runtime).into_iter().find(|key| key != "1" && key != "2").unwrap();
+            assert_eq!(order(&runtime), if first { ["1", "2", &split] } else { [split.as_str(), "2", "1"] });
+        }
+        // Named by b, by a list kept for the whole row; b's release leaves it, or is split off.
+        for split in [false, true] {
+            let mut runtime = films(|runtime| set(runtime, "1", "Media", media(["a", "b"])));
+            runtime.put_playlists("b", &[("1".into(), "y".into(), at(1))]);
+            set(&mut runtime, "1", "_feedPlaylists", json!({"Mix": 1}));
+            if split {
+                runtime.route_split("1");
+                assert!(order(&runtime).len() == 1 && order(&runtime) != ["1"], "{:?}", order(&runtime));
+            } else {
+                assert!(runtime.drop_version("1", "b", "y"));
+                runtime.withdraw_playlists("b", vec![("1".into(), "y".into())]);
+                assert!(runtime.playlists.is_empty());
+            }
+        }
     }
 
     fn views(value: Value) -> Map<String, Value> {

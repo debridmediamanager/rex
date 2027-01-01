@@ -1063,6 +1063,7 @@ fn remove(shared: &SharedRuntime, source: &Source, ids: &[String], keys: &[Strin
     let (mut trashed, mut deleted, mut released, mut unknown) = (0, 0, 0, 0);
     let mut sections = BTreeMap::new();
     let mut doomed = Vec::new();
+    let mut left = Vec::new();
     let mut seen = HashSet::new();
     for id in ids {
         if !seen.insert(id) {
@@ -1076,13 +1077,21 @@ fn remove(shared: &SharedRuntime, source: &Source, ids: &[String], keys: &[Strin
         match rows.get(id) {
             // One release of a row holding several: that Media goes, the row stays.
             Some(key) if guard.drop_version(key, &source.name, id) => {
+                left.push((key.clone(), id.to_string()));
                 deleted += 1;
                 guard.dirty = true;
             }
-            Some(key) => doomed.push(key.clone()),
+            Some(key) => {
+                // Deleted for good, its playlists' places go as a release's do; in the trash it keeps them.
+                if !source.trash {
+                    left.push((key.clone(), id.to_string()));
+                }
+                doomed.push(key.clone());
+            }
             None => unknown += 1,
         }
     }
+    guard.withdraw_playlists(&source.name, left);
     doomed.extend(keys.iter().cloned());
     for key in &doomed {
         if guard.catalog.get(key).is_none() {
@@ -1152,6 +1161,8 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
 
     // -- under the lock: which library, which row, what has to be identified ---------------
     let mut plans: Vec<(Item, Library, Plan)> = Vec::new();
+    // Items that left a row of several releases, for the row they are placed on now.
+    let mut left: Vec<(String, String)> = Vec::new();
     {
         let mut guard = lock(shared);
         let rows = guard.feed_rows(&source.name, items.iter().map(|item| item.id.as_str()));
@@ -1231,6 +1242,8 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
                 if titled {
                     if !guard.drop_version(key, &source.name, &item.id) {
                         guard.purge_row(key);
+                    } else {
+                        left.push((item.id.clone(), key.clone()));
                     }
                     guard.dirty = true;
                     existing = None;
@@ -1258,6 +1271,8 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
                 if placed {
                     if !guard.drop_version(key, &source.name, &item.id) {
                         guard.purge_row(key);
+                    } else {
+                        left.push((item.id.clone(), key.clone()));
                     }
                     guard.dirty = true;
                     existing = None;
@@ -1278,6 +1293,7 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
                         && !guard.matched_by_hand(row)
                 });
                 if leaves && guard.drop_version(key, &source.name, &item.id) {
+                    left.push((item.id.clone(), key.clone()));
                     guard.dirty = true;
                     existing = None;
                 }
@@ -1287,6 +1303,7 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
             if let (Some((key, _)), false, true) = (&existing, retry, item.media_info.is_some()) {
                 let leaves = guard.catalog.get(key).is_some_and(|row| part_leaves(row, &source.name, &item) && !guard.matched_by_hand(row));
                 if leaves && guard.drop_version(key, &source.name, &item.id) {
+                    left.push((item.id.clone(), key.clone()));
                     guard.dirty = true;
                     existing = None;
                 }
@@ -1633,7 +1650,15 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
             regrouped.insert(id.clone());
         }
     }
-    let rows = guard.feed_rows(&source.name, listed.iter().map(|(id, _)| id.as_str()));
+    let rows = guard.feed_rows(&source.name, listed.iter().map(|(id, _)| id.as_str()).chain(left.iter().map(|(id, _)| id.as_str())));
+    let mut gone = Vec::new();
+    for (id, from) in left {
+        match rows.get(&id) {
+            Some(to) => guard.move_playlists(&source.name, &id, &from, to),
+            None => gone.push((from, id)),
+        }
+    }
+    guard.withdraw_playlists(&source.name, gone);
     let listed: Vec<(String, String, BTreeMap<String, i64>)> =
         listed.into_iter().filter_map(|(id, wanted)| Some((rows.get(&id)?.clone(), id, wanted))).collect();
     regrouped.extend(guard.put_playlists(&source.name, &listed));
@@ -2700,7 +2725,12 @@ impl Runtime {
             self.release(key);
         }
         let mut removed = held.len();
-        for (key, sids, whole) in self.source_items(source) {
+        let items = self.source_items(source);
+        // Before the rows go, so that a playlist of nothing else goes too.
+        let mut left: Vec<(String, String)> = items.iter().flat_map(|(key, sids, _)| sids.iter().map(|sid| (key.clone(), sid.clone()))).collect();
+        left.extend(self.playlist_items_of(source));
+        self.withdraw_playlists(source, left);
+        for (key, sids, whole) in items {
             removed += sids.len();
             if whole {
                 self.purge_row(&key);
@@ -3096,6 +3126,7 @@ impl Runtime {
         }
         if title_changed && media.len() > 1 {
             self.freeze_merged_collections(key);
+            self.settle_playlists(key);
             let selected = media.remove(index);
             if let Some(row) = self.catalog.get_mut(key).and_then(Value::as_object_mut) {
                 row.insert("Media".to_string(), json!(media));
@@ -3113,7 +3144,7 @@ impl Runtime {
                 row.insert("_editionTitle".to_string(), json!(edition));
             }
             super::agent_extras::forget_extras(&mut split);
-            self.catalog.add(split.clone());
+            self.add_split(key, &mut split);
             self.deleted.remove(&new_key);
             for collection in self.collections.values_mut().filter(|collection| !collection.smart) {
                 if let Some(position) = collection.items.iter().position(|item| item == key) {
@@ -4649,6 +4680,7 @@ impl Runtime {
     /// One release of a row holding several gone: its Media dropped, the row's own
     /// source fields its new first Media's. Answers false for a row of one release.
     pub(super) fn drop_version(&mut self, key: &str, source: &str, sid: &str) -> bool {
+        self.settle_playlists(key);
         let Some(row) = self.catalog.get(key) else {
             return false;
         };
