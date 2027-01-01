@@ -468,6 +468,8 @@ What the fields do:
   on its position and `playlistItemID`; a list holding both keeps the survivor's entry. So does the show an emptied
   show's last episode moved to. A collection Plex's agent made is left to the agent, and a
   merge a person makes in Plex still drops the absorbed row's entry, as a real PMS does.
+  It takes each account's watch state too: the later viewing's resume point (counted from the first Part's start), the
+  highest play count, the later rating, and the history.
 - **Only video, or a track.** An item whose file is not a video (by extension) or is a sample is rejected,
   as Plex's scanners skip them. The videos are the extensions a real PMS makes a playable Part of
   (findings, "Which files are videos"): `3g2 3gp asf avc avi avs bivx divx dv dvr-ms evo fli flv

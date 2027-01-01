@@ -770,6 +770,8 @@ python3 tests/test_feed_fold_rounds.py      # the releases of one episode (one a
                                             # file of each of them (fun's Animaniacs S1E66: You Risk Your Life beside the local Jockey for Position row)
 python3 tests/test_feed_fold_lists.py       # rows a source's correction makes one keep their playlist entries and collections on the survivor (a
                                             # user's two-part My Name Is Earl S3E6; a film, a show); a person's merge still drops them
+python3 tests/test_feed_fold_watch.py       # those rows keep what every account did on either: a shared user's watch, rating and resume point, the
+                                            # owner's of both rows, a second part's point, the history
 python3 tests/test_feed_source_named_move.py # a file placed by ids moves, on its key, to a show its source names itself (`kind: episode`, no
                                             # ids): the show it leaves keeps its title and goes once empty; a person's state and match kept (One Pace)
 python3 tests/test_feed_retry_placed.py     # an episode its source placed that Plex's agent had not named is named by the ten-minute retry, without a push (Animaniacs), one of several releases placed alike too (Re:ZERO S1E79)

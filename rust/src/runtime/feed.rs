@@ -2472,6 +2472,23 @@ fn join_parts(media: &mut [Value], theirs: &[Value]) -> bool {
     true
 }
 
+/// Where each Part of `row`'s first Media started in it, and starts in the Media of `media` it is in
+/// now; None where a Part ahead has no length. A trashed row's Part is in none and stays as it was.
+fn part_starts(media: &[Value], row: &Value) -> Vec<(i64, Option<i64>)> {
+    fn starts(media: &Value) -> Vec<(&Value, Option<i64>)> {
+        let mut at = Some(0);
+        media["Part"].as_array().into_iter().flatten().map(|part| {
+            let start = at;
+            at = at.zip(part["duration"].as_i64()).map(|(at, length)| at + length);
+            (&part["id"], start)
+        }).collect()
+    }
+    let now: Vec<_> = media.iter().flat_map(starts).collect();
+    starts(&row["Media"][0]).into_iter()
+        .filter_map(|(id, was)| Some((was?, now.iter().find(|(held, _)| *held == id).map_or(was, |(_, start)| *start))))
+        .collect()
+}
+
 /// Which title a row a source pushed is, for folding: a film's section, agent guid and edition;
 /// an episode's season and index, whatever guid identification gave it. None for an unmatched
 /// film (a `local://` guid is its own key's), one waiting for a probe, and a row no source pushed.
@@ -4340,6 +4357,7 @@ impl Runtime {
         }
         if !merged.is_empty() {
             self.carry_lists(&merged);
+            self.carry_views(&merged, &HashMap::new());
         }
         for parent in [season, show].into_iter().flatten() {
             self.drop_if_empty(&parent);
@@ -4483,6 +4501,8 @@ impl Runtime {
         let mut folded = HashMap::new();
         let mut gone = Vec::new();
         let mut untrash = Vec::new();
+        // Files made Parts of one Media: where each row's own start in it (`carry_views`).
+        let mut starts: HashMap<String, Vec<(i64, Option<i64>)>> = HashMap::new();
         for (_, pending) in slots {
             // Rows in the trash are folded only into what is there: their files are gone.
             if pending.len() < 2 || pending.iter().all(|row| row.1) || only.is_some_and(|only| !pending.iter().any(|row| only.contains(&row.3))) {
@@ -4510,6 +4530,7 @@ impl Runtime {
                 let mut media = if revived { Vec::new() } else { tagged_media(&first) };
                 let mut emptied = false;
                 let mut joined = false;
+                let mut taken = vec![first.clone()];
                 for entry in &rows[1..] {
                     let (_, trashed, _, other) = entry;
                     let Some(row) = self.catalog.get(other).cloned() else {
@@ -4534,7 +4555,11 @@ impl Runtime {
                     }
                     releases.extend(theirs);
                     folded.insert(other.clone(), survivor.clone());
+                    taken.push(row.clone());
                     gone.push(row);
+                }
+                if joined {
+                    starts.extend(taken.iter().filter_map(|row| Some((key_of(row)?, part_starts(&media, row)))));
                 }
                 // A row in the trash that another release of its episode joins leaves it with that
                 // release's files, as a real PMS's item takes a new file of its episode: Freakazoid's
@@ -4601,6 +4626,7 @@ impl Runtime {
             }
         }
         self.carry_lists(&folded);
+        self.carry_views(&folded, &starts);
         let folded_keys: HashSet<String> = folded.keys().cloned().collect();
         self.catalog.remove_many(&folded_keys);
         // Once the trashed rows are gone, their season and show leave the trash with them.
@@ -4732,6 +4758,20 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_starts_after_those_ahead_of_it() {
+        let part = |id: i64| json!({"id": id, "duration": id * 1000});
+        let row = |parts: &[i64]| json!({"Media": [{"Part": parts.iter().map(|id| part(*id)).collect::<Vec<_>>()}]});
+        // Another release first, then 1 and 3 with 2 between them.
+        let media = [row(&[9])["Media"][0].clone(), row(&[1, 2, 3])["Media"][0].clone()];
+        assert_eq!(part_starts(&media, &row(&[1, 3])), [(0, Some(0)), (1000, Some(3000))]);
+        assert_eq!(part_starts(&media, &row(&[2])), [(0, Some(1000))]);
+        assert_eq!(part_starts(&media, &row(&[9])), [(0, Some(0))]);
+        assert_eq!(part_starts(&media, &row(&[7])), [(0, Some(0))], "a trashed row's");
+        let unknown = [json!({"Part": [{"id": 1}, part(2)]})];
+        assert_eq!(part_starts(&unknown, &row(&[2])), [(0, None)]);
+    }
 
     #[test]
     fn describing_again_at_a_start_lets_requests_in_between_short_batches() {

@@ -11,6 +11,60 @@ fn key_base(kind: &str) -> i64 {
     }
 }
 
+fn unplayed(views: &Map<String, Value>) -> bool {
+    ["lastViewedAt", "viewCount", "viewOffset"].iter().all(|name| views.get(*name).is_none())
+}
+
+/// One account's `rows` (key and view fields) merged into `survivor`'s `views`, and its Continue
+/// Watching hide: the last viewing's row was hidden or not, and an unplayed episode, offered next, can
+/// have been hidden too, which no play since undoes.
+fn merge_account(views: &mut Map<String, Value>, rows: Vec<(&String, Map<String, Value>)>, hidden: &mut HashSet<String>, survivor: &String) {
+    let mut last = hidden.remove(survivor);
+    let mut next = last && unplayed(views);
+    for (key, theirs) in rows {
+        let was = hidden.remove(key);
+        next |= was && unplayed(&theirs);
+        if merge_views(views, &theirs) {
+            last = was;
+        }
+    }
+    if last || next {
+        hidden.insert(survivor.clone());
+    }
+}
+
+/// One account's view fields of two rows that are one title, `theirs` into `own`. The resume point
+/// is the later viewing's, its absence included: a title finished since has none. The highest count,
+/// not the sum: rows of one guid each hold the same plays, and two parts watched are one viewing. The
+/// rating is the later one. Answers whether the last viewing is now `theirs`.
+fn merge_views(own: &mut Map<String, Value>, theirs: &Map<String, Value>) -> bool {
+    let number = |views: &Map<String, Value>, name: &str| views.get(name).and_then(Value::as_i64).unwrap_or(0);
+    // An imported resume point can have no time.
+    let later = number(theirs, "lastViewedAt") > number(own, "lastViewedAt") || (unplayed(own) && !unplayed(theirs));
+    if later {
+        match theirs.get("viewOffset") {
+            Some(offset) => own.insert("viewOffset".to_string(), offset.clone()),
+            None => own.shift_remove("viewOffset"),
+        };
+    }
+    // A rating taken back leaves `lastRatedAt` without one: later, it stands too.
+    let unrated = own.get("userRating").is_none() && own.get("lastRatedAt").is_none();
+    if unrated || number(theirs, "lastRatedAt") > number(own, "lastRatedAt") {
+        for name in ["userRating", "lastRatedAt"] {
+            match theirs.get(name) {
+                Some(value) => own.insert(name.to_string(), value.clone()),
+                None => own.shift_remove(name),
+            };
+        }
+    }
+    for name in ["viewCount", "lastViewedAt", "lastSkippedAt", "_viewUpdatedAt"] {
+        if number(theirs, name) > number(own, name) {
+            own.insert(name.to_string(), theirs[name].clone());
+        }
+    }
+    later
+}
+
 impl Runtime {
     /// A split's new row takes a key NEVER used before (measured: 67 after 57), not
     /// the one a merge just freed: the highest used or retired key in the type's
@@ -228,6 +282,103 @@ impl Runtime {
                 if let Some(slot) = self.catalog.get_mut(survivor) {
                     *slot = row;
                 }
+            }
+        }
+    }
+
+    /// What each account did on rows a source's push merged into others (`folded`, as in
+    /// `carry_lists`), handed to the survivor before they are retired: the owner's view fields, every
+    /// other account's, the Continue Watching hides, the history and its counts. The fold kept the row
+    /// the owner had watched and dropped the rest, so a shared user's watch, rating and resume point
+    /// went with the absorbed row (2027-01-01). rex writes one guid's view state to all its rows
+    /// (`update_view`); these are one title too. What a real PMS does when a file's match moves it
+    /// onto another item is unmeasured.
+    ///
+    /// `parts` is the rows whose files became Parts of one Media with others', each with where its own
+    /// Parts started and where they start now (`feed::part_starts`): a resume point moves along. None
+    /// where a Part ahead has no length, and the point, which would land elsewhere, is left behind.
+    pub(super) fn carry_views(&mut self, folded: &HashMap<String, String>, parts: &HashMap<String, Vec<(i64, Option<i64>)>>) {
+        let mut groups: BTreeMap<&String, Vec<&String>> = BTreeMap::new();
+        for (key, survivor) in folded {
+            groups.entry(survivor).or_default().push(key);
+        }
+        groups.values_mut().for_each(|keys| keys.sort());
+        let moved = |key: &str, mut views: Map<String, Value>| {
+            let offset = views.get("viewOffset").and_then(Value::as_i64);
+            if let (Some(starts), Some(offset)) = (parts.get(key), offset) {
+                match starts.iter().rev().find(|(was, _)| *was <= offset).and_then(|(was, now)| Some(offset - was + (*now)?)) {
+                    Some(offset) => views["viewOffset"] = json!(offset),
+                    None => {
+                        views.shift_remove("viewOffset");
+                    }
+                }
+            }
+            views
+        };
+        let fields = |row: &Value| -> Map<String, Value> {
+            accounts::VIEW_FIELDS.iter().filter_map(|name| Some((name.to_string(), row.get(*name)?.clone()))).collect()
+        };
+        for (survivor, keys) in &groups {
+            let Some(row) = self.catalog.get(survivor) else { continue };
+            let held = fields(row);
+            let mut views = moved(survivor, held.clone());
+            let rows = keys.iter().filter_map(|key| Some((*key, moved(key, fields(self.catalog.get(key)?))))).collect();
+            merge_account(&mut views, rows, &mut self.hidden_continue, survivor);
+            if views == held {
+                continue;
+            }
+            if let Some(object) = self.catalog.get_mut(survivor).and_then(Value::as_object_mut) {
+                for name in accounts::VIEW_FIELDS {
+                    match views.get(name) {
+                        Some(value) => {
+                            object.insert(name.to_string(), value.clone());
+                        }
+                        None => {
+                            object.shift_remove(name);
+                        }
+                    }
+                }
+            }
+        }
+        for (account, state) in self.account_states.iter_mut() {
+            for (survivor, keys) in &groups {
+                let held = state.views.get(*survivor).and_then(Value::as_object).cloned().unwrap_or_default();
+                let mut views = moved(survivor, held.clone());
+                let mut rows = Vec::new();
+                for key in keys {
+                    let theirs = state.views.remove(*key);
+                    if theirs.is_some() {
+                        self.account_views_changed.insert(format!("{account}/{key}"));
+                    }
+                    rows.push((*key, moved(key, theirs.as_ref().and_then(Value::as_object).cloned().unwrap_or_default())));
+                }
+                merge_account(&mut views, rows, &mut state.hidden_continue, survivor);
+                if views != held {
+                    self.account_views_changed.insert(format!("{account}/{survivor}"));
+                    state.views.insert(survivor.to_string(), Value::Object(views));
+                }
+            }
+        }
+        for viewed in std::iter::once(&mut self.viewed_in_session).chain(self.account_states.values_mut().map(|state| &mut state.viewed_in_session)) {
+            for (key, survivor) in folded {
+                if viewed.remove(key) {
+                    viewed.insert(survivor.clone());
+                }
+            }
+        }
+        for entry in self.history.iter_mut().filter_map(Value::as_object_mut) {
+            for (name, path) in [("ratingKey", false), ("key", true), ("parentKey", true), ("grandparentKey", true)] {
+                let Some(held) = entry.get(name).map(string_value) else { continue };
+                let key = if path { held.strip_prefix("/library/metadata/").unwrap_or_default() } else { held.as_str() };
+                if let Some(survivor) = folded.get(key) {
+                    entry.insert(name.to_string(), if path { json!(format!("/library/metadata/{survivor}")) } else { json!(survivor) });
+                }
+            }
+        }
+        let counts = self.view_counts.get_mut();
+        for (key, survivor) in folded {
+            if let Some(count) = counts.remove(key) {
+                *counts.entry(survivor.clone()).or_insert(0) += count;
             }
         }
     }
@@ -473,5 +624,87 @@ mod tests {
         runtime.put_playlists("b", &named("1", list(&[])));
         let left: Vec<Vec<String>> = runtime.playlists.values().map(|playlist| playlist.items.iter().cloned().collect()).collect();
         assert_eq!(left, [["3", "1"]], "b's goes, a's keeps the film a person added");
+    }
+
+    fn views(value: Value) -> Map<String, Value> {
+        value.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn the_later_viewing_decides_the_resume_point() {
+        let finished = json!({"viewCount": 1, "lastViewedAt": 200});
+        let halfway = json!({"viewOffset": 90000, "lastViewedAt": 100});
+        for (own, theirs, want) in [
+            (&finished, &halfway, json!({"viewCount": 1, "lastViewedAt": 200})),
+            (&halfway, &finished, json!({"viewCount": 1, "lastViewedAt": 200})),
+            // Started again after it was finished.
+            (&json!({"viewCount": 2, "lastViewedAt": 50}), &halfway, json!({"viewCount": 2, "lastViewedAt": 100, "viewOffset": 90000})),
+            (&json!({}), &halfway, halfway.clone()),
+            // The same plays on two rows of one guid are not counted twice.
+            (&finished, &finished, finished.clone()),
+            (&json!({"userRating": 6.0, "lastRatedAt": 10}), &json!({"userRating": 8.0, "lastRatedAt": 20}), json!({"userRating": 8.0, "lastRatedAt": 20})),
+            (&json!({"userRating": 6.0, "lastRatedAt": 30}), &json!({"userRating": 8.0, "lastRatedAt": 20}), json!({"userRating": 6.0, "lastRatedAt": 30})),
+            // Taken back since.
+            (&json!({"userRating": 6.0, "lastRatedAt": 30}), &json!({"lastRatedAt": 40}), json!({"lastRatedAt": 40})),
+            (&json!({"lastRatedAt": 40}), &json!({"userRating": 6.0, "lastRatedAt": 30}), json!({"lastRatedAt": 40})),
+        ] {
+            let mut got = views(own.clone());
+            merge_views(&mut got, &views(theirs.clone()));
+            assert_eq!(Value::Object(got), want, "{own} + {theirs}");
+        }
+    }
+
+    #[test]
+    fn a_parts_resume_point_moves_with_the_part() {
+        // The second row held a file's Part, or Parts 1 and 3 that a Part 2 came between.
+        for (starts, offset, want) in [
+            (vec![(0, Some(600_000))], 90_000, json!(690_000)),
+            (vec![(0, None)], 90_000, Value::Null),
+            (vec![(0, Some(0)), (600_000, Some(1_200_000))], 720_000, json!(1_320_000)),
+            (vec![(0, Some(0)), (600_000, Some(1_200_000))], 500_000, json!(500_000)),
+        ] {
+            let mut runtime = films(|_| {});
+            runtime.account_states.entry(7).or_default().views.insert("2".into(), json!({"viewOffset": offset, "lastViewedAt": 5}));
+            runtime.carry_views(&HashMap::from([("2".to_string(), "1".to_string())]), &HashMap::from([("2".to_string(), starts)]));
+            let state = &runtime.account_states[&7];
+            assert_eq!(state.views["1"].get("viewOffset").cloned().unwrap_or_default(), want);
+            assert!(!state.views.contains_key("2"));
+            assert!(runtime.account_views_changed.contains("7/1") && runtime.account_views_changed.contains("7/2"));
+        }
+    }
+
+    #[test]
+    fn a_hidden_unplayed_row_hides_the_title_in_whatever_order_rows_fold() {
+        let (two, three) = ("2".to_string(), "3".to_string());
+        for (hidden, unhidden) in [(&two, &three), (&three, &two)] {
+            let mut rows = vec![(hidden, Map::new()), (unhidden, views(json!({"viewOffset": 90_000, "lastViewedAt": 9})))];
+            rows.sort_by_key(|(key, _)| key.to_string());
+            let mut own = views(json!({"lastViewedAt": 5, "viewCount": 1}));
+            let mut hides = HashSet::from([hidden.clone()]);
+            merge_account(&mut own, rows, &mut hides, &"1".to_string());
+            assert_eq!(hides, HashSet::from(["1".to_string()]));
+            assert_eq!(own["viewOffset"], 90_000);
+        }
+    }
+
+    #[test]
+    fn a_hide_follows_the_resume_point_it_was_made_on() {
+        // (the hidden row, when each was last watched, whether the survivor is hidden)
+        for (hidden, own, theirs, want) in [("2", 0, 5, true), ("2", 9, 5, false), ("1", 9, 5, true), ("1", 1, 5, false), ("1", 0, 0, true), ("2", 0, 0, true), ("2", 9, 0, true), ("1", 0, 5, true)] {
+            let mut runtime = films(|_| {});
+            let state = runtime.account_states.entry(7).or_default();
+            state.hidden_continue.insert(hidden.into());
+            for (key, at) in [("1", own), ("2", theirs)] {
+                if at > 0 {
+                    state.views.insert(key.into(), json!({"viewOffset": 90_000, "lastViewedAt": at}));
+                }
+            }
+            if (hidden, own, theirs) == ("2", 0, 5) {
+                runtime.account_states.get_mut(&7).unwrap().views.insert("2".into(), json!({"viewOffset": 90_000}));
+            }
+            runtime.carry_views(&HashMap::from([("2".to_string(), "1".to_string())]), &HashMap::new());
+            let state = &runtime.account_states[&7];
+            assert_eq!(state.hidden_continue, if want { HashSet::from(["1".to_string()]) } else { HashSet::new() }, "{hidden} {own} {theirs}");
+        }
     }
 }
