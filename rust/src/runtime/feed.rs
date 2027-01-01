@@ -4325,6 +4325,22 @@ impl Runtime {
                 self.remove_clips(&parent_key, true);
             }
         }
+        // The show its last episode left is the show that episode is in now, as one re-identified
+        // in place is (`reidentify_show`): its lists follow, and its season's. Two shows of one
+        // story made one dropped the collection the first was in (Monster's, 2027-01-01).
+        let mut merged = HashMap::new();
+        for (left, field) in [(&season, "parentRatingKey"), (&show, "grandparentRatingKey")] {
+            let (Some(left), Some(row)) = (left, self.catalog.get(key)) else { continue };
+            let there = |field: &str| row.get(field).map(string_value).filter(|key| !key.is_empty());
+            if let Some(to) = there(field).filter(|to| to != left && there("grandparentRatingKey") != show) {
+                if self.leaves_refs(left).is_empty() {
+                    merged.insert(left.clone(), to);
+                }
+            }
+        }
+        if !merged.is_empty() {
+            self.carry_lists(&merged);
+        }
         for parent in [season, show].into_iter().flatten() {
             self.drop_if_empty(&parent);
         }
@@ -4584,6 +4600,7 @@ impl Runtime {
                 self.refresh_primary_extra(survivor);
             }
         }
+        self.carry_lists(&folded);
         let folded_keys: HashSet<String> = folded.keys().cloned().collect();
         self.catalog.remove_many(&folded_keys);
         // Once the trashed rows are gone, their season and show leave the trash with them.

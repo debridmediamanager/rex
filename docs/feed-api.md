@@ -464,6 +464,10 @@ What the fields do:
   episode. An unmatched film (`local://`) and a row awaiting a probe never fold. Each id stays
   addressable: the listing names every id on the row's key, a push updates its own Part, a
   part read streams from its own source and path. A row of several releases is not re-identified by one of them.
+  The row that survives takes the others' places in playlists and collections, each playlist entry
+  on its position and `playlistItemID`; a list holding both keeps the survivor's entry. So does the show an emptied
+  show's last episode moved to. A collection Plex's agent made is left to the agent, and a
+  merge a person makes in Plex still drops the absorbed row's entry, as a real PMS does.
 - **Only video, or a track.** An item whose file is not a video (by extension) or is a sample is rejected,
   as Plex's scanners skip them. The videos are the extensions a real PMS makes a playable Part of
   (findings, "Which files are videos"): `3g2 3gp asf avc avi avs bivx divx dv dvr-ms evo fli flv

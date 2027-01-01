@@ -1,0 +1,63 @@
+{
+ "_about": "A rex user's report (Discord, 2026-12-28): the two items their zurg pushed for My Name Is Earl S3E6, both without `part`, and the `part` its correction adds. ids, paths, sizes, hash and placement are theirs, durations those they measured. Their rex.db and the probes were not available: a suite gives each the stand-in probe of `test_feed_parts.py`. `whole` is the other release's whole episode on the same number: its file name and duration are theirs, its folder, hash and size stand-ins.",
+ "parts": [
+  {
+   "id": "shows/My Name Is Earl (2005) Season 1-4 S01-S04 (1080p Mixed x265 HEVC 10bit AAC 5.1 Silence)/My Name Is Earl (2005) - S03E07 - Our Other Cops is On! (1) (1080p AMZN WEB-DL x265 Silence).mkv",
+   "path": "shows/My Name Is Earl (2005) Season 1-4 S01-S04 (1080p Mixed x265 HEVC 10bit AAC 5.1 Silence)/My Name Is Earl (2005) - S03E07 - Our Other Cops is On! (1) (1080p AMZN WEB-DL x265 Silence).mkv",
+   "ids": {
+    "imdb": "tt0460091",
+    "tmdb": 2317,
+    "tvdb": 75397
+   },
+   "name": "My Name Is Earl (2005) Season 1-4 S01-S04 (1080p Mixed x265 HEVC 10bit AAC 5.1 Silence) [QxR]",
+   "release": "shows/My Name Is Earl (2005) Season 1-4 S01-S04 (1080p Mixed x265 HEVC 10bit AAC 5.1 Silence)",
+   "hash": "66e797203096bfa0125ea764473b6aaaf3b09226",
+   "folder": "My Name Is Earl (2005) Season 1-4 S01-S04 (1080p Mixed x265 HEVC 10bit AAC 5.1 Silence)/Season 3 (WEB)",
+   "size": 763270931,
+   "kind": "episode",
+   "season": 3,
+   "episode": 6,
+   "tmdb_episode": 170344,
+   "part": 1,
+   "duration": "1257.757000"
+  },
+  {
+   "id": "shows/My Name Is Earl (2005) Season 1-4 S01-S04 (1080p Mixed x265 HEVC 10bit AAC 5.1 Silence)/My Name Is Earl (2005) - S03E08 - Our Other Cops is On! (2) (1080p AMZN WEB-DL x265 Silence).mkv",
+   "path": "shows/My Name Is Earl (2005) Season 1-4 S01-S04 (1080p Mixed x265 HEVC 10bit AAC 5.1 Silence)/My Name Is Earl (2005) - S03E08 - Our Other Cops is On! (2) (1080p AMZN WEB-DL x265 Silence).mkv",
+   "ids": {
+    "imdb": "tt0460091",
+    "tmdb": 2317,
+    "tvdb": 75397
+   },
+   "name": "My Name Is Earl (2005) Season 1-4 S01-S04 (1080p Mixed x265 HEVC 10bit AAC 5.1 Silence) [QxR]",
+   "release": "shows/My Name Is Earl (2005) Season 1-4 S01-S04 (1080p Mixed x265 HEVC 10bit AAC 5.1 Silence)",
+   "hash": "66e797203096bfa0125ea764473b6aaaf3b09226",
+   "folder": "My Name Is Earl (2005) Season 1-4 S01-S04 (1080p Mixed x265 HEVC 10bit AAC 5.1 Silence)/Season 3 (WEB)",
+   "size": 777599761,
+   "kind": "episode",
+   "season": 3,
+   "episode": 6,
+   "tmdb_episode": 170344,
+   "part": 2,
+   "duration": "1291.791000"
+  }
+ ],
+ "whole": {
+  "id": "shows/My Name Is Earl S03 Marjenbo/My Name Is Earl  S03E07  Our Other Cops is On! (1)_60FPS.mp4",
+  "path": "shows/My Name Is Earl S03 Marjenbo/My Name Is Earl  S03E07  Our Other Cops is On! (1)_60FPS.mp4",
+  "ids": {
+   "imdb": "tt0460091",
+   "tmdb": 2317,
+   "tvdb": 75397
+  },
+  "name": "My Name Is Earl S03 Marjenbo",
+  "release": "shows/My Name Is Earl S03 Marjenbo",
+  "hash": "0000000000000000000000000000000000000001",
+  "size": 1500000000,
+  "kind": "episode",
+  "season": 3,
+  "episode": 6,
+  "tmdb_episode": 170344,
+  "duration": "2340.867000"
+ }
+}
