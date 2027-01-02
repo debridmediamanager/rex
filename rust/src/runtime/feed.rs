@@ -323,8 +323,14 @@ impl Item {
         let file = text("file").unwrap_or_else(|| source.default_file(&path));
         // A source that serves an HLS playlist (a YouTube relay) names it `.m3u8`, a video only
         // by its probe: rex plays one through a conversion, never as a file.
-        let playlist = file.to_ascii_lowercase().ends_with(".m3u8")
-            && value.pointer("/media_info/format/format_name").and_then(Value::as_str) == Some("hls");
+        let digest = text("probe").filter(|probe| probe.len() <= 128);
+        // One sent by its probe's digest alone is taken as the file rex knows, or asked for whole.
+        let playlist = is_playlist(&file)
+            && match value.get("media_info").filter(|probe| !probe.is_null()) {
+                Some(probe) => probe.pointer("/format/format_name").and_then(Value::as_str) == Some("hls"),
+                // Whether it is live, as a channel must be, only its probe tells.
+                None => digest.is_some() && value.get("channel").is_none_or(Value::is_null),
+            };
         // A file its source pushes as a track is music (`music.rs`), by its kind: rex reads no
         // tag of it. Anything else is a video, as Plex's scanners take a video library's files.
         let track = text("kind").as_deref() == Some("track");
@@ -495,7 +501,7 @@ impl Item {
             library: value.get("library").map(string_value).filter(|v| !v.is_empty() && v != "null"),
             size: value.get("size").and_then(Value::as_u64).filter(|size| *size > 0).or_else(|| probed_size(value)).unwrap_or(0),
             hash: text("hash").map(|hash| hash.to_ascii_lowercase()),
-            probe: text("probe").filter(|probe| probe.len() <= 128),
+            probe: digest,
             tmdb: id_text("tmdb"),
             folder: value.get("folder").and_then(Value::as_str).map(|folder| folder.trim_matches('/').to_string()),
             // A probe with no streams is no probe: Plex Web will not play such an item
@@ -1454,6 +1460,7 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
     let mut new_rows: BTreeMap<String, Vec<Arrival>> = BTreeMap::new();
     let mut libraries: HashMap<String, Library> = HashMap::new();
     let mut probed = Vec::new();
+    let mut filled = 0;
     let mut touched = HashSet::new();
     // Each re-identified row's new identity: a show all of whose episodes move to the
     // same one is re-identified in place, keeping its key and its seasons'.
@@ -1516,6 +1523,9 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
                     }
                 }
                 changed |= guard.feed_update_row(&key, &source.name, &item, adopt, &mut probed);
+                // Before the row can take in another release, or go into another row, by what
+                // follows.
+                filled += guard.fill_probes(std::mem::take(&mut probed));
                 if relocate {
                     changed |= guard.relocate(&library, &key);
                 }
@@ -1621,7 +1631,6 @@ fn upsert(shared: &SharedRuntime, source: &Source, values: &[Value], mut seen: O
             None => counts.unchanged += 1,
         }
     }
-    let filled = guard.fill_probes(probed);
     touched.extend(created.iter().cloned());
     let mut folded: HashSet<String> = guard.fold_versions(Some(&touched), &HashSet::new()).into_keys().collect();
     folded.extend(folded_new);
@@ -3174,7 +3183,7 @@ impl Runtime {
     /// An existing row and a push of its id: adopt it for the source, restore it from the
     /// trash, follow a moved file and a new size, and queue a probe it was waiting for.
     /// Answers whether anything changed.
-    fn feed_update_row(&mut self, key: &str, source: &str, item: &Item, adopt: bool, probed: &mut Vec<(String, Value)>) -> bool {
+    fn feed_update_row(&mut self, key: &str, source: &str, item: &Item, adopt: bool, probed: &mut Vec<(String, Option<i64>, Value)>) -> bool {
         let mut changed = false;
         if self.catalog.get(key).is_some_and(|row| row.get("deletedAt").is_some()) {
             // Measured (6a2): the file back before the trash was emptied is the same row.
@@ -3248,7 +3257,8 @@ impl Runtime {
                 changed = true;
             }
         }
-        if own("_path").and_then(Value::as_str) != Some(item.path.as_str()) {
+        let repathed = own("_path").and_then(Value::as_str) != Some(item.path.as_str());
+        if repathed {
             put(self, "_path", Some(json!(item.path)));
             changed = true;
         }
@@ -3321,7 +3331,30 @@ impl Runtime {
         let current = part(&row).unwrap_or_default();
         let moved = current.get("file").and_then(Value::as_str) != Some(item.file.as_str());
         let resized = item.size > 0 && current.get("size").and_then(Value::as_u64) != Some(item.size);
-        if moved || resized {
+        // A playlist has no size of its own: the file it replaces had.
+        let playlist = is_playlist(&item.path) || is_playlist(&item.file);
+        let sizeless = (moved || repathed) && playlist && item.size == 0 && current.get("size").is_some();
+        // The details of a file that moved are asked of the first push to bring a probe of it,
+        // which may come after the one that moved it.
+        let waiting = first && row.pointer(&format!("/Media/{index}/_moved")).is_some();
+        let elsewhere = moved || repathed || waiting;
+        if first && elsewhere && waiting == item.media_info.is_some() {
+            if let Some(media) = self
+                .catalog
+                .get_mut(key)
+                .and_then(|row| row.get_mut("Media"))
+                .and_then(|media| media.get_mut(index))
+                .and_then(Value::as_object_mut)
+            {
+                if waiting {
+                    media.shift_remove("_moved");
+                } else {
+                    media.insert("_moved".to_string(), json!(true));
+                }
+                changed = true;
+            }
+        }
+        if moved || resized || sizeless {
             if let Some(part) = self
                 .catalog
                 .get_mut(key)
@@ -3338,6 +3371,9 @@ impl Runtime {
                 }
                 if resized {
                     part.insert("size".to_string(), json!(item.size));
+                }
+                if sizeless {
+                    part.shift_remove("size");
                 }
             }
             changed = true;
@@ -3363,31 +3399,40 @@ impl Runtime {
         }
         if row.get("_probePending").is_some_and(truthy) {
             if let Some(probe) = &item.media_info {
-                probed.push((key.to_string(), probe.clone()));
+                probed.push((key.to_string(), None, probe.clone()));
                 changed = true;
             }
-        } else if let (Some(probe), Some([old]), true) =
-            (&item.media_info, row.get("Media").and_then(Value::as_array).map(Vec::as_slice), item.path.ends_with(".m3u8"))
+        } else if let (Some(probe), Some(old), true) =
+            (&item.media_info, row.pointer(&format!("/Media/{index}")), elsewhere || playlist)
         {
             // A playlist probed with streams at other indexes or of other codecs is another stream
             // under the same id: a Stremio addon's live channel back from another mirror
             // (2026-10-24). The conversion maps tracks by these indexes, so the row takes the new
             // streams; and a scan type newly known on the same layout too, which decides the
-            // deinterlace (rex-live-sports reading field_order off the frames, 2026-10-27). Only a playlist: a file does not change under its id, and building every
-            // pushed file's Media to compare would cost each push of a large library.
+            // deinterlace (rex-live-sports reading field_order off the frames, 2026-10-27). So is
+            // one of another picture size, and a title its source now plays from another file: a
+            // YouTube video set to 360p kept the details of its 1080p playlist (2027-01-02). Only
+            // these: a file does not change under its id and path, and building every pushed file's
+            // Media to compare would cost each push of a large library.
+            let parts = old.get("Part").and_then(Value::as_array).map_or(0, Vec::len);
             let part = old.pointer("/Part/0").cloned().unwrap_or_default();
-            let file = part.get("file").and_then(Value::as_str).unwrap_or_default();
             let fresh = mediainfo::build_media(
                 probe,
                 old.get("id").and_then(Value::as_i64).unwrap_or(0),
                 part.get("id").and_then(Value::as_i64).unwrap_or(0),
                 part.get("key").and_then(Value::as_str).unwrap_or_default(),
-                file,
-                part.get("size").and_then(Value::as_i64).unwrap_or(0),
-                Some(&extension(file)),
+                &item.file,
+                item.size as i64,
+                Some(&extension(&item.file)),
             );
-            if stream_layout(&fresh) != stream_layout(old) {
-                probed.push((key.to_string(), probe.clone()));
+            let other = |field: &str| fresh.get(field) != old.get(field);
+            // A Media of several Parts would lose the others: it is not built from one's probe.
+            if parts <= 1 && (stream_layout(&fresh) != stream_layout(old) || other("width") || other("height") || elsewhere && other("container")) {
+                // The old probe's digest says nothing of the new details.
+                if item.probe.is_none() {
+                    put(self, "_probe", None);
+                }
+                probed.push((key.to_string(), part.get("id").and_then(Value::as_i64), probe.clone()));
                 changed = true;
             }
         }
@@ -5060,6 +5105,125 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A moved file's new details go on the version it is, and never on a Media of several Parts,
+    /// which would lose the other Parts.
+    #[test]
+    fn a_moved_file_of_another_size_keeps_its_version_and_its_other_parts() {
+        let probes: Value = serde_json::from_str(include_str!("../../../tests/fixtures/feed/quality_probes_0102.json")).unwrap();
+        let dir = work("moved-quality");
+        let (shared, key) = runtime_with_episode(&dir);
+        let mut guard = shared.lock().unwrap();
+        let source = Source::register("test", &json!({"url": "http://127.0.0.1:9"})).unwrap();
+        let media = || {
+            let mut media = mediainfo::build_media(&probes["hls1080"], 1, 11, "/library/parts/11/1/file.m3u8", "/shows/one.m3u8", 0, Some("m3u8"));
+            for (field, value) in [("_source", "test"), ("_sid", "one"), ("_path", "one.m3u8"), ("_folder", ""), ("_hash", "abc"), ("_probe", "old"), ("_matched_at", "then")] {
+                media[field] = json!(value);
+            }
+            media["_analysis"] = json!({"11": {"fingerprint": "f"}});
+            media["_chapters"] = json!([{"index": 1}]);
+            media["Part"][0]["_trackChosen"] = json!(true);
+            media
+        };
+        let pushed = json!({"id": "one", "path": "one.mp4", "file": "/shows/one.mp4", "folder": "", "probe": "new", "media_info": probes["mp4360"]});
+        let item = Item::parse(&source, &pushed).unwrap();
+
+        guard.catalog.get_mut(&key).unwrap()["Media"] = json!([media()]);
+        let mut probed = Vec::new();
+        assert!(guard.feed_update_row(&key, "test", &item, false, &mut probed));
+        assert_eq!(probed.len(), 1);
+        guard.fill_probes(std::mem::take(&mut probed));
+        let now = guard.catalog.get(&key).unwrap().pointer("/Media/0").unwrap().clone();
+        assert_eq!((&now["height"], &now["Part"][0]["file"]), (&json!(360), &json!("/shows/one.mp4")));
+        for (field, value) in [("_source", "test"), ("_sid", "one"), ("_path", "one.mp4"), ("_hash", "abc"), ("_probe", "new"), ("_matched_at", "then")] {
+            assert_eq!(now[field], json!(value), "{field}");
+        }
+        assert_eq!((&now["_analysis"]["11"]["fingerprint"], &now["_chapters"][0]["index"]), (&json!("f"), &json!(1)));
+        assert_eq!(now["Part"][0]["_trackChosen"], json!(true), "the tracks a person chose stay chosen");
+        assert!(!guard.feed_update_row(&key, "test", &item, false, &mut probed), "the same push again changes nothing");
+
+        // `file` is only what Get Info shows: another `path` alone is another file.
+        let pushed = json!({"id": "one", "path": "hd/one.mp4", "file": "/shows/one.mp4", "folder": "", "media_info": probes["hls720"]});
+        assert!(guard.feed_update_row(&key, "test", &Item::parse(&source, &pushed).unwrap(), false, &mut probed));
+        assert_eq!(probed.len(), 1);
+        guard.fill_probes(std::mem::take(&mut probed));
+        assert!(guard.catalog.get(&key).unwrap().pointer("/Media/0/_probe").is_none(), "no digest came with the new details");
+
+        // Moved by a push without a probe, its details come with the next one that has one.
+        let mut pushed = json!({"id": "one", "path": "sd/one.mp4", "file": "/shows/one.mp4", "folder": ""});
+        assert!(guard.feed_update_row(&key, "test", &Item::parse(&source, &pushed).unwrap(), false, &mut probed));
+        assert!(!guard.feed_update_row(&key, "test", &Item::parse(&source, &pushed).unwrap(), false, &mut probed));
+        assert!(probed.is_empty());
+        pushed["media_info"] = probes["mp4360"].clone();
+        assert!(guard.feed_update_row(&key, "test", &Item::parse(&source, &pushed).unwrap(), false, &mut probed));
+        assert_eq!(probed.len(), 1);
+        guard.fill_probes(std::mem::take(&mut probed));
+        assert!(!guard.feed_update_row(&key, "test", &Item::parse(&source, &pushed).unwrap(), false, &mut probed));
+
+        // A version that a new part number moves among the row's is still the one rebuilt.
+        let mut other = media();
+        (other["_sid"], other["_path"], other["id"], other["Part"][0]["id"]) = (json!("whole"), json!("whole.m3u8"), json!(2), json!(12));
+        guard.catalog.get_mut(&key).unwrap()["Media"] = json!([media(), other]);
+        let pushed = json!({"id": "one", "path": "one.mp4", "file": "/shows/one.mp4", "folder": "", "part": 2, "media_info": probes["mp4360"]});
+        guard.feed_update_row(&key, "test", &Item::parse(&source, &pushed).unwrap(), false, &mut probed);
+        guard.fill_probes(std::mem::take(&mut probed));
+        let heights: HashMap<String, i64> = guard.catalog.get(&key).unwrap()["Media"].as_array().unwrap().iter()
+            .map(|media| (media["_sid"].as_str().unwrap().to_string(), media["height"].as_i64().unwrap())).collect();
+        assert_eq!(heights, HashMap::from([("one".to_string(), 360), ("whole".to_string(), 1080)]));
+
+        // Versions stand longest first, by the lengths they have now.
+        let long = |probe: &Value, seconds: &str| {
+            let mut probe = probe.clone();
+            probe["format"]["duration"] = json!(seconds);
+            probe
+        };
+        let (mut one, mut two) = (media(), media());
+        (one["duration"], two["duration"]) = (json!(3_000_000), json!(2_400_000));
+        (two["_sid"], two["_path"], two["id"], two["Part"][0]["id"]) = (json!("whole"), json!("whole.m3u8"), json!(2), json!(12));
+        guard.catalog.get_mut(&key).unwrap()["Media"] = json!([one, two]);
+        let pushed = json!({"id": "whole", "path": "whole.mp4", "file": "/shows/whole.mp4", "folder": "", "media_info": long(&probes["mp4360"], "3600")});
+        guard.feed_update_row(&key, "test", &Item::parse(&source, &pushed).unwrap(), false, &mut probed);
+        guard.fill_probes(std::mem::take(&mut probed));
+        let row = guard.catalog.get(&key).unwrap();
+        assert_eq!((&row["Media"][0]["_sid"], &row["duration"]), (&json!("whole"), &json!(3_600_000)));
+
+        // What is left of a Media of several Parts has its item's fields on the Part as well.
+        let mut left = media();
+        for (field, value) in [("_source", "test"), ("_sid", "one"), ("_path", "one.m3u8"), ("_probe", "old")] {
+            left["Part"][0][field] = json!(value);
+        }
+        guard.catalog.get_mut(&key).unwrap()["Media"] = json!([left]);
+        let pushed = json!({"id": "one", "path": "one.mp4", "file": "/shows/one.mp4", "folder": "", "media_info": probes["mp4360"]});
+        guard.feed_update_row(&key, "test", &Item::parse(&source, &pushed).unwrap(), false, &mut probed);
+        guard.fill_probes(std::mem::take(&mut probed));
+        let now = guard.catalog.get(&key).unwrap().pointer("/Media/0").unwrap().clone();
+        assert_eq!((&now["height"], now.get("_probe"), now["Part"][0].get("_probe")), (&json!(360), None, None));
+
+        // A digest alone cannot say that a playlist is live, which a channel has to be.
+        let channel = |channel: Value| Item::parse(&source, &json!({"id": "c", "path": "c.m3u8", "file": "/shows/c.m3u8", "probe": "d", "channel": channel}));
+        assert!(channel(json!({"number": "1"})).is_err());
+        assert!(channel(Value::Null).is_ok());
+
+        let mut stacked = media();
+        let mut second = stacked["Part"][0].clone();
+        second["id"] = json!(12);
+        second["file"] = json!("/shows/two.m3u8");
+        stacked["Part"].as_array_mut().unwrap().push(second);
+        guard.catalog.get_mut(&key).unwrap()["Media"] = json!([stacked]);
+        guard.feed_update_row(&key, "test", &item, false, &mut probed);
+        assert!(probed.is_empty(), "a Media of several Parts is not built from one's probe");
+        // Its second Part's probe does not answer for the first, which moved without one.
+        for (at, sid) in [(0, "one"), (1, "two")] {
+            let media = guard.catalog.get_mut(&key).unwrap().pointer_mut("/Media/0").unwrap();
+            media["_moved"] = json!(true);
+            (media["Part"][at]["_source"], media["Part"][at]["_sid"]) = (json!("test"), json!(sid));
+        }
+        let pushed = json!({"id": "two", "path": "two.mp4", "file": "/shows/two.mp4", "folder": "", "media_info": probes["mp4360"]});
+        guard.feed_update_row(&key, "test", &Item::parse(&source, &pushed).unwrap(), false, &mut probed);
+        assert!(guard.catalog.get(&key).unwrap().pointer("/Media/0/_moved").is_some());
+        drop(guard);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn chapters_feed_updates_existing_versions_and_clears_explicit_empty() {
         let dir = work("chapters");
@@ -5727,6 +5891,17 @@ mod tests {
                 .find(|file| file.split('/').nth(3) == Some(folder)).unwrap().to_string()
         }
     }
+}
+
+fn is_playlist(file: &str) -> bool {
+    file.to_ascii_lowercase().ends_with(".m3u8")
+}
+
+/// Whether two Media have the same tracks at the same indexes, so that what a person chose on one
+/// still names a track of the other.
+pub(super) fn same_streams(one: &Value, other: &Value) -> bool {
+    let tracks = |media: &Value| stream_layout(media).into_iter().map(|(index, codec, _)| (index, codec)).collect::<Vec<_>>();
+    tracks(one) == tracks(other)
 }
 
 /// A Media's embedded streams as the conversion addresses them: index and codec. A stored

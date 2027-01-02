@@ -1035,13 +1035,20 @@ impl Runtime {
 
     /// Rows added before their file was probed get their Media from the probe, keeping
     /// their ids.
-    pub(super) fn fill_probes(&mut self, probed: Vec<(String, Value)>) -> usize {
+    pub(super) fn fill_probes(&mut self, probed: Vec<(String, Option<i64>, Value)>) -> usize {
         let mut filled = 0;
-        for (key, probe) in probed {
+        for (key, part, probe) in probed {
             let Some(row) = self.catalog.get(&key).cloned() else {
                 continue;
             };
-            let Some(old) = row.get("Media").and_then(Value::as_array).and_then(|media| media.first()).cloned() else {
+            // The version is named by its Part: what the push also changed may have reordered them.
+            let index = part
+                .and_then(|part| {
+                    let held = row.get("Media")?.as_array()?;
+                    held.iter().position(|media| media.pointer("/Part/0/id").and_then(Value::as_i64) == Some(part))
+                })
+                .unwrap_or(0);
+            let Some(old) = row.get("Media").and_then(Value::as_array).and_then(|media| media.get(index)).cloned() else {
                 continue;
             };
             let part = old.get("Part").and_then(Value::as_array).and_then(|parts| parts.first()).cloned().unwrap_or_default();
@@ -1055,18 +1062,44 @@ impl Runtime {
                 part.get("size").and_then(Value::as_i64).unwrap_or(0),
                 Some(&extension(&file)),
             );
+            // On streams laid out as before, so do a person's marks on the Part: that they chose its
+            // tracks, which the account's settings then leave alone, and its timed edits.
+            if super::feed::same_streams(&media, &old) {
+                if let (Some(fresh), Some(part)) = (media.pointer_mut("/Part/0").and_then(Value::as_object_mut), part.as_object()) {
+                    for field in ["_trackChosen", "_timed", "_subtitleSyncReference"] {
+                        if let Some(value) = part.get(field) {
+                            fresh.insert(field.to_string(), value.clone());
+                        }
+                    }
+                }
+            }
             if let Some(prefs) = &self.track_prefs {
                 mediainfo::select_media_tracks(&mut media, prefs);
             }
             keep_person_streams(&part, &mut media);
+            // What rex keeps of the version is not in a probe: whose it is, that a person merged it
+            // here, its probe's digest, its analysis (found stale by its own fingerprint) and, where
+            // the new probe names none, its chapters.
+            if let (Some(media), Some(old)) = (media.as_object_mut(), old.as_object()) {
+                for (field, value) in old.iter().filter(|(field, _)| field.starts_with('_')) {
+                    media.entry(field.clone()).or_insert_with(|| value.clone());
+                }
+            }
             if let Some(object) = self.catalog.get_mut(&key).and_then(Value::as_object_mut) {
-                match media.get("duration") {
-                    Some(duration) => object.insert("duration".to_string(), duration.clone()),
-                    None => object.shift_remove("duration"),
-                };
-                object.insert("Media".to_string(), json!([media]));
+                // The row's length is its first version's.
+                if index == 0 {
+                    match media.get("duration") {
+                        Some(duration) => object.insert("duration".to_string(), duration.clone()),
+                        None => object.shift_remove("duration"),
+                    };
+                }
+                if let Some(held) = object.get_mut("Media").and_then(|held| held.get_mut(index)) {
+                    *held = media;
+                }
                 object.shift_remove("_probePending");
             }
+            // Its new length may put it before the row's other versions, or behind them.
+            self.order_versions(&key);
             if let Some(row) = self.catalog.get(&key).cloned() {
                 self.push_timeline_entry(&row, 5, None, None, None, None);
             }

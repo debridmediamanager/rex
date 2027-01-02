@@ -140,6 +140,35 @@ def main():
         server.stop()
         shutil.rmtree(work, ignore_errors=True)
 
+    # -- a version its source now plays from another file ---------------------------------------
+    # It takes that file's details on its own Media, also when the push that says so brings the
+    # other release: the rebuild once ran after the two were one row and wrote one over the other.
+    work = tempfile.mkdtemp(prefix="rex-versions-")
+    catalog(work)
+    server = Server(work, bytes_port)
+    try:
+        quality = json.load(open(os.path.join(HERE, "fixtures", "feed", "quality_probes_0102.json")))
+
+        def at(entry, name, probe):
+            path = "%s/%s" % (entry["release"], name)
+            return dict(entry, path=path, file="%s/%s" % (MOUNT, path), size=0, media_info=quality[probe])
+
+        def told():
+            return [(media.get("height"), media["Part"][0]["file"].rsplit("/", 1)[1]) for media in server.row(key)["Media"]]
+
+        server.feed("POST", "items", {"items": [at(one, "a.m3u8", "hls1080")]})
+        key = server.keys().get(one["id"])
+        status, body = server.feed("POST", "items", {"items": [at(one, "a.mp4", "mp4360"), at(two, "b.m3u8", "hls720")]})
+        check("a release's new file and a second release in one push are both on the row",
+              server.keys() == {one["id"]: key, two["id"]: key} and told() == [(360, "a.mp4"), (720, "b.m3u8")], (body, told()))
+        status, body = server.feed("POST", "items", {"items": [at(two, "b.mp4", "mp4360")]})
+        check("the second release's new file changes its own Media alone", told() == [(360, "a.mp4"), (360, "b.mp4")], (body, told()))
+        status, body = server.feed("POST", "items", {"items": [at(one, "a.mp4", "mp4360"), at(two, "b.mp4", "mp4360")]})
+        check("the same again changes nothing", body.get("unchanged") == 2, body)
+    finally:
+        server.stop()
+        shutil.rmtree(work, ignore_errors=True)
+
     # -- a version follows its folder to the library declared for it ---------------------------
     # A user's rex (#rex-support, 2026-11-05): zurg's `movies` and `movies_fhd` both fed Debrid
     # Movies, so a film's 2160p and 1080p releases became one row there. Once `movies_fhd` was

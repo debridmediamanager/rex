@@ -18,6 +18,9 @@ from test_feed import MOUNT, Bytes, Server, catalog, check, results, serve
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROBES = json.load(open(os.path.join(HERE, "fixtures", "feed", "live_mirror_probes_1024.json")))
+# ffprobe's own answer for one clip as a playlist at 1080p and 720p and as a 360p MP4, H.264 and AAC in
+# all three, so their layouts are equal (2027-01-02, FFmpeg's testsrc2 and sine).
+QUALITY = json.load(open(os.path.join(HERE, "fixtures", "feed", "quality_probes_0102.json")))
 INTERLACED = json.load(open(os.path.join(HERE, "fixtures", "feed", "live_interlaced_probe_1027.json")))
 
 
@@ -25,6 +28,12 @@ def item(probe, name="channels-red-hd"):
     path = "live-tv/channels/%s.m3u8" % name
     return {"id": "st-" + name, "path": path, "file": "%s/%s" % (MOUNT, path), "name": name,
             "media_info": probe, "display": {"title": name}}
+
+
+def video(probe, ext):
+    path = "youtube/clip.%s" % ext
+    return {"id": "yt-clip", "path": path, "file": "%s/%s" % (MOUNT, path), "name": "clip",
+            "media_info": probe, "probe": probe["format"]["format_name"] + str(probe["streams"][0]["height"]), "display": {"title": "clip"}}
 
 
 def scan_type(server, key):
@@ -93,6 +102,36 @@ def run():
               and scan_type(server, key) == "interlaced", (body, scan_type(server, key)))
         status, body = server.feed("POST", "items", {"items": [item(INTERLACED["after"], "eleven-1")]})
         check("the same interlaced probe again changes nothing", status == 200 and (body or {}).get("unchanged") == 1, (status, body))
+        # A source that changes the quality it plays a title in names another file under the same id:
+        # the layout is equal, and the row kept saying 1080p of a 360p MP4 (rex-addons' YouTube, 2027-01-02).
+        def told(key):
+            media = server.row(key)["Media"][0]
+            pic = next(s for s in media["Part"][0]["Stream"] if s.get("streamType") == 1)
+            return media.get("height"), media.get("videoResolution"), media.get("container"), pic.get("height"), os.path.basename(media["Part"][0]["file"])
+        status, body = server.feed("POST", "items", {"items": [video(QUALITY["hls1080"], "m3u8")]})
+        key = server.keys()["yt-clip"]
+        high = told(key)
+        check("a 1080p playlist is described as one", high[0] == 1080 and high[3] == 1080, high)
+        size = lambda: server.row(key)["Media"][0]["Part"][0].get("size")
+        high_size = size()
+        for name, ext, height in (("hls720", "m3u8", 720), ("mp4360", "mp4", 360), ("hls1080", "m3u8", 1080)):
+            status, body = server.feed("POST", "items", {"items": [video(QUALITY[name], ext)]})
+            now = told(key)
+            check("its %s takes the row over, details and all" % name,
+                  status == 200 and (body or {}).get("updated") == 1 and server.keys()["yt-clip"] == key
+                  and (now[0], now[3]) == (height, height) and now[4] == "clip." + ext, (body, now))
+            status, body = server.feed("POST", "items", {"items": [video(QUALITY[name], ext)]})
+            check("the same %s again changes nothing" % name, (body or {}).get("unchanged") == 1, body)
+            digest = {k: v for k, v in video(QUALITY[name], ext).items() if k != "media_info"}
+            status, body = server.feed("POST", "items", {"items": [digest]})
+            check("nor does its digest alone, which rex kept", (body or {}).get("unchanged") == 1 and not (body or {}).get("wants"), body)
+        check("back at 1080p it is told as it was, without the MP4's size", told(key) == high and size() == high_size, (told(key), high, size(), high_size))
+        # Moved by a push without a probe: the details wait for one, and no client hears of it.
+        bare = {k: v for k, v in video(QUALITY["mp4360"], "mp4").items() if k not in ("media_info", "probe")}
+        server.feed("POST", "items", {"items": [bare]})
+        check("what rex notes of the wait is not told to a client", "_moved" not in json.dumps(server.row(key)) and told(key)[4] == "clip.mp4", told(key))
+        status, body = server.feed("POST", "items", {"items": [video(QUALITY["mp4360"], "mp4")]})
+        check("and the next push that has a probe brings them", told(key)[0] == 360, (body, told(key)))
     finally:
         server.stop()
         if not os.environ.get("REX_KEEP_TMP"):

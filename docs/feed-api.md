@@ -475,12 +475,14 @@ What the fields do:
   (findings, "Which files are videos"): `3g2 3gp asf avc avi avs bivx divx dv dvr-ms evo fli flv
   m2t m2ts m2v m4v mkv mov mp4 mpeg mpg mts nsv nuv ogm ogv pva qt rm rmvb svq3 tp ts ty vdr vob vp3
   webm wmv wtv xvid`, and `mk3d`; never a playlist, a DVD's `.ifo`/`.bup` or an `.iso`. An `.m3u8` file is a video when its `media_info` is an HLS
-  probe (`format_name` `hls`): a source that serves a playlist (a YouTube relay) names it
+  probe (`format_name` `hls`), or when it is sent by its [probe's digest](#probe-digests) alone: a source that serves a playlist (a YouTube relay) names it
   so. Such a Part is never direct played; a client's read of it is sent to a conversion.
   One whose probe has no duration is a live channel (a Stremio addon's TV): its conversion's
   playlist grows as the broadcast goes on, with no end, and the row keeps no resume point
   and is never marked watched. A later push of an `.m3u8` id whose probe has its streams at
-  other indexes or of other codecs (the channel from another mirror) replaces the row's streams.
+  other indexes or of other codecs (the channel from another mirror), or of another picture size, replaces the
+  row's streams. So does a push of any id with another `path` whose probe differs in these or in its container
+  (a video now played from a 360p MP4).
   With a [`channel`](#live-tv) it is also a channel of Live TV's guide.
   A recording's master playlist of several variants is described and converted by its best
   (the most pixels, then the highest `variant_bitrate`). A live channel's conversion maps its
