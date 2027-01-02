@@ -31155,14 +31155,17 @@ mod queue_source_credential_tests {
         assert!(!read || restored.credential_checkpoint_pending, "the reader holds the old frames");
         drop(reader);
         drop(restored);
-        // What the saver's thread does every five seconds until it is done.
+        // What the saver's thread does every five seconds until it is done, an error included: Windows
+        // can still hold the file for a moment ("database is locked").
+        let mut last = Ok(false);
         let finished = (0..200).any(|_| {
-            store::finish_credential_checkpoint(&dir.join("rex.db")).unwrap() || {
+            last = store::finish_credential_checkpoint(&dir.join("rex.db"));
+            last == Ok(true) || {
                 thread::sleep(std::time::Duration::from_millis(50));
                 false
             }
         });
-        assert!(finished, "the cleanup finishes once the reader is gone");
+        assert!(finished, "the cleanup finishes once the reader is gone: {last:?}");
         assert_eq!(files_with_marker(&dir), Vec::<String>::new(), "a start left a queue's credential in the state file");
         assert_restored(&Runtime::load(options).expect("a second start"), &expected);
         let _ = fs::remove_dir_all(&dir);
