@@ -9041,6 +9041,7 @@ impl Runtime {
             }
             ("PATCH", "/myplex/claim") => Response::plain(500, b"500".to_vec()),
             ("GET" | "HEAD", "/rex/claim") => self.route_rex_claim(),
+            ("DELETE", "/rex/claim") => self.route_sign_out(request_token(&request, &query).map_or("", String::as_str)),
             ("PUT", "/myplex/refreshReachability") => Response::empty(200),
             // server.py checks no verb on these four routes.
             (_, "/myplex/account") => self.myplex_account(),
@@ -9388,6 +9389,10 @@ impl Runtime {
             ) && matches!(request.method.as_str(), "GET" | "HEAD"))
         {
             return true;
+        }
+        // Signing out asks for the claim's own token: no share's, no transient one, and never none.
+        if path == "/rex/claim" && request.method == "DELETE" {
+            return request_token(request, query).is_some_and(|value| self.claim_token(value));
         }
         // rex's own claim state, and a new claim for one plex.tv refuses the token of: what an
         // app on rex's own networks asks with no token, since the refused claim's lists none.

@@ -424,7 +424,7 @@ pub(crate) fn relink(items: &mut [Value], catalog: &Path, client: String, name: 
     super::plextv::claim_token(&claim)?;
     // A one-shot catalog command needs only the release list, not cloud account startup
     // or a version watcher. Offline it retains the packaged/persisted current identity.
-    super::plextv::refresh_version(&claim);
+    super::plextv::read_version(&claim);
     let agent = PlexMeta::new(claim, claim_file.with_file_name("plex_cache.json"));
     // Guids only, which name a title whatever its language: asked as the en-US default.
     struct Agent(PlexMeta);

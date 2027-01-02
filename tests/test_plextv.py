@@ -1288,6 +1288,72 @@ def catalog_metadata_identity():
         stub.shutdown()
 
 
+def signed_out():
+    """`DELETE /rex/claim`: the owner signs rex out of Plex. A running rex never drops a claim, since
+    its pubsub stream, heartbeat and watch sync hold the token, so it is dropped by the next start,
+    which never reads it. The machineIdentifier and the library stay, and a new claim is taken."""
+    stub = Stub(free_port())
+    threading.Thread(target=stub.serve_forever, daemon=True).start()
+    directory = tempfile.mkdtemp(prefix="rex-plextv-signout-")
+    shutil.copy(CATALOG, os.path.join(directory, "catalog.json"))
+    path = os.path.join(directory, "claim_state.json")
+    with open(path, "w") as handle:
+        json.dump({"machine": MACHINE, "token": SERVER_TOKEN, "owner": OWNER, "email": EMAIL,
+                   "feature_uuids": FEATURE_UUIDS, "account_id": ACCOUNT_ID, "view_state_cursor": None,
+                   "access_tokens": sorted([ACCOUNT_TOKEN, SERVER_TOKEN]), "tried_claim": "0123"}, handle)
+
+    def start():
+        return Instance(directory, free_port(), stub.server_address[1], plex_token=None)
+
+    def claimed(instance):
+        return truthy(container(instance.request("GET", "/identity")[1]).get("claimed"))
+
+    def sections(instance, token):
+        return instance.request("GET", "/library/sections", token=token)
+
+    try:
+        rex = start()
+        check("a signed-in rex serves its account",
+              wait_for(lambda: sections(rex, ACCOUNT_TOKEN)[0] == 200, 10) and claimed(rex))
+        before = sections(rex, SERVER_TOKEN)[1]
+        check("signing out needs the claim's own token: none, another and the account's are refused",
+              [rex.request("DELETE", "/rex/claim", token=token)[0] for token in (None, "other", ACCOUNT_TOKEN)] == [401] * 3
+              and "signed_out" not in read_json(path), read_json(path))
+        status, body = rex.request("DELETE", "/rex/claim", token=SERVER_TOKEN)
+        check("DELETE /rex/claim with it is taken, and kept on disk", (status, body) == (200, {"signed_out": True, "restart": True}) and read_json(path).get("signed_out") is True,
+              (status, body, read_json(path)))
+        check("asking twice changes nothing", rex.request("DELETE", "/rex/claim", token=SERVER_TOKEN)[0] == 200)
+        check("the running rex keeps its claim", claimed(rex) and sections(rex, SERVER_TOKEN)[0] == 200)
+        check("and a second claim is still refused",
+              rex.request("POST", "/myplex/claim?token=%s" % CLAIM_TOKEN, token=SERVER_TOKEN)[0] == 409)
+        rex.stop()
+
+        stub.clear()
+        rex = start()
+        check("the next start is unclaimed", not claimed(rex), rex.output()[-1500:])
+        time.sleep(3)
+        check("and sends plex.tv nothing with the old token",
+              not [r for r in stub.records if SERVER_TOKEN in json.dumps([r["query"], str(r.get("headers"))])],
+              [(r["method"], r["path"]) for r in stub.records])
+        check("the old claim's tokens open nothing",
+              [sections(rex, token)[0] for token in (SERVER_TOKEN, ACCOUNT_TOKEN)] == [401] * 2)
+        kept = read_json(path)
+        check("claim_state.json keeps the machine and the spent code, and none of the account",
+              kept.get("machine") == MACHINE and kept.get("tried_claim") == "0123" and "signed_out" not in kept
+              and not any(kept.get(key) for key in ("token", "owner", "email", "account_id", "feature_uuids", "access_tokens", "access_grants")),
+              kept)
+        check("signing out an unclaimed rex is refused", rex.request("DELETE", "/rex/claim")[0] == 401)
+        check("a new claim is taken", rex.request("POST", "/myplex/claim?token=%s" % CLAIM_TOKEN)[0] == 200 and claimed(rex))
+        check("with the library it had", sections(rex, read_json(path)["token"])[1] == before)
+        rex.stop()
+        rex = start()
+        check("and a restart keeps the new claim", claimed(rex))
+        rex.stop()
+    finally:
+        stub.shutdown()
+        shutil.rmtree(directory, ignore_errors=True)
+
+
 def refused_claim():
     """plex.tv refusing the claim's server token, as it did once the server's device was removed
     on plex.tv (`fixtures/plextv_device_removed_2026_11_16.json`; a patron's rex sat claimed and
@@ -2351,6 +2417,7 @@ def main():
 
     placeholder_identity()
     refused_claim()
+    signed_out()
     server_token_setup()
     version_identity()
     catalog_metadata_identity()

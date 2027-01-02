@@ -221,8 +221,9 @@ again as above, no restart: the new claim replaces the refused one. A rex starte
 refuses drops it, as a Plex Media Server does, and is simply unclaimed: claim it again. To move it to another account (the fresh one was
 lost or banned), stop it, remove `claim_state.json`, start it, claim again and share again. If
 the old account can still sign in, also remove the server there (app.plex.tv, Settings,
-Authorized Devices, Servers). Those two are the whole unclaim: rex has no sign-out, and
-`DELETE /myplex/account` answers 200 but leaves it claimed. The
+Authorized Devices, Servers). Those two are the whole unclaim. An app that runs rex signs it out with
+`DELETE /rex/claim`, the claim's own token in `X-Plex-Token`, and a restart: the next start drops the
+claim as if the file were gone. `DELETE /myplex/account` answers 200 but leaves it claimed. The
 library, Fix Match, edits and the rex-direct name stay; each shared account's watch state comes
 back once rex is shared with it again, and the old owner's passes to the new one.
 

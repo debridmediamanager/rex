@@ -333,6 +333,8 @@ at the 600 s heartbeat. A running rex never drops or re-exchanges a claim; a sta
 access-token read, plex.tv answers 401 drops it as a real PMS does (`plextv::drop_refused_claim`: machine and
 library kept, `/identity` `claimed="0"`, `/rex/claim` unclaimed, so the apps offer Sign in to Plex), and a 403,
 5xx or no answer at a start keeps it (Ben, 2026-11-16; findings, "A claim whose device was removed").
+`DELETE /rex/claim` with the claim's own token signs rex out: it only records `signed_out` in
+`claim_state.json`, and the next start drops the claim as it loads it, before anything reads the token.
 
 `rex.db`, `rex.env`, `run.sh` and `rex-direct.json` are gitignored: the catalog and
 `rex.env` carry account-scoped credentials, `rex-direct.json` a private key. `examples/catalog.example.json` keeps the shape.

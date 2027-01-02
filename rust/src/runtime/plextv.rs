@@ -421,6 +421,8 @@ pub(crate) struct Claim {
     /// The SHA-256 of the last `REX_CLAIM` code sent to plex.tv (`claim_on_start`), which a
     /// restart still carries and must not send again.
     pub tried_claim: Option<String>,
+    /// The owner signed rex out (`DELETE /rex/claim`): the next start drops the claim.
+    signed_out: bool,
     /// The public IPv4 and port rex-direct's name points at (`rexdirect::public_mapping`), which
     /// the SERVER record carries as a real PMS's carries its Remote Access mapping (`publish`).
     /// Memory only: a start reads it from the provider or the kept answer.
@@ -455,6 +457,7 @@ impl Claim {
             suspected: None,
             suspect_pending: false,
             tried_claim: None,
+            signed_out: false,
             public: None,
         };
         if !claim.path.exists() {
@@ -516,6 +519,13 @@ impl Claim {
                     })
                     .unwrap_or_default();
                 claim.access_grants.sort_by(|left, right| left.0.cmp(&right.0));
+                if state.get("signed_out").and_then(Value::as_bool) == Some(true) {
+                    // Before anything reads the token: nothing of this start is the old account's.
+                    info!("signed out of Plex: the claim by {} is dropped", claim.owner.as_deref().unwrap_or("None"));
+                    claim.drop_account();
+                    claim.save();
+                    return claim;
+                }
                 info!(
                     "loaded claim for {} (owner {})",
                     claim.machine,
@@ -536,6 +546,36 @@ impl Claim {
         self.token.as_deref().is_some_and(|token| !token.is_empty())
     }
 
+    /// Records that the owner, who holds the claim's own `token`, signed rex out. Whether it is on
+    /// disk; None for any other token, checked here as another claim can take this one's place.
+    fn sign_out(&mut self, token: &str) -> Option<bool> {
+        if !self.claimed() || self.token.as_deref() != Some(token) {
+            return None;
+        }
+        // Failing to write it a second time takes back nothing already written.
+        let before = std::mem::replace(&mut self.signed_out, true);
+        let saved = self.save();
+        if !saved {
+            self.signed_out = before;
+        }
+        Some(saved)
+    }
+
+    /// What goes with a dropped claim: its account, token and lists. The machineIdentifier, the
+    /// version and the spent claim code stay.
+    fn drop_account(&mut self) {
+        self.token = None;
+        self.owner = None;
+        self.email = None;
+        self.account_id = None;
+        self.feature_uuids.clear();
+        self.view_state_cursor = None;
+        self.access_tokens.clear();
+        self.access_grants.clear();
+        self.refused_since = None;
+        self.signed_out = false;
+    }
+
     /// `json.dump` of the state, in its key order and separators, then `chmod 0600`. Whether it
     /// was written.
     fn save(&self) -> bool {
@@ -545,7 +585,7 @@ impl Claim {
                 .map_or_else(|| "null".to_string(), |text| python_json_string(text))
         };
         let document = format!(
-            "{{\"machine\": {}, \"version\": {}, \"token\": {}, \"owner\": {}, \"email\": {}, \"feature_uuids\": [{}], \"account_id\": {}, \"view_state_cursor\": {}, \"access_tokens\": [{}]{}{}}}",
+            "{{\"machine\": {}, \"version\": {}, \"token\": {}, \"owner\": {}, \"email\": {}, \"feature_uuids\": [{}], \"account_id\": {}, \"view_state_cursor\": {}, \"access_tokens\": [{}]{}{}{}}}",
             python_json_string(&self.machine),
             python_json_string(&self.version),
             string(&self.token),
@@ -578,6 +618,7 @@ impl Claim {
             self.tried_claim
                 .as_ref()
                 .map_or_else(String::new, |tried| format!(", \"tried_claim\": {}", python_json_string(tried))),
+            if self.signed_out { ", \"signed_out\": true" } else { "" },
         );
         // The claim holds the server's token: owner-only from its first byte, and whole or as
         // it was -- a claim cut short by a crash is a server to claim again, the exchange that
@@ -823,24 +864,33 @@ fn latest_pms_version(claim: &Claim) -> Option<String> {
     release_version(&list).map(str::to_string)
 }
 
-/// Refresh the single identity used by clients, discovery and plex.tv.
+/// Refresh the single identity used by clients, discovery and plex.tv, and keep it.
 pub(crate) fn refresh_version(claim: &SharedClaim) {
+    if read_version(claim) {
+        claim.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).save();
+    }
+}
+
+/// `refresh_version` for a command beside a running rex, which owns `claim_state.json`: a copy read
+/// before a sign-out or a new claim and written after it would undo that. Whether it changed.
+pub(crate) fn read_version(claim: &SharedClaim) -> bool {
     let current = snapshot(claim);
     let Some(latest) = latest_pms_version(&current) else {
         warning!("plex.tv's release list did not answer; retaining PMS {}", current.version);
-        return;
+        return false;
     };
     let mut state = claim.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // An older/stale release-list response must not roll back a last-known newer build.
     if pms_version_numbers(&latest) < pms_version_numbers(&state.version) {
         warning!("plex.tv's release list returned older PMS {latest}; retaining {}", state.version);
-        return;
+        return false;
     }
     if latest != state.version {
         info!("reporting Plex Media Server version {latest} to clients");
         state.version = latest;
-        state.save();
+        return true;
     }
+    false
 }
 
 /// Re-read the release list every day; the server starts this once, claimed or not.
@@ -889,6 +939,7 @@ pub(crate) fn exchange(claim: &SharedClaim, claim_token: &str) -> Result<(), Str
         state.access_tokens.clear();
         state.access_grants.clear();
         state.refused_since = None;
+        state.signed_out = false;
         state.suspected = None;
         state.save();
         state.owner.clone()
@@ -1647,7 +1698,8 @@ pub(crate) fn start_registration(
 /// `claimed="0"`). The machineIdentifier, version and library stay; the claim's account, token and
 /// lists go, so the apps offer Sign in to Plex. Its `/myplex/account` (`signInState="invalid"`,
 /// `mappingError="badauth"`) is not mirrored: an unclaimed rex answers that path 401 to everyone. A 403, a 5xx or no answer marks nothing and keeps
-/// it. A running server only marks a refusal (`verdict`); a start is the only place a claim drops.
+/// it. A running server only marks a refusal (`verdict`) or a sign-out (`route_sign_out`); a start
+/// is the only place a claim drops.
 fn drop_refused_claim(claim: &SharedClaim, access: &Access) -> bool {
     {
         let mut state = claim.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1658,15 +1710,7 @@ fn drop_refused_claim(claim: &SharedClaim, access: &Access) -> bool {
             "Token was invalid, resetting security: plex.tv refused the server token of the claim by {} (401), so rex is unclaimed again; claim it again (POST /myplex/claim?token=<code from https://www.plex.tv/claim>)",
             state.owner.as_deref().unwrap_or("None")
         );
-        state.token = None;
-        state.owner = None;
-        state.email = None;
-        state.account_id = None;
-        state.feature_uuids.clear();
-        state.view_state_cursor = None;
-        state.access_tokens.clear();
-        state.access_grants.clear();
-        state.refused_since = None;
+        state.drop_account();
         state.save();
     }
     access.forget();
@@ -2828,6 +2872,29 @@ impl super::Runtime {
         response
     }
 
+    /// `DELETE /rex/claim`, rex's own: signs rex out of the account it is claimed with, from its next
+    /// start on. A running rex never drops a claim, whose token its pubsub stream, heartbeat,
+    /// watch sync and rex-direct hold; the start that follows never had it. plex.tv still lists the
+    /// server until its owner removes it there.
+    pub(super) fn route_sign_out(&self, token: &str) -> super::Response {
+        let signed_out = self.plextv.claim.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).sign_out(token);
+        match signed_out {
+            Some(true) => {}
+            Some(false) => return super::Response::error(500, "rex: could not write claim_state.json, so rex stays signed in"),
+            // A new claim replaced the one this token is of since the gate let it in.
+            None => return super::Response::error(401, "rex: not this claim's token"),
+        }
+        info!("signing out of Plex: the claim is dropped at the next start");
+        let mut response = super::Response::bytes(200, "application/json; charset=utf-8");
+        response.body = json!({"signed_out": true, "restart": true}).to_string().into_bytes();
+        response
+    }
+
+    /// Whether `token` is the claim's own, which only rex's own machine and plex.tv's owner hold.
+    pub(super) fn claim_token(&self, token: &str) -> bool {
+        !token.is_empty() && self.claim_snapshot().token.as_deref() == Some(token)
+    }
+
     /// A real claim plex.tv refuses the token of: a new claim may replace it.
     pub(super) fn claim_refused(&self) -> bool {
         refused_since(&self.plextv.claim).is_some()
@@ -3184,6 +3251,35 @@ mod tests {
         assert_eq!(heard(json!({"event": "library.new", "Account": {"id": 900000001}})), ["http://owner/"]);
         assert_eq!(heard(json!({"event": "media.play", "Account": {"id": 900000001}})), ["http://shared/", "http://owner/"]);
         assert_eq!(heard(json!({"event": "media.stop", "Account": {"id": 900000002}})), ["http://owner/"]);
+    }
+
+    #[test]
+    fn a_sign_out_is_the_claims_own_and_outlives_a_failed_write() {
+        let dir = std::env::temp_dir().join(format!("rex-plextv-signout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("claim_state.json");
+        let load = || Claim::load("machine", path.clone(), "name", PMS_VERSION_FALLBACK);
+        let mut claim = load();
+        assert_eq!(claim.sign_out(""), None, "unclaimed");
+        claim.token = Some("server-token".to_string());
+        claim.owner = Some("owner".to_string());
+        assert!(claim.save());
+        assert_eq!(claim.sign_out("replaced"), None, "the token of a claim another took the place of");
+        assert!(load().claimed());
+        let kept = std::mem::replace(&mut claim.path, dir.join("gone").join("claim_state.json"));
+        assert_eq!(claim.sign_out("server-token"), Some(false));
+        assert!(!claim.signed_out, "what could not be written did not happen");
+        claim.path = kept;
+        assert_eq!(claim.sign_out("server-token"), Some(true));
+        let kept = std::mem::replace(&mut claim.path, dir.join("gone").join("claim_state.json"));
+        assert_eq!(claim.sign_out("server-token"), Some(false));
+        assert!(claim.signed_out, "the one already written stands");
+        claim.path = kept;
+        let next = load();
+        assert_eq!((next.claimed(), next.owner, next.machine.as_str()), (false, None, "machine"));
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("server-token"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// #579: a cloud state reaches every row with its guid, as a real PMS keeps one

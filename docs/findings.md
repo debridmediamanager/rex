@@ -16105,6 +16105,15 @@ the claim was dropped at 19:00:18 and `/rex/claim` said unclaimed from 19:00:19;
 POSTed from the LAN was taken in 0.8 s and the server listed again. `tests/test_plextv.py`,
 `refused_claim` (`pms_restart` in the fixture).
 
+**Signing out (2027-01-02), rex's own.** rex for Android had no way to sign rex out short of deleting a
+file it owns. `DELETE /rex/claim` with the claim's own token (never a share's, a transient token's or
+none) records `"signed_out": true` in `claim_state.json` and answers `{"signed_out": true, "restart":
+true}`; the running rex stays claimed, since its pubsub stream, heartbeat, rex-direct and watch sync
+hold the token, and the next start drops the claim while loading it (`Claim::load`), so it makes no
+call with the old token. What goes and what stays is a refused claim's. No PMS sign-out was measured,
+so `/myplex/account` is left alone, and plex.tv lists the server until its owner removes it under
+Authorized Devices: that the server token may do so itself is unmeasured. `tests/test_plextv.py`, `signed_out`.
+
 Run live the same day on the lab rex whose device was removed: `GET /rex/claim` answered
 `"refused": true` from the first second, a new claim token POSTed with no token from the LAN was
 exchanged, and the new token's next calls answered 200 (access tokens, owner, webhooks, resources,
